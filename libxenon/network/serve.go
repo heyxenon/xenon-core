@@ -3,8 +3,8 @@ package network
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
-	"net/netip"
 )
 
 // Serve answers calls from this network's devices with h and turns away
@@ -12,7 +12,7 @@ import (
 // listens inside the network, so ports in use on this computer don't
 // matter. It returns once listening.
 func (n *Node) Serve(h http.Handler) error {
-	listener, err := n.ts.Listen("tcp", netip.AddrPortFrom(n.IP, n.peerPort).String())
+	listener, err := n.ts.Listen("tcp", fmt.Sprintf(":%d", n.peerPort))
 	if err != nil {
 		return err
 	}
