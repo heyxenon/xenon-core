@@ -1,0 +1,26 @@
+// Package libxenon is the Go code shared by every xenon app.
+package libxenon
+
+import (
+	_ "embed"
+	"encoding/json"
+
+	"github.com/heyxenon/xenon/libxenon/network"
+)
+
+// Config is xenon.json: one section per feature.
+type Config struct {
+	Network network.Config `json:"network"`
+}
+
+// xenonJSON is built into the program, so every platform has it.
+//
+//go:embed xenon.json
+var xenonJSON []byte
+
+// LoadConfig reads the xenon.json built into the program.
+func LoadConfig() (Config, error) {
+	var c Config
+	err := json.Unmarshal(xenonJSON, &c)
+	return c, err
+}

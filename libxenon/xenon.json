@@ -1,0 +1,6 @@
+{
+  "network": {
+    "controlUrl": "https://heyxenon.store",
+    "joinSeconds": 60
+  }
+}
