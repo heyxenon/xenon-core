@@ -2,44 +2,53 @@ package network
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"io"
 	"net/http"
 	"net/url"
-	"strings"
 	"testing"
 	"time"
 )
 
 var live = flag.Bool("live", false, "join the real network at heyxenon.store")
 
-const server = "https://heyxenon.store"
-
 // Run with: go test ./network -live -v
 //
-// Joins two devices to a fresh network the way the app does, checks that the
-// first hears about the second and can call it, then removes the second and
-// checks it notices.
-// Both devices are removed from the server at the end.
+// Two devices join a fresh network the way the app does. The first hears
+// about the second and calls it, directly and through the proxy; then the
+// second is removed and notices. Both are removed from the server at the end.
 func TestTwoDevices(t *testing.T) {
 	if !*live {
 		t.Skip("needs the real server; run with -live")
 	}
+	ctx := context.Background()
 
-	var network struct{ Key, Owner, Name string }
-	post(t, "/join/network", "", `{"device": "one", "device_id": "libxenon-test-one"}`, &network)
-	t.Cleanup(func() { post(t, "/join/remove", network.Owner, `{"device": "`+network.Name+`"}`, nil) })
-	var invite struct{ Code string }
-	post(t, "/join/invite", network.Owner, `{}`, &invite)
-	var redeemed struct{ Key, Name string }
-	post(t, "/join/redeem", "", `{"code": "`+invite.Code+`", "device": "two", "device_id": "libxenon-test-two"}`, &redeemed)
+	oneConfig := config(t, "one")
+	created, err := CreateNetwork(ctx, oneConfig, "libxenon-test-one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { Remove(ctx, oneConfig, created.Owner, created.Name) })
+	code, err := Invite(ctx, oneConfig, created.Owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	twoConfig := config(t, "two")
+	if _, err := Redeem(ctx, twoConfig, "AAAA-AAAA-AAAA-AAAA", "libxenon-test-two"); err == nil {
+		t.Fatal("a made-up code was accepted")
+	} else {
+		t.Logf("made-up code: %v", err)
+	}
+	redeemed, err := Redeem(ctx, twoConfig, code, "libxenon-test-two")
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	one := up(t, "one", network.Key)
+	one := up(t, oneConfig, created.Key)
 	lists := make(chan []Peer, 10)
 	one.OnPeers(func(peers []Peer) { lists <- peers })
 
-	two := up(t, "two", redeemed.Key)
+	two := up(t, twoConfig, redeemed.Key)
 	t.Logf("joined %s at %s and %s at %s", one.Name, one.IP, two.Name, two.IP)
 	timeout := time.After(30 * time.Second)
 	for seen := false; !seen; {
@@ -53,20 +62,15 @@ func TestTwoDevices(t *testing.T) {
 	}
 
 	// two answers on the peer port; one calls it by name.
-	err := two.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	err = two.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("hello " + Caller(r)))
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := one.ts.HTTPClient().Get("http://" + two.Name + ":8790/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	said, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
+	said := get(t, one.ts.HTTPClient(), "http://"+two.Name+":8790/")
 	t.Logf("%s answered %s: %q", two.Name, one.Name, said)
-	if string(said) != "hello "+one.Name {
+	if said != "hello "+one.Name {
 		t.Fatalf("got %q", said)
 	}
 
@@ -75,33 +79,20 @@ func TestTwoDevices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	viaProxy := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(&url.URL{
-		Scheme: "socks5", User: url.UserPassword("tsnet", password), Host: addr,
-	})}}
-	resp, err = viaProxy.Get("http://" + two.Name + ":8790/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	said, _ = io.ReadAll(resp.Body)
-	resp.Body.Close()
+	said = get(t, socks(addr, password), "http://"+two.Name+":8790/")
 	t.Logf("through the proxy at %s, %s answered: %q", addr, two.Name, said)
-	if string(said) != "hello "+one.Name {
+	if said != "hello "+one.Name {
 		t.Fatalf("got %q", said)
 	}
-
-	// Without the password, the proxy turns callers away.
-	stranger := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(&url.URL{
-		Scheme: "socks5", User: url.UserPassword("tsnet", "wrong"), Host: addr,
-	})}}
-	if _, err := stranger.Get("http://" + two.Name + ":8790/"); err == nil {
+	if _, err := socks(addr, "wrong").Get("http://" + two.Name + ":8790/"); err == nil {
 		t.Fatal("the proxy let in a caller with the wrong password")
-	} else {
-		t.Logf("wrong password: %v", err)
 	}
 
 	removed := make(chan bool, 1)
 	two.OnRemoved(func() { removed <- true })
-	post(t, "/join/remove", network.Owner, `{"device": "`+redeemed.Name+`"}`, nil)
+	if err := Remove(ctx, oneConfig, created.Owner, redeemed.Name); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case <-removed:
 		t.Logf("%s noticed it was removed", two.Name)
@@ -110,14 +101,18 @@ func TestTwoDevices(t *testing.T) {
 	}
 }
 
-func up(t *testing.T, hostname, key string) *Node {
-	node, err := Up(context.Background(), Config{
-		ControlURL:  server,
+func config(t *testing.T, hostname string) Config {
+	return Config{
+		ControlURL:  "https://heyxenon.store",
 		JoinSeconds: 60,
 		PeerPort:    8790,
 		Hostname:    hostname,
 		Dir:         t.TempDir(),
-	}, key)
+	}
+}
+
+func up(t *testing.T, c Config, key string) *Node {
+	node, err := Up(context.Background(), c, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,21 +120,18 @@ func up(t *testing.T, hostname, key string) *Node {
 	return node
 }
 
-func post(t *testing.T, path, owner, body string, into any) {
-	req, _ := http.NewRequest("POST", server+path, strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	if owner != "" {
-		req.Header.Set("Authorization", "Bearer "+owner)
-	}
-	resp, err := http.DefaultClient.Do(req)
+func socks(addr, password string) *http.Client {
+	return &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(&url.URL{
+		Scheme: "socks5", User: url.UserPassword("tsnet", password), Host: addr,
+	})}}
+}
+
+func get(t *testing.T, client *http.Client, url string) string {
+	resp, err := client.Get(url)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("%s: %s", path, resp.Status)
-	}
-	if into != nil {
-		json.NewDecoder(resp.Body).Decode(into)
-	}
+	body, _ := io.ReadAll(resp.Body)
+	return string(body)
 }
