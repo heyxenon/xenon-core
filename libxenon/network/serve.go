@@ -2,18 +2,26 @@ package network
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/netip"
 )
 
 // Serve answers calls from this network's devices with h and turns away
-// anyone else. It listens inside the network, so ports in use on this
-// computer don't matter. It returns once listening.
+// anyone else. GET /hello is answered here with this device's hello. It
+// listens inside the network, so ports in use on this computer don't
+// matter. It returns once listening.
 func (n *Node) Serve(h http.Handler) error {
 	listener, err := n.ts.Listen("tcp", netip.AddrPortFrom(n.IP, n.peerPort).String())
 	if err != nil {
 		return err
 	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /hello", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(n.hello)
+	})
+	mux.Handle("/", h)
 
 	go http.Serve(listener, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The server's rules already keep other networks out; this is in
@@ -24,7 +32,7 @@ func (n *Node) Serve(h http.Handler) error {
 			return
 		}
 		ctx := context.WithValue(r.Context(), callerKey{}, shortName(n.suffix, who.Node.Name))
-		h.ServeHTTP(w, r.WithContext(ctx))
+		mux.ServeHTTP(w, r.WithContext(ctx))
 	}))
 	return nil
 }

@@ -82,6 +82,15 @@ func TestTwoDevices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	hello, err := one.HelloOf(ctx, two.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%s says hello: %+v", two.Name, hello)
+	if hello != twoConfig.Hello {
+		t.Fatalf("got %+v", hello)
+	}
+
 	said := get(t, one.ts.HTTPClient(), "http://"+two.Name+":8790/")
 	t.Logf("%s answered %s: %q", two.Name, one.Name, said)
 	if said != "hello "+one.Name {
@@ -134,6 +143,7 @@ func config(t *testing.T, hostname string) Config {
 		Hostname:    hostname,
 		DeviceID:    "libxenon-test-" + hostname,
 		Dir:         t.TempDir(),
+		Hello:       Hello{Label: "Test " + hostname, Kind: Laptop, Platform: MacOS},
 	}
 }
 
