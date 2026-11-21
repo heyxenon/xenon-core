@@ -15,7 +15,8 @@ var live = flag.Bool("live", false, "join the real network at heyxenon.store")
 
 // Run with: go test ./network -live -v
 //
-// Two devices join a fresh network the way the app does. The first hears
+// Two devices join a fresh network the way the app does, the second by
+// switching from a network of its own. The first hears
 // about the second and calls it, directly and through the proxy; then the
 // second is removed and notices, and the first leaves.
 func TestTwoDevices(t *testing.T) {
@@ -25,25 +26,37 @@ func TestTwoDevices(t *testing.T) {
 	ctx := context.Background()
 
 	oneConfig := config(t, "one")
-	created, err := CreateNetwork(ctx, oneConfig, "libxenon-test-one")
+	created, err := CreateNetwork(ctx, oneConfig, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { Remove(ctx, oneConfig, created.Owner, created.Name) })
-	code, err := Invite(ctx, oneConfig, created.Owner)
+	t.Cleanup(func() { Remove(ctx, oneConfig, created.Token, created.Name) })
+	code, err := Invite(ctx, oneConfig, created.Token)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// two starts in a network of its own, then switches to one's.
 	twoConfig := config(t, "two")
-	if _, err := Redeem(ctx, twoConfig, "AAAA-AAAA-AAAA-AAAA", "libxenon-test-two"); err == nil {
+	alone, err := CreateNetwork(ctx, twoConfig, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Redeem(ctx, twoConfig, "AAAA-AAAA-AAAA-AAAA", alone.Token); err == nil {
 		t.Fatal("a made-up code was accepted")
 	} else {
 		t.Logf("made-up code: %v", err)
 	}
-	redeemed, err := Redeem(ctx, twoConfig, code, "libxenon-test-two")
+	if _, err := Invite(ctx, twoConfig, alone.Token); err != nil {
+		t.Fatalf("a wrong code took two out of its network: %v", err)
+	}
+	redeemed, err := Redeem(ctx, twoConfig, code, alone.Token)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := Invite(ctx, twoConfig, alone.Token); err == nil {
+		t.Fatal("two switched, but its old network still takes its token")
+	}
+	t.Log("two switched networks; its old token no longer works")
 
 	one := up(t, oneConfig, created.Key)
 	lists := make(chan []Peer, 10)
@@ -91,7 +104,7 @@ func TestTwoDevices(t *testing.T) {
 
 	removed := make(chan bool, 1)
 	two.OnRemoved(func() { removed <- true })
-	if err := Remove(ctx, oneConfig, created.Owner, redeemed.Name); err != nil {
+	if err := Remove(ctx, oneConfig, created.Token, redeemed.Name); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -116,6 +129,7 @@ func config(t *testing.T, hostname string) Config {
 		JoinSeconds: 60,
 		PeerPort:    8790,
 		Hostname:    hostname,
+		DeviceID:    "libxenon-test-" + hostname,
 		Dir:         t.TempDir(),
 	}
 }
