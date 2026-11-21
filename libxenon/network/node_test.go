@@ -32,6 +32,9 @@ func TestTwoDevices(t *testing.T) {
 
 	two, twoConfig := ask(t, control, "two")
 	t.Logf("joined %s at %s and %s at %s", one.Name, one.IP, two.Name, two.IP)
+	if one.Account.Email == "" || one.Account != two.Account {
+		t.Fatalf("one person signed both in, but they say %+v and %+v", one.Account, two.Account)
+	}
 	timeout := time.After(30 * time.Second)
 	for seen := false; !seen; {
 		select {

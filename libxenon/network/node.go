@@ -19,8 +19,9 @@ import (
 
 // Node is this device on the network.
 type Node struct {
-	Name string // e.g. "mac"
-	IP   netip.Addr
+	Name    string // e.g. "mac"
+	IP      netip.Addr
+	Account Account // who signed it in; the network is theirs
 
 	ts       *tsnet.Server
 	lc       *local.Client
@@ -30,6 +31,14 @@ type Node struct {
 	suffix   string         // e.g. "aither.internal"
 	peerPort uint16
 	hello    Hello
+}
+
+// Account is the person who signed a device in, as their sign-in provider
+// (e.g. Google) knows them.
+type Account struct {
+	Email   string
+	Name    string
+	Picture string // a link to their picture, or ""
 }
 
 // ErrSignIn means the server no longer accepts this device's keys: it was
@@ -100,9 +109,11 @@ func join(ctx context.Context, c Config, heard func(ipn.Notify)) (*Node, error) 
 	ip4, _ := ts.TailscaleIPs()
 	life, end := context.WithCancel(context.Background())
 	suffix := status.CurrentTailnet.MagicDNSSuffix
+	profile := status.User[status.Self.UserID]
 	return &Node{
 		Name:     shortName(suffix, status.Self.DNSName), // the server may have renamed us
 		IP:       ip4,
+		Account:  Account{Email: profile.LoginName, Name: profile.DisplayName, Picture: profile.ProfilePicURL},
 		ts:       ts,
 		lc:       lc,
 		life:     life,
