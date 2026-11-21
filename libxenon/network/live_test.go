@@ -110,6 +110,9 @@ func TestTwoDevices(t *testing.T) {
 	select {
 	case <-removed:
 		t.Logf("%s noticed it was removed", two.Name)
+		if err := two.Forget(twoConfig); err != nil {
+			t.Fatal(err)
+		}
 	case <-time.After(10 * time.Second):
 		t.Fatalf("%s never noticed it was removed", two.Name)
 	}

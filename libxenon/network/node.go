@@ -79,11 +79,17 @@ func (n *Node) Close() error {
 }
 
 // Leave takes this device off the network for good: the join service drops
-// it, then its keys are deleted, so a later join starts fresh with a new key.
+// it, then the device forgets it.
 func (n *Node) Leave(ctx context.Context, c Config, joined Joined) error {
 	if err := Remove(ctx, c, joined.Token, joined.Name); err != nil {
 		return err
 	}
+	return n.Forget(c)
+}
+
+// Forget closes the node and deletes its keys, so a later join starts fresh
+// with a new key. Call it after Leave's server step, or once OnRemoved fires.
+func (n *Node) Forget(c Config) error {
 	n.Close()
 	return os.RemoveAll(c.Dir)
 }
