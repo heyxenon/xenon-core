@@ -5,6 +5,7 @@ package network
 import (
 	"context"
 	"net/netip"
+	"os"
 	"strings"
 	"time"
 
@@ -75,6 +76,16 @@ func Up(ctx context.Context, c Config, authKey string) (*Node, error) {
 func (n *Node) Close() error {
 	n.end()
 	return n.ts.Close()
+}
+
+// Leave takes this device off the network for good: the join service drops
+// it, then its keys are deleted, so a later join starts fresh with a new key.
+func (n *Node) Leave(ctx context.Context, c Config, joined Joined) error {
+	if err := Remove(ctx, c, joined.Owner, joined.Name); err != nil {
+		return err
+	}
+	n.Close()
+	return os.RemoveAll(c.Dir)
 }
 
 // OnRemoved calls removed if this device is taken off the network. It

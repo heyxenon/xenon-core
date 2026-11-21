@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"testing"
 	"time"
 )
@@ -16,7 +17,7 @@ var live = flag.Bool("live", false, "join the real network at heyxenon.store")
 //
 // Two devices join a fresh network the way the app does. The first hears
 // about the second and calls it, directly and through the proxy; then the
-// second is removed and notices. Both are removed from the server at the end.
+// second is removed and notices, and the first leaves.
 func TestTwoDevices(t *testing.T) {
 	if !*live {
 		t.Skip("needs the real server; run with -live")
@@ -99,6 +100,14 @@ func TestTwoDevices(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatalf("%s never noticed it was removed", two.Name)
 	}
+
+	if err := one.Leave(ctx, oneConfig, created); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(oneConfig.Dir); !os.IsNotExist(err) {
+		t.Fatalf("%s left but its keys are still in %s", one.Name, oneConfig.Dir)
+	}
+	t.Logf("%s left and its keys are gone", one.Name)
 }
 
 func config(t *testing.T, hostname string) Config {
