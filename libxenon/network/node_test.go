@@ -16,40 +16,47 @@ const server = "https://heyxenon.store"
 
 // Run with: go test ./network -live -v
 //
-// Joins two devices to a fresh network, the way the app does, and checks
-// that the first hears about the second through OnPeers.
+// Joins two devices to a fresh network the way the app does, checks that the
+// first hears about the second, then removes the second and checks it notices.
+// Both devices are removed from the server at the end.
 func TestTwoDevices(t *testing.T) {
 	if !*live {
 		t.Skip("needs the real server; run with -live")
 	}
 
-	var network struct{ Key, Owner string }
+	var network struct{ Key, Owner, Name string }
 	post(t, "/join/network", "", `{"device": "one", "device_id": "libxenon-test-one"}`, &network)
+	t.Cleanup(func() { post(t, "/join/remove", network.Owner, `{"device": "`+network.Name+`"}`, nil) })
 	var invite struct{ Code string }
 	post(t, "/join/invite", network.Owner, `{}`, &invite)
-	var redeemed struct{ Key string }
+	var redeemed struct{ Key, Name string }
 	post(t, "/join/redeem", "", `{"code": "`+invite.Code+`", "device": "two", "device_id": "libxenon-test-two"}`, &redeemed)
 
 	one := up(t, "one", network.Key)
-
-	// Watch from one, then bring two up: one should hear about it.
 	lists := make(chan []Peer, 10)
 	one.OnPeers(func(peers []Peer) { lists <- peers })
 
 	two := up(t, "two", redeemed.Key)
 	t.Logf("joined %s at %s and %s at %s", one.Name, one.IP, two.Name, two.IP)
-
 	timeout := time.After(30 * time.Second)
-	for {
+	for seen := false; !seen; {
 		select {
 		case peers := <-lists:
 			t.Logf("%s sees %+v", one.Name, peers)
-			if len(peers) == 1 && peers[0].Name == two.Name && peers[0].Online {
-				return
-			}
+			seen = len(peers) == 1 && peers[0].Name == two.Name && peers[0].Online
 		case <-timeout:
 			t.Fatalf("%s never saw %s online", one.Name, two.Name)
 		}
+	}
+
+	removed := make(chan bool, 1)
+	two.OnRemoved(func() { removed <- true })
+	post(t, "/join/remove", network.Owner, `{"device": "`+redeemed.Name+`"}`, nil)
+	select {
+	case <-removed:
+		t.Logf("%s noticed it was removed", two.Name)
+	case <-time.After(10 * time.Second):
+		t.Fatalf("%s never noticed it was removed", two.Name)
 	}
 }
 
@@ -81,5 +88,7 @@ func post(t *testing.T, path, owner, body string, into any) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("%s: %s", path, resp.Status)
 	}
-	json.NewDecoder(resp.Body).Decode(into)
+	if into != nil {
+		json.NewDecoder(resp.Body).Decode(into)
+	}
 }

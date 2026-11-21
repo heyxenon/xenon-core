@@ -2,7 +2,6 @@ package network
 
 import (
 	"context"
-	"log"
 	"net/netip"
 	"slices"
 	"strings"
@@ -45,13 +44,10 @@ func (n *Node) Peers(ctx context.Context) ([]Peer, error) {
 // changes: a device joins, leaves, goes online or offline. It returns at
 // once; changed runs in the background until the node is closed.
 func (n *Node) OnPeers(changed func([]Peer)) {
-	go func() {
-		if err := n.watchPeers(changed); err != nil && n.life.Err() == nil {
-			log.Printf("network: stopped watching peers: %v", err)
-		}
-	}()
+	go n.watchPeers(changed)
 }
 
+// watchPeers runs until the node is closed: the stream only fails then.
 func (n *Node) watchPeers(changed func([]Peer)) error {
 	// The server pushes every peer change down this stream, so there is
 	// nothing to poll. Open it first so no change slips in before we listen.
@@ -68,14 +64,19 @@ func (n *Node) watchPeers(changed func([]Peer)) error {
 	changed(peers)
 
 	for {
-		if _, err := watcher.Next(); err != nil {
+		msg, err := watcher.Next()
+		if err != nil {
 			return err
+		}
+		// The stream also carries news that isn't about peers; skip it.
+		if len(msg.PeersChanged) == 0 && len(msg.PeersRemoved) == 0 {
+			continue
 		}
 		now, err := n.Peers(n.life)
 		if err != nil {
 			return err
 		}
-		// The stream also carries news that isn't about peers; skip those.
+		// A peer can change in ways Peer doesn't show (its route, its keys).
 		if !slices.Equal(now, peers) {
 			peers = now
 			changed(peers)

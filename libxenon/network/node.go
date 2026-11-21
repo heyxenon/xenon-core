@@ -12,6 +12,7 @@ import (
 
 	"tailscale.com/client/local"
 	"tailscale.com/envknob"
+	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tsnet"
 )
@@ -68,6 +69,31 @@ func Up(ctx context.Context, c Config, authKey string) (*Node, error) {
 func (n *Node) Close() error {
 	n.end()
 	return n.ts.Close()
+}
+
+// OnRemoved calls removed once if this device is taken off the network,
+// for example by another member. The server tells us within a second. It
+// returns at once and stops when the node is closed.
+func (n *Node) OnRemoved(removed func()) {
+	go func() {
+		// The stream only fails once the node is closed, so stop quietly then.
+		watcher, err := n.lc.WatchIPNBus(n.life, ipn.NotifyInitialState)
+		if err != nil {
+			return
+		}
+		defer watcher.Close()
+		for {
+			msg, err := watcher.Next()
+			if err != nil {
+				return
+			}
+			// A removed device's keys stop working, so it is asked to log in again.
+			if msg.State != nil && *msg.State == ipn.NeedsLogin {
+				removed()
+				return
+			}
+		}
+	}()
 }
 
 // shortName turns "mac-1.aither.internal." into "mac-1", using the
