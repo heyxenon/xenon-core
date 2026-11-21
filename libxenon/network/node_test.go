@@ -2,6 +2,7 @@ package network
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -93,6 +94,47 @@ func TestTwoDevices(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatalf("%s never noticed it was removed", two.Name)
+	}
+}
+
+// A device that joined comes back with Up, as the same device, without
+// signing in again.
+func TestUpAgain(t *testing.T) {
+	control := startControl(t)
+	first, c := ask(t, control, "one")
+	first.Close()
+
+	again, err := Up(context.Background(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { again.Close() })
+	if again.Name != first.Name || again.IP != first.IP {
+		t.Fatalf("came back as %s at %s, not %s at %s", again.Name, again.IP, first.Name, first.IP)
+	}
+}
+
+// A device the server no longer accepts is told to sign in again at once,
+// not after Up's time limit.
+func TestUpSignIn(t *testing.T) {
+	control := startControl(t)
+	node, c := ask(t, control, "one")
+	status, err := node.lc.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	node.Close()
+	dropped := control.Node(status.Self.PublicKey)
+	dropped.KeyExpiry = time.Now().Add(-time.Minute)
+	control.UpdateNode(dropped)
+
+	start := time.Now()
+	_, err = Up(context.Background(), c)
+	if !errors.Is(err, ErrSignIn) {
+		t.Fatalf("got %v, want ErrSignIn", err)
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("took %s to say so", took)
 	}
 }
 

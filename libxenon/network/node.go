@@ -4,6 +4,7 @@ package network
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"os"
 	"strings"
@@ -31,23 +32,46 @@ type Node struct {
 	hello    Hello
 }
 
+// ErrSignIn means the server no longer accepts this device's keys: it was
+// removed, or signed out elsewhere. Ask joins it again.
+var ErrSignIn = errors.New("this device must sign in again")
+
 // Up brings back a device that has joined before: its keys are in c.Dir.
-// A device that never joined uses Ask instead.
+// A device that never joined uses Ask instead. If the server no longer
+// accepts the keys, Up returns ErrSignIn; when the server only says so just
+// after Up returns, OnRemoved fires instead.
 func Up(ctx context.Context, c Config) (*Node, error) {
+	ctx, signIn := context.WithCancelCause(ctx)
+	defer signIn(nil)
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(c.JoinSeconds)*time.Second)
 	defer cancel()
-	return join(ctx, c, nil)
+	node, err := join(ctx, c, func(msg ipn.Notify) {
+		if mustSignIn(msg) {
+			signIn(ErrSignIn)
+		}
+	})
+	if errors.Is(context.Cause(ctx), ErrSignIn) {
+		return nil, ErrSignIn
+	}
+	return node, err
 }
 
-// Ask joins without a key: the person signs in, and the device joins their
-// network. shown gets the sign-in link to show them, e.g. as a QR code, and
-// gets a new one whenever the old one stops working. Ask returns once they
-// sign in, or when ctx ends. It needs an empty c.Dir.
+// Ask joins by signing in: the person signs in, and the device joins their
+// network. It works for a new device and for one the server dropped. shown
+// gets the sign-in link to show them, e.g. as a QR code, and gets a new one
+// whenever the old one stops working; it is called from a background
+// goroutine. Ask returns once they sign in, or when ctx ends.
 func Ask(ctx context.Context, c Config, shown func(link string)) (*Node, error) {
-	return join(ctx, c, shown)
+	return join(ctx, c, func(msg ipn.Notify) {
+		if msg.BrowseToURL != nil {
+			shown(*msg.BrowseToURL)
+		}
+	})
 }
 
-func join(ctx context.Context, c Config, shown func(string)) (*Node, error) {
+// join starts the device and waits until it is on the network. heard gets
+// each message tsnet sends meanwhile, e.g. a sign-in link or a state change.
+func join(ctx context.Context, c Config, heard func(ipn.Notify)) (*Node, error) {
 	envknob.SetNoLogsNoSupport() // don't upload logs to Tailscale Inc
 
 	ts := &tsnet.Server{
@@ -55,14 +79,12 @@ func join(ctx context.Context, c Config, shown func(string)) (*Node, error) {
 		Hostname:   c.Hostname,
 		Dir:        c.Dir,
 	}
-	if shown != nil {
-		stop, err := passLinks(ctx, ts, shown)
-		if err != nil {
-			ts.Close()
-			return nil, err
-		}
-		defer stop()
+	stop, err := listen(ctx, ts, heard)
+	if err != nil {
+		ts.Close()
+		return nil, err
 	}
+	defer stop()
 
 	status, err := ts.Up(ctx)
 	if err != nil {
@@ -92,12 +114,11 @@ func join(ctx context.Context, c Config, shown func(string)) (*Node, error) {
 	}, nil
 }
 
-// passLinks hands shown each sign-in link the server sends, e.g.
-// https://<server>/register/hskey-authreq-..., until stop is called. Links
-// come on tsnet's message bus, the one ts.Up itself waits on; the first
-// message repeats a link sent before we started listening. A restarted
-// server forgets its links, and tsnet then gets a new one.
-func passLinks(ctx context.Context, ts *tsnet.Server, shown func(string)) (stop func(), err error) {
+// listen starts ts and hands heard each message on tsnet's message bus, the
+// one ts.Up itself waits on, until stop is called. The first message repeats
+// the state and any sign-in link from before we started listening; a
+// restarted server forgets its links, and tsnet then gets a new one.
+func listen(ctx context.Context, ts *tsnet.Server, heard func(ipn.Notify)) (stop func(), err error) {
 	lc, err := ts.LocalClient() // starts ts
 	if err != nil {
 		return nil, err
@@ -112,9 +133,7 @@ func passLinks(ctx context.Context, ts *tsnet.Server, shown func(string)) (stop 
 			if err != nil {
 				return // stopped
 			}
-			if msg.BrowseToURL != nil {
-				shown(*msg.BrowseToURL)
-			}
+			heard(msg)
 		}
 	}()
 	return func() { watcher.Close() }, nil
@@ -142,8 +161,10 @@ func (n *Node) Forget(c Config) error {
 	return os.RemoveAll(c.Dir)
 }
 
-// OnRemoved calls removed if this device is taken off the network. It
-// returns at once.
+// OnRemoved calls removed if the server stops accepting this device: it was
+// removed or signed out elsewhere, also when that is only found out just
+// after Up. It returns at once; removed is called from a background
+// goroutine.
 func (n *Node) OnRemoved(removed func()) {
 	go func() {
 		watcher, err := n.lc.WatchIPNBus(n.life, ipn.NotifyInitialState)
@@ -156,13 +177,20 @@ func (n *Node) OnRemoved(removed func()) {
 			if err != nil {
 				return // the node was closed
 			}
-			// A removed device's keys stop working, so it is asked to log in.
-			if msg.State != nil && *msg.State == ipn.NeedsLogin {
+			if mustSignIn(msg) {
 				removed()
 				return
 			}
 		}
 	}()
+}
+
+// mustSignIn tells from a tsnet message that the server no longer accepts
+// this device's keys. A device that starts without keys, or loses them while
+// running, goes to NeedsLogin; one that starts with keys the server has since
+// dropped first reports Running and then gets a sign-in link.
+func mustSignIn(msg ipn.Notify) bool {
+	return msg.State != nil && *msg.State == ipn.NeedsLogin || msg.BrowseToURL != nil
 }
 
 // shortName turns "mac-1.aither.internal." into "mac-1".
