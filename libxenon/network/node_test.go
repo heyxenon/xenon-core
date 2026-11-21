@@ -17,7 +17,7 @@ const server = "https://heyxenon.store"
 // Run with: go test ./network -live -v
 //
 // Joins two devices to a fresh network, the way the app does, and checks
-// that each sees the other.
+// that the first hears about the second through OnPeers.
 func TestTwoDevices(t *testing.T) {
 	if !*live {
 		t.Skip("needs the real server; run with -live")
@@ -31,11 +31,26 @@ func TestTwoDevices(t *testing.T) {
 	post(t, "/join/redeem", "", `{"code": "`+invite.Code+`", "device": "two", "device_id": "libxenon-test-two"}`, &redeemed)
 
 	one := up(t, "one", network.Key)
+
+	// Watch from one, then bring two up: one should hear about it.
+	lists := make(chan []Peer, 10)
+	one.OnPeers(func(peers []Peer) { lists <- peers })
+
 	two := up(t, "two", redeemed.Key)
 	t.Logf("joined %s at %s and %s at %s", one.Name, one.IP, two.Name, two.IP)
 
-	sees(t, one, two.Name)
-	sees(t, two, one.Name)
+	timeout := time.After(30 * time.Second)
+	for {
+		select {
+		case peers := <-lists:
+			t.Logf("%s sees %+v", one.Name, peers)
+			if len(peers) == 1 && peers[0].Name == two.Name && peers[0].Online {
+				return
+			}
+		case <-timeout:
+			t.Fatalf("%s never saw %s online", one.Name, two.Name)
+		}
+	}
 }
 
 func up(t *testing.T, hostname, key string) *Node {
@@ -50,24 +65,6 @@ func up(t *testing.T, hostname, key string) *Node {
 	}
 	t.Cleanup(func() { node.Close() })
 	return node
-}
-
-// sees waits up to 30 s for node to list name as an online peer.
-func sees(t *testing.T, node *Node, name string) {
-	for range 30 {
-		peers, err := node.Peers(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, p := range peers {
-			if p.Name == name && p.Online {
-				t.Logf("%s sees %+v", node.Name, p)
-				return
-			}
-		}
-		time.Sleep(time.Second)
-	}
-	t.Fatalf("%s never saw %s online", node.Name, name)
 }
 
 func post(t *testing.T, path, owner, body string, into any) {

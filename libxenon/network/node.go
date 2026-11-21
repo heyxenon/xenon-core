@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"tailscale.com/client/local"
 	"tailscale.com/envknob"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tsnet"
@@ -20,7 +21,10 @@ type Node struct {
 	Name string     // short name on the network, e.g. "mac"
 	IP   netip.Addr // its address on the network, e.g. 100.64.0.3
 
-	ts *tsnet.Server
+	ts   *tsnet.Server
+	lc   *local.Client   // asks the running node about itself and its peers
+	life context.Context // ends when the node is closed; stops its listeners
+	end  context.CancelFunc
 }
 
 // Up joins the network and returns once this device has an address.
@@ -50,12 +54,19 @@ func Up(ctx context.Context, c Config, authKey string) (*Node, error) {
 	// The server may rename us ("test" -> "test-1") if the name is taken,
 	// so read the name back.
 	ip4, _ := ts.TailscaleIPs()
-	return &Node{ts: ts, Name: shortName(status, status.Self.DNSName), IP: ip4}, nil
+	lc, err := ts.LocalClient()
+	if err != nil {
+		ts.Close()
+		return nil, err
+	}
+	life, end := context.WithCancel(context.Background())
+	return &Node{ts: ts, lc: lc, life: life, end: end, Name: shortName(status, status.Self.DNSName), IP: ip4}, nil
 }
 
 // Close takes this device off the network. Its keys stay in Dir, so the next
 // Up comes back as the same device.
 func (n *Node) Close() error {
+	n.end()
 	return n.ts.Close()
 }
 

@@ -2,8 +2,13 @@ package network
 
 import (
 	"context"
+	"log"
 	"net/netip"
+	"slices"
+	"strings"
 	"time"
+
+	"tailscale.com/ipn"
 )
 
 // Peer is another device on this network.
@@ -12,21 +17,17 @@ type Peer struct {
 	IP       netip.Addr // its address on the network, e.g. 100.64.0.4
 	OS       string     // as the peer reports it (Hostinfo.OS), e.g. "macOS", "android"; for icons only
 	Online   bool       // connected to the server right now
-	LastSeen time.Time  // when it was last online; zero while online
+	LastSeen time.Time  // when the server last saw it; only meaningful while offline
 }
 
-// Peers lists the other devices on this network.
+// Peers lists the other devices on this network, sorted by name.
 func (n *Node) Peers(ctx context.Context) ([]Peer, error) {
-	lc, err := n.ts.LocalClient()
-	if err != nil {
-		return nil, err
-	}
-	status, err := lc.Status(ctx)
+	status, err := n.lc.Status(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	var peers []Peer
+	peers := make([]Peer, 0, len(status.Peer))
 	for _, p := range status.Peer {
 		peers = append(peers, Peer{
 			Name:     shortName(status, p.DNSName),
@@ -36,5 +37,48 @@ func (n *Node) Peers(ctx context.Context) ([]Peer, error) {
 			LastSeen: p.LastSeen,
 		})
 	}
+	slices.SortFunc(peers, func(a, b Peer) int { return strings.Compare(a.Name, b.Name) })
 	return peers, nil
+}
+
+// OnPeers calls changed with the peer list now, and again every time it
+// changes: a device joins, leaves, goes online or offline. It returns at
+// once; changed runs in the background until the node is closed.
+func (n *Node) OnPeers(changed func([]Peer)) {
+	go func() {
+		if err := n.watchPeers(changed); err != nil && n.life.Err() == nil {
+			log.Printf("network: stopped watching peers: %v", err)
+		}
+	}()
+}
+
+func (n *Node) watchPeers(changed func([]Peer)) error {
+	// The server pushes every peer change down this stream, so there is
+	// nothing to poll. Open it first so no change slips in before we listen.
+	watcher, err := n.lc.WatchIPNBus(n.life, ipn.NotifyPeerChanges)
+	if err != nil {
+		return err
+	}
+	defer watcher.Close()
+
+	peers, err := n.Peers(n.life)
+	if err != nil {
+		return err
+	}
+	changed(peers)
+
+	for {
+		if _, err := watcher.Next(); err != nil {
+			return err
+		}
+		now, err := n.Peers(n.life)
+		if err != nil {
+			return err
+		}
+		// The stream also carries news that isn't about peers; skip those.
+		if !slices.Equal(now, peers) {
+			peers = now
+			changed(peers)
+		}
+	}
 }
