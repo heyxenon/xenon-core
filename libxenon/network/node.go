@@ -28,6 +28,7 @@ type Node struct {
 	network  tailcfg.UserID // the server keeps each network as one user
 	suffix   string         // e.g. "aither.internal"
 	peerPort uint16
+	hello    Hello
 }
 
 // Up joins the network. authKey is only used the first time; after that the
@@ -69,6 +70,7 @@ func Up(ctx context.Context, c Config, authKey string) (*Node, error) {
 		network:  status.Self.UserID,
 		suffix:   suffix,
 		peerPort: c.PeerPort,
+		hello:    c.Hello,
 	}, nil
 }
 
