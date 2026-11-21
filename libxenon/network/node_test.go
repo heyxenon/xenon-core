@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"testing"
@@ -64,6 +65,11 @@ func TestTwoDevices(t *testing.T) {
 	said := get(t, one.ts.HTTPClient(), "http://"+two.Name+":8790/")
 	if said != "hello "+one.Name {
 		t.Fatalf("%s answered %q", two.Name, said)
+	}
+	_, ip6 := two.ts.TailscaleIPs()
+	said = get(t, one.ts.HTTPClient(), "http://"+netip.AddrPortFrom(ip6, 8790).String()+"/")
+	if said != "hello "+one.Name {
+		t.Fatalf("%s answered %q on its IPv6 address", two.Name, said)
 	}
 
 	// An app that isn't Go reaches two the same way, through one's proxy.
