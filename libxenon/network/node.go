@@ -31,21 +31,39 @@ type Node struct {
 	hello    Hello
 }
 
-// Up joins the network. authKey is only used the first time; after that the
-// device is remembered in c.Dir and a new key is ignored, so joining with a
-// new key needs an empty c.Dir.
-func Up(ctx context.Context, c Config, authKey string) (*Node, error) {
+// Up brings back a device that has joined before: its keys are in c.Dir.
+// A device that never joined uses Ask instead.
+func Up(ctx context.Context, c Config) (*Node, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(c.JoinSeconds)*time.Second)
+	defer cancel()
+	return join(ctx, c, nil)
+}
+
+// Ask joins without a key: the person signs in, and the device joins their
+// network. shown gets the sign-in link to show them, e.g. as a QR code, and
+// gets a new one whenever the old one stops working. Ask returns once they
+// sign in, or when ctx ends. It needs an empty c.Dir.
+func Ask(ctx context.Context, c Config, shown func(link string)) (*Node, error) {
+	return join(ctx, c, shown)
+}
+
+func join(ctx context.Context, c Config, shown func(string)) (*Node, error) {
 	envknob.SetNoLogsNoSupport() // don't upload logs to Tailscale Inc
 
 	ts := &tsnet.Server{
 		ControlURL: c.ControlURL,
 		Hostname:   c.Hostname,
 		Dir:        c.Dir,
-		AuthKey:    authKey,
+	}
+	if shown != nil {
+		stop, err := passLinks(ctx, ts, shown)
+		if err != nil {
+			ts.Close()
+			return nil, err
+		}
+		defer stop()
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(c.JoinSeconds)*time.Second)
-	defer cancel()
 	status, err := ts.Up(ctx)
 	if err != nil {
 		ts.Close()
@@ -74,23 +92,51 @@ func Up(ctx context.Context, c Config, authKey string) (*Node, error) {
 	}, nil
 }
 
+// passLinks hands shown each sign-in link the server sends, e.g.
+// https://<server>/register/hskey-authreq-..., until stop is called. Links
+// come on tsnet's message bus, the one ts.Up itself waits on; the first
+// message repeats a link sent before we started listening. A restarted
+// server forgets its links, and tsnet then gets a new one.
+func passLinks(ctx context.Context, ts *tsnet.Server, shown func(string)) (stop func(), err error) {
+	lc, err := ts.LocalClient() // starts ts
+	if err != nil {
+		return nil, err
+	}
+	watcher, err := lc.WatchIPNBus(ctx, ipn.NotifyInitialState)
+	if err != nil {
+		return nil, err
+	}
+	go func() {
+		for {
+			msg, err := watcher.Next()
+			if err != nil {
+				return // stopped
+			}
+			if msg.BrowseToURL != nil {
+				shown(*msg.BrowseToURL)
+			}
+		}
+	}()
+	return func() { watcher.Close() }, nil
+}
+
 // Close takes the device off the network; its keys stay in Dir.
 func (n *Node) Close() error {
 	n.end()
 	return n.ts.Close()
 }
 
-// Leave takes this device off the network for good: the join service drops
-// it, then the device forgets it.
-func (n *Node) Leave(ctx context.Context, c Config, joined Joined) error {
-	if err := Remove(ctx, c, joined.Token, joined.Name); err != nil {
+// Leave takes this device off the network for good: it signs out, so the
+// server stops accepting its keys, then forgets them.
+func (n *Node) Leave(ctx context.Context, c Config) error {
+	if err := n.lc.Logout(ctx); err != nil {
 		return err
 	}
 	return n.Forget(c)
 }
 
-// Forget closes the node and deletes its keys, so a later join starts fresh
-// with a new key. Call it after Leave's server step, or once OnRemoved fires.
+// Forget closes the node and deletes its keys, so the device next joins as a
+// new one. Leave calls it; call it yourself once OnRemoved fires.
 func (n *Node) Forget(c Config) error {
 	n.Close()
 	return os.RemoveAll(c.Dir)
