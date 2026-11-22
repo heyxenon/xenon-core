@@ -9,5 +9,5 @@ type Config struct {
 
 	Hostname string `json:"-"`
 	Dir      string `json:"-"` // where the device keeps its keys
-	Hello    Hello  `json:"-"`
+	State    State  `json:"-"` // what it tells the others at first
 }

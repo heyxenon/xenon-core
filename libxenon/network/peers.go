@@ -17,6 +17,7 @@ type Peer struct {
 	OS       string // e.g. "macOS"; for icons only
 	Online   bool
 	LastSeen time.Time // only meaningful while offline
+	State    State     // what it told us; empty while offline
 }
 
 // Peers lists the other devices on this network, sorted by name.
@@ -28,20 +29,28 @@ func (n *Node) Peers(ctx context.Context) ([]Peer, error) {
 
 	peers := make([]Peer, 0, len(status.Peer))
 	for _, p := range status.Peer {
-		peers = append(peers, Peer{
+		if len(p.TailscaleIPs) == 0 {
+			continue // the server hasn't given it an address yet
+		}
+		peer := Peer{
 			Name:     shortName(n.suffix, p.DNSName),
 			IP:       p.TailscaleIPs[0],
 			OS:       p.OS,
 			Online:   p.Online,
 			LastSeen: p.LastSeen,
-		})
+		}
+		if peer.Online {
+			peer.State = n.StateOf(peer.Name)
+		}
+		peers = append(peers, peer)
 	}
 	slices.SortFunc(peers, func(a, b Peer) int { return strings.Compare(a.Name, b.Name) })
 	return peers, nil
 }
 
-// OnPeers calls changed with the peers now and on every change. It returns
-// at once; changed is called from a background goroutine.
+// OnPeers calls changed with the peers now and on every change, also when
+// one tells us its state. Call it once. It returns at once; changed is
+// called from a background goroutine.
 func (n *Node) OnPeers(changed func([]Peer)) {
 	go n.watchPeers(changed)
 }
@@ -53,6 +62,23 @@ func (n *Node) watchPeers(changed func([]Peer)) error {
 		return err
 	}
 	defer watcher.Close()
+	// tsnetChanged is rung when tsnet says a peer changed. Next blocks, so
+	// it can't sit in a select; this goroutine turns it into a channel.
+	tsnetChanged := make(chan struct{}, 1)
+	go func() {
+		for {
+			msg, err := watcher.Next()
+			if err != nil {
+				return // the node was closed
+			}
+			if len(msg.PeersChanged) > 0 || len(msg.PeersRemoved) > 0 {
+				select {
+				case tsnetChanged <- struct{}{}:
+				default: // already told
+				}
+			}
+		}
+	}()
 
 	peers, err := n.Peers(n.life)
 	if err != nil {
@@ -61,17 +87,17 @@ func (n *Node) watchPeers(changed func([]Peer)) error {
 	changed(peers)
 
 	for {
-		msg, err := watcher.Next()
-		if err != nil {
-			return err // the node was closed
-		}
-		if len(msg.PeersChanged) == 0 && len(msg.PeersRemoved) == 0 {
-			continue
+		select {
+		case <-tsnetChanged: // tsnet: a peer came, went or changed
+		case <-n.table.stateArrived: // a peer told us its state
+		case <-n.life.Done():
+			return nil // the node was closed
 		}
 		now, err := n.Peers(n.life)
 		if err != nil {
 			return err
 		}
+		n.dropGone(peers, now)
 		// A peer can change in ways Peer doesn't show, like its keys.
 		if !slices.Equal(now, peers) {
 			peers = now
