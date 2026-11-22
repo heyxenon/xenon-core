@@ -9,9 +9,10 @@ import (
 
 // Serve answers calls from this network's devices with h and turns away
 // anyone else. GET /hello and GET /state are answered here with this
-// device's hello and state. It
-// listens inside the network, so ports in use on this computer don't
-// matter. It returns once listening.
+// device's hello and state; PUT /state is where a device tells its own.
+// It listens inside the network, so ports in use on this computer don't
+// matter. It returns once listening, then gets each online device's state
+// and tells it ours.
 func (n *Node) Serve(h http.Handler) error {
 	listener, err := n.ts.Listen("tcp", fmt.Sprintf(":%d", n.peerPort))
 	if err != nil {
@@ -24,6 +25,14 @@ func (n *Node) Serve(h http.Handler) error {
 	})
 	mux.HandleFunc("GET /state", func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(n.StateOf(n.Name))
+	})
+	mux.HandleFunc("PUT /state", func(w http.ResponseWriter, r *http.Request) {
+		var state State
+		if err := json.NewDecoder(r.Body).Decode(&state); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		n.keep(Caller(r), state)
 	})
 	mux.Handle("/", h)
 
@@ -38,6 +47,7 @@ func (n *Node) Serve(h http.Handler) error {
 		ctx := context.WithValue(r.Context(), callerKey{}, shortName(n.suffix, who.Node.Name))
 		mux.ServeHTTP(w, r.WithContext(ctx))
 	}))
+	go n.meet(n.life)
 	return nil
 }
 
