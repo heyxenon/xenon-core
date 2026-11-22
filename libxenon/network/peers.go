@@ -41,7 +41,7 @@ func (n *Node) Peers(ctx context.Context) ([]Peer, error) {
 }
 
 // OnPeers calls changed with the peers now and on every change. It returns
-// at once.
+// at once; changed is called from a background goroutine.
 func (n *Node) OnPeers(changed func([]Peer)) {
 	go n.watchPeers(changed)
 }
