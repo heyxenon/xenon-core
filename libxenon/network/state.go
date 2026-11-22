@@ -5,14 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"sync"
 )
-
-// State is what a device tells the others about itself: named entries, each
-// set by one feature, e.g. "ai". Each value is JSON.
-type State map[string]json.RawMessage
 
 // table is the state of every device this one knows, its own too.
 type table struct {
@@ -30,21 +25,15 @@ func (n *Node) StateOf(device string) State {
 	return n.table.states[device]
 }
 
-// SetState sets one entry of this device's state and tells each device
-// online.
-func (n *Node) SetState(entry string, v any) error {
-	value, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
+// SetState changes this device's state and tells each device online, e.g.
+// SetState(func(s *State) { s.Label = "My Mac" }).
+func (n *Node) SetState(change func(*State)) {
 	n.table.mu.Lock()
-	state := State{} // a new one, as a reader may still hold the old
-	maps.Copy(state, n.table.states[n.Name])
-	state[entry] = value
+	state := n.table.states[n.Name]
+	change(&state)
 	n.table.states[n.Name] = state
 	n.table.mu.Unlock()
 	go n.tellAll(n.life)
-	return nil
 }
 
 // meet gets the state of each device online and tells it ours.

@@ -38,6 +38,6 @@ func config(t *testing.T, hostname string) Config {
 		PeerPort:    8790,
 		Hostname:    hostname,
 		Dir:         t.TempDir(),
-		Hello:       Hello{Label: "Test " + hostname, Kind: Laptop, Platform: MacOS},
+		State:       State{Label: "Test " + hostname, Kind: Laptop, Platform: MacOS},
 	}
 }

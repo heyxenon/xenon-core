@@ -47,12 +47,11 @@ func TestTwoDevices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hello, err := one.HelloOf(ctx, two.Name)
-	if err != nil {
+	if err := one.fetchState(ctx, two.Name); err != nil {
 		t.Fatal(err)
 	}
-	if hello != twoConfig.Hello {
-		t.Fatalf("%s says hello %+v", two.Name, hello)
+	if state := one.StateOf(two.Name); state != twoConfig.State {
+		t.Fatalf("%s says its state is %+v", two.Name, state)
 	}
 
 	said := get(t, one.ts.HTTPClient(), "http://"+two.Name+":8790/")

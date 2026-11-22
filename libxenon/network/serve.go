@@ -8,8 +8,8 @@ import (
 )
 
 // Serve answers calls from this network's devices with h and turns away
-// anyone else. GET /hello and GET /state are answered here with this
-// device's hello and state; PUT /state is where a device tells its own.
+// anyone else. GET /state is answered here with this device's state;
+// PUT /state is where a device tells its own.
 // It listens inside the network, so ports in use on this computer don't
 // matter. It returns once listening, then gets each online device's state
 // and tells it ours.
@@ -20,9 +20,6 @@ func (n *Node) Serve(h http.Handler) error {
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /hello", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(n.hello)
-	})
 	mux.HandleFunc("GET /state", func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(n.StateOf(n.Name))
 	})

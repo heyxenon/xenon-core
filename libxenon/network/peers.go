@@ -3,7 +3,6 @@ package network
 import (
 	"context"
 	"net/netip"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -18,7 +17,7 @@ type Peer struct {
 	OS       string // e.g. "macOS"; for icons only
 	Online   bool
 	LastSeen time.Time // only meaningful while offline
-	State    State     // what it told us; nil while offline
+	State    State     // what it told us; empty while offline
 }
 
 // Peers lists the other devices on this network, sorted by name.
@@ -97,7 +96,7 @@ func (n *Node) watchPeers(changed func([]Peer)) error {
 		}
 		n.dropGone(peers, now)
 		// A peer can change in ways Peer doesn't show, like its keys.
-		if !reflect.DeepEqual(now, peers) {
+		if !slices.Equal(now, peers) {
 			peers = now
 			changed(peers)
 		}
