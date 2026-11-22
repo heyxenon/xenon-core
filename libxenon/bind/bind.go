@@ -40,7 +40,7 @@ type Xenon struct {
 type device struct {
 	Dir      string `json:"dir"`
 	Hostname string `json:"hostname"`
-	network.Hello
+	network.State
 }
 
 // New reads the app's settings, e.g.
@@ -59,7 +59,7 @@ func New(settings string, host Host) (*Xenon, error) {
 	}
 	c.Network.Dir = d.Dir
 	c.Network.Hostname = d.Hostname
-	c.Network.Hello = d.Hello
+	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Xenon{host: host, config: c.Network, ctx: ctx, cancel: cancel}, nil
 }
@@ -123,17 +123,15 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return "", errors.New("not on the network yet")
 	}
 	switch name {
-	case "hello":
-		var in struct{ Peer string }
-		if err := json.Unmarshal([]byte(args), &in); err != nil {
-			return "", err
-		}
-		hello, err := node.HelloOf(x.ctx, in.Peer)
-		if err != nil {
-			return "", err
-		}
-		body, err := json.Marshal(hello)
-		return string(body), err
+	case "set": // changes only the fields given, e.g. {"label":"Gokul's Mac"}
+		var err error
+		node.SetState(func(s *network.State) {
+			next := *s
+			if err = json.Unmarshal([]byte(args), &next); err == nil {
+				*s = next
+			}
+		})
+		return "{}", err
 	case "leave":
 		return "{}", node.Leave(x.ctx, x.config)
 	}
