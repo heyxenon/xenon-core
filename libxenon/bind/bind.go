@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
@@ -49,6 +50,9 @@ func New(settings string, host Host) (*Xenon, error) {
 	if err := json.Unmarshal([]byte(settings), &d); err != nil {
 		return nil, err
 	}
+	// tsnet keeps a little log state; by default it looks in system folders
+	// an app can't write to.
+	os.Setenv("TS_LOGS_DIR", d.Dir)
 	c, err := libxenon.LoadConfig()
 	if err != nil {
 		return nil, err
