@@ -27,18 +27,20 @@ func (n *Node) StateOf(device string) State {
 	return n.table.states[device]
 }
 
-// SetState sets one entry of this device's state.
+// SetState sets one entry of this device's state and tells each device
+// online.
 func (n *Node) SetState(entry string, v any) error {
 	value, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
 	n.table.mu.Lock()
-	defer n.table.mu.Unlock()
 	state := State{} // a new one, as a reader may still hold the old
 	maps.Copy(state, n.table.states[n.Name])
 	state[entry] = value
 	n.table.states[n.Name] = state
+	n.table.mu.Unlock()
+	go n.tellAll(n.life)
 	return nil
 }
 
@@ -58,6 +60,19 @@ func (n *Node) meet(ctx context.Context) {
 	}
 }
 
+// tellAll tells each device online our state.
+func (n *Node) tellAll(ctx context.Context) {
+	peers, err := n.Peers(ctx)
+	if err != nil {
+		return
+	}
+	for _, p := range peers {
+		if p.Online {
+			go n.tellState(ctx, p.Name)
+		}
+	}
+}
+
 func (n *Node) fetchState(ctx context.Context, device string) error {
 	req, _ := http.NewRequestWithContext(ctx, "GET", n.stateURL(device), nil)
 	resp, err := n.ts.HTTPClient().Do(req)
@@ -69,7 +84,7 @@ func (n *Node) fetchState(ctx context.Context, device string) error {
 	if err := json.NewDecoder(resp.Body).Decode(&state); err != nil {
 		return err
 	}
-	n.keep(device, state)
+	n.setStateOf(device, state)
 	return nil
 }
 
@@ -83,10 +98,28 @@ func (n *Node) tellState(ctx context.Context, device string) error {
 	return resp.Body.Close()
 }
 
-func (n *Node) keep(device string, state State) {
+// setStateOf sets the whole state of a device, as it told it.
+func (n *Node) setStateOf(device string, state State) {
 	n.table.mu.Lock()
 	defer n.table.mu.Unlock()
 	n.table.states[device] = state
+}
+
+// dropGone forgets the state of each device that was online before and
+// isn't now: it went offline or left. One that comes online tells us its
+// state itself.
+func (n *Node) dropGone(before, now []Peer) {
+	online := map[string]bool{}
+	for _, p := range now {
+		online[p.Name] = p.Online
+	}
+	n.table.mu.Lock()
+	defer n.table.mu.Unlock()
+	for _, p := range before {
+		if p.Online && !online[p.Name] {
+			delete(n.table.states, p.Name)
+		}
+	}
 }
 
 func (n *Node) stateURL(device string) string {
