@@ -46,8 +46,9 @@ func (n *Node) Peers(ctx context.Context) ([]Peer, error) {
 	return peers, nil
 }
 
-// OnPeers calls changed with the peers now and on every change. It returns
-// at once; changed is called from a background goroutine.
+// OnPeers calls changed with the peers now and on every change, also when
+// one tells us its state. Call it once. It returns at once; changed is
+// called from a background goroutine.
 func (n *Node) OnPeers(changed func([]Peer)) {
 	go n.watchPeers(changed)
 }
@@ -59,6 +60,23 @@ func (n *Node) watchPeers(changed func([]Peer)) error {
 		return err
 	}
 	defer watcher.Close()
+	// tsnetChanged is rung when tsnet says a peer changed. Next blocks, so
+	// it can't sit in a select; this goroutine turns it into a channel.
+	tsnetChanged := make(chan struct{}, 1)
+	go func() {
+		for {
+			msg, err := watcher.Next()
+			if err != nil {
+				return // the node was closed
+			}
+			if len(msg.PeersChanged) > 0 || len(msg.PeersRemoved) > 0 {
+				select {
+				case tsnetChanged <- struct{}{}:
+				default: // already told
+				}
+			}
+		}
+	}()
 
 	peers, err := n.Peers(n.life)
 	if err != nil {
@@ -67,12 +85,11 @@ func (n *Node) watchPeers(changed func([]Peer)) error {
 	changed(peers)
 
 	for {
-		msg, err := watcher.Next()
-		if err != nil {
-			return err // the node was closed
-		}
-		if len(msg.PeersChanged) == 0 && len(msg.PeersRemoved) == 0 {
-			continue
+		select {
+		case <-tsnetChanged: // tsnet: a peer came, went or changed
+		case <-n.table.stateArrived: // a peer told us its state
+		case <-n.life.Done():
+			return nil // the node was closed
 		}
 		now, err := n.Peers(n.life)
 		if err != nil {

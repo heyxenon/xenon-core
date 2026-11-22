@@ -123,7 +123,7 @@ func join(ctx context.Context, c Config, heard func(ipn.Notify)) (*Node, error) 
 		suffix:   suffix,
 		peerPort: c.PeerPort,
 		hello:    c.Hello,
-		table:    table{states: map[string]State{}},
+		table:    table{states: map[string]State{}, stateArrived: make(chan struct{}, 1)},
 	}, nil
 }
 

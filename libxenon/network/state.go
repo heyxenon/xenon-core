@@ -18,6 +18,9 @@ type State map[string]json.RawMessage
 type table struct {
 	mu     sync.Mutex
 	states map[string]State // by device name
+
+	// stateArrived is rung when a peer tells us its state. It holds one ring.
+	stateArrived chan struct{}
 }
 
 // StateOf is the state this device knows of a device, e.g. its own.
@@ -103,6 +106,10 @@ func (n *Node) setStateOf(device string, state State) {
 	n.table.mu.Lock()
 	defer n.table.mu.Unlock()
 	n.table.states[device] = state
+	select {
+	case n.table.stateArrived <- struct{}{}:
+	default: // already rung, or nobody is watching
+	}
 }
 
 // dropGone forgets the state of each device that was online before and
