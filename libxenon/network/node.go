@@ -31,6 +31,7 @@ type Node struct {
 	suffix   string         // e.g. "aither.internal"
 	peerPort uint16
 	hello    Hello
+	table    table
 }
 
 // Account is the person who signed a device in, as their sign-in provider
@@ -122,6 +123,7 @@ func join(ctx context.Context, c Config, heard func(ipn.Notify)) (*Node, error) 
 		suffix:   suffix,
 		peerPort: c.PeerPort,
 		hello:    c.Hello,
+		table:    table{states: map[string]State{}},
 	}, nil
 }
 
