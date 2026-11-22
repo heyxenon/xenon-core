@@ -1,8 +1,12 @@
 package network
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
+	"net/http"
 	"sync"
 )
 
@@ -36,4 +40,55 @@ func (n *Node) SetState(entry string, v any) error {
 	state[entry] = value
 	n.table.states[n.Name] = state
 	return nil
+}
+
+// meet gets the state of each device online and tells it ours.
+func (n *Node) meet(ctx context.Context) {
+	peers, err := n.Peers(ctx)
+	if err != nil {
+		return
+	}
+	for _, p := range peers {
+		if p.Online {
+			go func() {
+				n.fetchState(ctx, p.Name)
+				n.tellState(ctx, p.Name)
+			}()
+		}
+	}
+}
+
+func (n *Node) fetchState(ctx context.Context, device string) error {
+	req, _ := http.NewRequestWithContext(ctx, "GET", n.stateURL(device), nil)
+	resp, err := n.ts.HTTPClient().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	var state State
+	if err := json.NewDecoder(resp.Body).Decode(&state); err != nil {
+		return err
+	}
+	n.keep(device, state)
+	return nil
+}
+
+func (n *Node) tellState(ctx context.Context, device string) error {
+	body, _ := json.Marshal(n.StateOf(n.Name))
+	req, _ := http.NewRequestWithContext(ctx, "PUT", n.stateURL(device), bytes.NewReader(body))
+	resp, err := n.ts.HTTPClient().Do(req)
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
+}
+
+func (n *Node) keep(device string, state State) {
+	n.table.mu.Lock()
+	defer n.table.mu.Unlock()
+	n.table.states[device] = state
+}
+
+func (n *Node) stateURL(device string) string {
+	return fmt.Sprintf("http://%s:%d/state", device, n.peerPort)
 }
