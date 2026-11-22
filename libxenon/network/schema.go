@@ -1,14 +1,8 @@
 package network
 
-import (
-	"context"
-	"encoding/json"
-	"fmt"
-	"net/http"
-)
-
-// Hello is what a device says about itself to the others.
-type Hello struct {
+// State is what a device tells the others about itself. A feature that has
+// more to tell adds a field here.
+type State struct {
 	Label    string   `json:"label"` // what people see, e.g. "Gokul's Mac"
 	Kind     Kind     `json:"kind"`
 	Platform Platform `json:"platform"`
@@ -45,22 +39,3 @@ const (
 	Windows   Platform = "windows"
 	Linux     Platform = "linux"
 )
-
-// HelloOf asks a peer for its hello. Ask once OnPeers shows it online.
-func (n *Node) HelloOf(ctx context.Context, peer string) (Hello, error) {
-	var hello Hello
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://%s:%d/hello", peer, n.peerPort), nil)
-	if err != nil {
-		return hello, err
-	}
-	resp, err := n.ts.HTTPClient().Do(req)
-	if err != nil {
-		return hello, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return hello, fmt.Errorf("%s: hello: %s", peer, resp.Status)
-	}
-	err = json.NewDecoder(resp.Body).Decode(&hello)
-	return hello, err
-}
