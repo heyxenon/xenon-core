@@ -29,6 +29,9 @@ func (n *Node) Peers(ctx context.Context) ([]Peer, error) {
 
 	peers := make([]Peer, 0, len(status.Peer))
 	for _, p := range status.Peer {
+		if len(p.TailscaleIPs) == 0 {
+			continue // the server hasn't given it an address yet
+		}
 		peer := Peer{
 			Name:     shortName(n.suffix, p.DNSName),
 			IP:       p.TailscaleIPs[0],
