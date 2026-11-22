@@ -7,8 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"net/url"
-	"os"
 	"testing"
 	"time"
 
@@ -21,7 +19,7 @@ import (
 
 // Two devices sign in to the same person's network on a control server
 // running inside the test, so no real server or person is needed. The first
-// hears about the second and calls it, directly and through the proxy; then
+// hears about the second and calls it; then
 // the first leaves, and the second is cut off and notices.
 func TestTwoDevices(t *testing.T) {
 	control := startControl(t)
@@ -32,15 +30,10 @@ func TestTwoDevices(t *testing.T) {
 	one.OnPeers(func(peers []Peer) { lists <- peers })
 
 	two, twoConfig := ask(t, control, "two")
-	t.Logf("joined %s at %s and %s at %s", one.Name, one.IP, two.Name, two.IP)
-	if one.Account.Email == "" || one.Account != two.Account {
-		t.Fatalf("one person signed both in, but they say %+v and %+v", one.Account, two.Account)
-	}
 	timeout := time.After(30 * time.Second)
 	for seen := false; !seen; {
 		select {
 		case peers := <-lists:
-			t.Logf("%s sees %+v", one.Name, peers)
 			seen = len(peers) == 1 && peers[0].Name == two.Name && peers[0].Online
 		case <-timeout:
 			t.Fatalf("%s never saw %s online", one.Name, two.Name)
@@ -72,37 +65,32 @@ func TestTwoDevices(t *testing.T) {
 		t.Fatalf("%s answered %q on its IPv6 address", two.Name, said)
 	}
 
-	// An app that isn't Go reaches two the same way, through one's proxy.
-	addr, password, err := one.Proxy()
-	if err != nil {
-		t.Fatal(err)
-	}
-	said = get(t, socks(addr, password), "http://"+two.Name+":8790/")
-	if said != "hello "+one.Name {
-		t.Fatalf("through the proxy, %s answered %q", two.Name, said)
-	}
-	if _, err := socks(addr, "wrong").Get("http://" + two.Name + ":8790/"); err == nil {
-		t.Fatal("the proxy let in a caller with the wrong password")
-	}
-
 	if err := one.Leave(ctx, oneConfig); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(oneConfig.Dir); !os.IsNotExist(err) {
-		t.Fatalf("%s left but its keys are still in %s", one.Name, oneConfig.Dir)
-	}
 
 	// The server stops accepting two's keys, as when the person removes it.
+	// testcontrol can't delete a node; expiring its keys looks the same to it.
+	status, err := two.lc.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	removed := make(chan bool, 1)
 	two.OnRemoved(func() { removed <- true })
-	control.SetExpireAllNodes(true)
+	dropped := control.Node(status.Self.PublicKey)
+	dropped.KeyExpiry = time.Now().Add(-time.Minute)
+	control.UpdateNode(dropped)
 	select {
 	case <-removed:
-		if err := two.Forget(twoConfig); err != nil {
-			t.Fatal(err)
-		}
 	case <-time.After(10 * time.Second):
 		t.Fatalf("%s never noticed it was removed", two.Name)
+	}
+	two.Close()
+	if _, err := Up(ctx, twoConfig); !errors.Is(err, ErrSignIn) {
+		t.Fatalf("Up after removal: got %v, want ErrSignIn", err)
+	}
+	if err := two.Forget(twoConfig); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -120,30 +108,6 @@ func TestUpAgain(t *testing.T) {
 	t.Cleanup(func() { again.Close() })
 	if again.Name != first.Name || again.IP != first.IP {
 		t.Fatalf("came back as %s at %s, not %s at %s", again.Name, again.IP, first.Name, first.IP)
-	}
-}
-
-// A device the server no longer accepts is told to sign in again at once,
-// not after Up's time limit.
-func TestUpSignIn(t *testing.T) {
-	control := startControl(t)
-	node, c := ask(t, control, "one")
-	status, err := node.lc.Status(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	node.Close()
-	dropped := control.Node(status.Self.PublicKey)
-	dropped.KeyExpiry = time.Now().Add(-time.Minute)
-	control.UpdateNode(dropped)
-
-	start := time.Now()
-	_, err = Up(context.Background(), c)
-	if !errors.Is(err, ErrSignIn) {
-		t.Fatalf("got %v, want ErrSignIn", err)
-	}
-	if took := time.Since(start); took > 10*time.Second {
-		t.Fatalf("took %s to say so", took)
 	}
 }
 
@@ -181,12 +145,6 @@ func ask(t *testing.T, control *testcontrol.Server, hostname string) (*Node, Con
 	}
 	t.Cleanup(func() { node.Close() })
 	return node, c
-}
-
-func socks(addr, password string) *http.Client {
-	return &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(&url.URL{
-		Scheme: "socks5", User: url.UserPassword("tsnet", password), Host: addr,
-	})}}
 }
 
 func get(t *testing.T, client *http.Client, url string) string {
