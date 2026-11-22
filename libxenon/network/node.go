@@ -30,7 +30,6 @@ type Node struct {
 	network  tailcfg.UserID // the server keeps each network as one user
 	suffix   string         // e.g. "aither.internal"
 	peerPort uint16
-	hello    Hello
 	table    table
 }
 
@@ -111,8 +110,9 @@ func join(ctx context.Context, c Config, heard func(ipn.Notify)) (*Node, error) 
 	life, end := context.WithCancel(context.Background())
 	suffix := status.CurrentTailnet.MagicDNSSuffix
 	profile := status.User[status.Self.UserID]
+	name := shortName(suffix, status.Self.DNSName) // the server may have renamed us
 	return &Node{
-		Name:     shortName(suffix, status.Self.DNSName), // the server may have renamed us
+		Name:     name,
 		IP:       ip4,
 		Account:  Account{Email: profile.LoginName, Name: profile.DisplayName, Picture: profile.ProfilePicURL},
 		ts:       ts,
@@ -122,8 +122,7 @@ func join(ctx context.Context, c Config, heard func(ipn.Notify)) (*Node, error) 
 		network:  status.Self.UserID,
 		suffix:   suffix,
 		peerPort: c.PeerPort,
-		hello:    c.Hello,
-		table:    table{states: map[string]State{}, stateArrived: make(chan struct{}, 1)},
+		table:    table{states: map[string]State{name: c.State}, stateArrived: make(chan struct{}, 1)},
 	}, nil
 }
 
