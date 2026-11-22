@@ -32,7 +32,7 @@ func (n *Node) Serve(h http.Handler) error {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		n.keep(Caller(r), state)
+		n.setStateOf(Caller(r), state)
 	})
 	mux.Handle("/", h)
 
