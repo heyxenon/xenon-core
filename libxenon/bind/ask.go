@@ -1,0 +1,47 @@
+package bind
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+
+	"google.golang.org/genai"
+)
+
+// ask starts a turn in the background and returns at once. Reply parts come
+// as "step" events (genai parts) and the end as "done", with "error" unless
+// the turn succeeded or was stopped.
+func (x *Xenon) ask(args string) (string, error) {
+	if x.agent == nil {
+		return "", cmp.Or(x.agentErr, errors.New("no model configured"))
+	}
+	var in struct{ Chat, Text string }
+	if err := json.Unmarshal([]byte(args), &in); err != nil {
+		return "", err
+	}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.cancelAsk != nil {
+		return "", errors.New("already answering")
+	}
+	ctx, cancel := context.WithCancel(x.ctx)
+	x.cancelAsk = cancel
+	go func() {
+		onParts := func(parts []*genai.Part) {
+			x.send("step", map[string]any{"chat": in.Chat, "parts": parts})
+		}
+		err := x.agent.Ask(ctx, in.Chat, in.Text, onParts)
+		x.mu.Lock()
+		x.cancelAsk = nil
+		x.mu.Unlock()
+		cancel()
+
+		done := map[string]string{"chat": in.Chat}
+		if err != nil && !errors.Is(err, context.Canceled) {
+			done["error"] = err.Error()
+		}
+		x.send("done", done)
+	}()
+	return "{}", nil
+}
