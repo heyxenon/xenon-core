@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"sync"
 	"time"
@@ -27,6 +26,9 @@ type Host interface {
 	// Radio has this device's Bluetooth do op, a control.Op as JSON, and
 	// returns when it is done.
 	Radio(op string) error
+	// Press presses input, a control.Input as JSON, on this device, and
+	// returns when it is done.
+	Press(input string) error
 }
 
 // Xenon is the Go side of the app.
@@ -39,6 +41,8 @@ type Xenon struct {
 	mu    sync.Mutex
 	net   *network.Node // nil until Start joins
 	buddy *control.Buddy
+
+	controller *control.Controller
 }
 
 // device is the part of the settings that differs per device.
@@ -118,7 +122,12 @@ func (x *Xenon) Start() error {
 	if err != nil {
 		return err
 	}
-	if err := node.Serve(http.NotFoundHandler()); err != nil {
+	buddy, err := control.NewBuddy(node, x.config.Dir, x.radio, x.press)
+	if err != nil {
+		node.Close()
+		return err
+	}
+	if err := node.Serve(buddy.Routes()); err != nil {
 		node.Close()
 		return err
 	}
@@ -128,14 +137,10 @@ func (x *Xenon) Start() error {
 		node.Close()
 		return x.ctx.Err()
 	}
-	buddy, err := control.NewBuddy(node, x.config.Dir, x.radio)
-	if err != nil {
-		x.mu.Unlock()
-		node.Close()
-		return err
-	}
 	x.net, x.buddy = node, buddy
-	node.SetState(func(s *network.State) { *s = x.config.State }) // what was set while joining
+	x.controller = control.NewController(node, func(target string) { x.send("released", map[string]string{"target": target}) })
+	app := x.config.State // what the app set while joining, not the buddy's own fields
+	node.SetState(func(s *network.State) { s.Buddy, s.Presses, s.Bluetooth = app.Buddy, app.Presses, app.Bluetooth })
 	x.mu.Unlock()
 
 	x.send("up", node)
@@ -161,7 +166,7 @@ func (x *Xenon) Stop() {
 // Call runs one named call with JSON in and JSON out.
 func (x *Xenon) Call(name, args string) (string, error) {
 	x.mu.Lock()
-	node, buddy := x.net, x.buddy
+	node, controller := x.net, x.controller
 	x.mu.Unlock()
 	if node == nil {
 		return "", errors.New("not on the network yet")
@@ -178,6 +183,12 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return "{}", err
 	case "leave":
 		return "{}", node.Leave(x.ctx, x.config)
+	case "control": // e.g. {"target":"iphone"}; the event "released" says when it ends
+		var a struct{ Target string }
+		if err := json.Unmarshal([]byte(args), &a); err != nil {
+			return "", err
+		}
+		return "{}", controller.Control(x.ctx, a.Target)
 	case "press": // e.g. {"target":"iphone","text":"hi"}
 		var a struct {
 			Target string
@@ -186,7 +197,14 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		if err := json.Unmarshal([]byte(args), &a); err != nil {
 			return "", err
 		}
-		return "{}", buddy.Press(a.Target, a.Input)
+		return "{}", controller.Press(x.ctx, a.Target, a.Input)
+	case "release": // e.g. {"target":"iphone"}
+		var a struct{ Target string }
+		if err := json.Unmarshal([]byte(args), &a); err != nil {
+			return "", err
+		}
+		controller.Release(a.Target)
+		return "{}", nil
 	}
 	return "", fmt.Errorf("no call named %q", name)
 }
@@ -194,6 +212,11 @@ func (x *Xenon) Call(name, args string) (string, error) {
 func (x *Xenon) radio(op control.Op) error {
 	body, _ := json.Marshal(op)
 	return x.host.Radio(string(body))
+}
+
+func (x *Xenon) press(in control.Input) error {
+	body, _ := json.Marshal(in)
+	return x.host.Press(string(body))
 }
 
 func (x *Xenon) send(topic string, v any) {

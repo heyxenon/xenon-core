@@ -48,6 +48,16 @@ func (n *Node) Serve(h http.Handler) error {
 	return nil
 }
 
+// URL is where path is on device's peer server, e.g. URL("s26", "/press/iphone").
+func (n *Node) URL(device, path string) string {
+	return fmt.Sprintf("http://%s:%d%s", device, n.peerPort, path)
+}
+
+// HTTPClient calls the other devices through the network.
+func (n *Node) HTTPClient() *http.Client {
+	return n.ts.HTTPClient()
+}
+
 // Caller is the name of the device that made r.
 func Caller(r *http.Request) string {
 	name, _ := r.Context().Value(callerKey{}).(string)

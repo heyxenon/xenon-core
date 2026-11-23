@@ -28,6 +28,7 @@ type Buddy struct {
 	node  *network.Node
 	db    *gorm.DB // whom it is paired with, kept across restarts
 	radio func(Op) error
+	self  func(Input) error // presses on this device itself
 
 	mu   sync.Mutex
 	keys held // on the linked device
@@ -40,8 +41,9 @@ type pairing struct {
 }
 
 // NewBuddy is node's buddy, remembering in <dir>/control.db whom it is paired
-// with; radio has the app's Bluetooth do an op and returns when it is done.
-func NewBuddy(node *network.Node, dir string, radio func(Op) error) (*Buddy, error) {
+// with. radio has the app's Bluetooth do an op and self has the app press on
+// this device; each returns when it is done.
+func NewBuddy(node *network.Node, dir string, radio func(Op) error, self func(Input) error) (*Buddy, error) {
 	db, err := gorm.Open(sqlite.Open(filepath.Join(dir, "control.db")), &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		return nil, err
@@ -49,7 +51,7 @@ func NewBuddy(node *network.Node, dir string, radio func(Op) error) (*Buddy, err
 	if err := db.AutoMigrate(&pairing{}); err != nil {
 		return nil, err
 	}
-	b := &Buddy{node: node, db: db, radio: radio}
+	b := &Buddy{node: node, db: db, radio: radio, self: self}
 	return b, b.publish()
 }
 
