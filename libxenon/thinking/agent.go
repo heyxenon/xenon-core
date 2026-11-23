@@ -30,8 +30,12 @@ const (
 	userID  = "user"
 )
 
-//go:embed persona.md
-var persona string
+var (
+	//go:embed persona.md
+	persona string
+	//go:embed persona-small.md
+	personaSmall string // for local models
+)
 
 var errIdle = errors.New("model stopped responding")
 
@@ -40,10 +44,15 @@ type Agent struct {
 	config Config
 	chats  session.Service
 	runner *runner.Runner
+	unload func() // set for local models
 }
 
-// New returns an Agent for c.Model.
+// New returns an Agent for c.Model. A local model may first need to download
+// and load, which can take minutes.
 func New(c Config) (*Agent, error) {
+	if c.Model.Provider == Local {
+		return newLocal(c)
+	}
 	p, m, err := find(c.Model)
 	if err != nil {
 		return nil, err
@@ -52,17 +61,17 @@ func New(c Config) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newAgent(c, llm, gen, int(m.ContextWindow))
+	return newAgent(c, llm, gen, int(m.ContextWindow), persona)
 }
 
 // newAgent takes the model's context window, which sizes compaction.
-func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window int) (*Agent, error) {
+func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window int, prompt string) (*Agent, error) {
 	xenon, err := llmagent.New(llmagent.Config{
 		Name:                  appName,
 		Model:                 llm,
 		GenerateContentConfig: gen,
 		// Instruction would treat {braces} as template variables.
-		InstructionProvider: func(agent.ReadonlyContext) (string, error) { return persona, nil },
+		InstructionProvider: func(agent.ReadonlyContext) (string, error) { return prompt, nil },
 	})
 	if err != nil {
 		return nil, err
@@ -137,6 +146,13 @@ func (a *Agent) Ask(ctx context.Context, chat, text string, onParts func([]*gena
 		}
 	}
 	return context.Cause(ctx) // nil unless cancelled
+}
+
+// Close unloads a local model; cloud models hold nothing.
+func (a *Agent) Close() {
+	if a.unload != nil {
+		a.unload()
+	}
 }
 
 // unanswered reports whether the chat ends with text and no reply.

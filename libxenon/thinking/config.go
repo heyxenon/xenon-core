@@ -14,6 +14,7 @@ type Config struct {
 	SilenceSeconds int     `json:"silenceSeconds"` // idle timeout while a turn runs
 
 	Dir   string         `json:"-"`
+	Libs  string         `json:"-"` // llama.cpp libraries shipped with the app; empty downloads them
 	Zone  *time.Location `json:"-"` // Go's local zone is UTC on mobile
 	Model Model          `json:"-"`
 }
