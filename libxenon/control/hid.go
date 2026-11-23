@@ -205,8 +205,14 @@ func handOn(touch bool, platform network.Platform) hand {
 func (h *hand) pointed(x, y float64, buttons byte) []stroke {
 	switch {
 	case h.point:
-		h.at, h.down = [2]int{edge(x), edge(y)}, buttons
-		return []stroke{{[]Report{pointAt(h.at, buttons)}, tapPause, 0}}
+		at := [2]int{edge(x), edge(y)}
+		reports := []Report{pointAt(at, buttons)}
+		if buttons != 0 && h.down == 0 {
+			// An iPhone presses where the pointer already is, so it moves there first.
+			reports = append([]Report{pointAt(at, 0)}, reports...)
+		}
+		h.at, h.down = at, buttons
+		return []stroke{{reports, tapPause, 0}}
 	case h.touch:
 		if buttons == 0 && h.down == 0 {
 			return nil // hovering: a touchscreen has nothing to show

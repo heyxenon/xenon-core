@@ -21,7 +21,7 @@ case 2:  controller ──Input──► target: its app presses on itself (Andr
 - **The controller** turns its own events into `Input`. It removes its own letterbox bars first, because only it knows where the picture sits in its window.
 - **The pressing device** takes the input, keeps one controller at a time, and sets `ControlledBy`. Then it presses on itself (case 2) or translates for Bluetooth (case 1). Which one is a single "is the target me?" check.
 - **Radio** is the app's Bluetooth code: `Radio.kt` on Android, `Radio.swift` on Mac. Go can't reach Bluetooth, so it gives the app small orders: pair, connect, send these bytes, disconnect, forget. The app decides nothing.
-- **Rotation isn't in State yet.** A test will show whether turning the iPhone breaks where the buddy's pointer lands. If it does, the target publishes its rotation for the buddy.
+- **No rotation in State.** An iPhone maps the absolute pointer's 0..1 to its screen as the person sees it, upright or turned (tested). Pair iPhones with touch for that pointer. The mouse lands only roughly, because the iPhone speeds it up on fast moves and the screen's turn swaps its range, so it's a fallback.
 
 ## hid.go
 
@@ -39,7 +39,7 @@ The Bluetooth keyboard, mouse and touch part; treat it like vendor code. The des
 | | `true, ios` | absolute pointer (AssistiveTouch) |
 | | `false, ios` | mouse, 302×537 units across the screen (Android 352×764) |
 | `hand.pointed(x, y, buttons)` | finger: `0.5, 0.25, 1` | touch id 4, `[3 0x00 0x40 0x00 0x20]` (down at 16384, 8192 of 32767) |
-| | pointer: `0.5, 0.25, 1` | pointer id 5, `[1 0x00 0x40 0x00 0x20]`, then 80 ms |
+| | pointer: `0.5, 0.25, 1` | pointer id 5: `[0 0x00 0x40 0x00 0x20]` to move there, then `[1 …]` to press, 80 ms after each. An iPhone presses where the pointer already is, so a press always moves first. |
 | | mouse: `0.5, 0.25, 1` | 50 × `[0 -127 -127 0]` to the corner, 8 steps like `[0 19 17 0]` to 151, 134, then `[1 0 0 0]` left down |
 | `hand.wheeled(pixels)` | `-100` | mouse id 2, `[buttons 0 0 -2]`: 2 notches down, 40 pixels a notch, the rest kept for next time |
 | `hand.released()` | — | `cleared`, plus lifting the finger or pointer if it's down |

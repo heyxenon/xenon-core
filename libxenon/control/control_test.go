@@ -50,7 +50,7 @@ func TestPointed(t *testing.T) {
 	}
 
 	pointer := handOn(true, network.IOS)
-	if got := fmt.Sprint(pointer.pointed(0.5, 0.25, 1)); got != "[{[{5 [1 0 64 0 32]}] 80000000 0}]" {
+	if got := fmt.Sprint(pointer.pointed(0.5, 0.25, 1)); got != "[{[{5 [0 0 64 0 32]} {5 [1 0 64 0 32]}] 80000000 0}]" {
 		t.Errorf("pointer at 0.5, 0.25 = %s", got)
 	}
 
