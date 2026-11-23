@@ -15,7 +15,8 @@ import (
 
 // Op is one thing the app's Bluetooth does to the device with Bluetooth name
 // Name, e.g. {"do":"send","name":"iPhone","reports":[{"id":1,"data":"AAAEAAAAAAA="}]}.
-// Do is link (connect as Descriptor says), send, or unlink.
+// Do is pair (as Descriptor says), forget, link (connect as Descriptor says),
+// send, or unlink.
 type Op struct {
 	Do         string   `json:"do"`
 	Name       string   `json:"name"`
@@ -38,6 +39,7 @@ type Buddy struct {
 // pairing is one device this device is the buddy of.
 type pairing struct {
 	Device string `gorm:"primaryKey"`
+	Name   string // its Bluetooth name, which an iPhone can't tell itself
 }
 
 // NewBuddy is node's buddy, remembering in <dir>/control.db whom it is paired
@@ -115,7 +117,7 @@ func (b *Buddy) link(linked, target string) error {
 		}
 	}
 	touch := b.node.StateOf(b.node.Name).Touch
-	if err := b.radio(Op{Do: "link", Name: b.node.StateOf(target).Bluetooth, Descriptor: descriptor(touch)}); err != nil {
+	if err := b.radio(Op{Do: "link", Name: b.bluetoothOf(target), Descriptor: descriptor(touch)}); err != nil {
 		return err
 	}
 	b.keys, b.hand = held{}, handOn(touch, b.node.StateOf(target).Platform)
@@ -124,7 +126,7 @@ func (b *Buddy) link(linked, target string) error {
 }
 
 func (b *Buddy) unlink(linked string) error {
-	name := b.node.StateOf(linked).Bluetooth
+	name := b.bluetoothOf(linked)
 	sent := b.radio(Op{Do: "send", Name: name, Reports: b.hand.released()})
 	err := b.radio(Op{Do: "unlink", Name: name})
 	b.node.SetState(func(s *network.State) { s.LinkedTo = "" })
@@ -133,7 +135,7 @@ func (b *Buddy) unlink(linked string) error {
 
 // send sends s's reports to target one at a time with its waits.
 func (b *Buddy) send(target string, s stroke) error {
-	name := b.node.StateOf(target).Bluetooth
+	name := b.bluetoothOf(target)
 	for _, report := range s.reports {
 		if err := b.radio(Op{Do: "send", Name: name, Reports: []Report{report}}); err != nil {
 			return err
@@ -144,9 +146,44 @@ func (b *Buddy) send(target string, s stroke) error {
 	return nil
 }
 
+// Pair pairs this device with device, found by its Bluetooth name, as its
+// keyboard and mouse. It returns once the person accepted on both.
+func (b *Buddy) Pair(device, bluetooth string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	touch := b.node.StateOf(b.node.Name).Touch
+	if err := b.radio(Op{Do: "pair", Name: bluetooth, Descriptor: descriptor(touch)}); err != nil {
+		return err
+	}
+	return b.paired(device, bluetooth)
+}
+
+// Forget removes the pairing with device on this side; its person forgets
+// this device in their own Bluetooth settings.
+func (b *Buddy) Forget(device string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := b.radio(Op{Do: "forget", Name: b.bluetoothOf(device)}); err != nil {
+		return err
+	}
+	b.node.SetState(func(s *network.State) {
+		if s.LinkedTo == device {
+			s.LinkedTo = ""
+		}
+	})
+	return b.unpaired(device)
+}
+
+// bluetoothOf is the Bluetooth name device was paired by, or "".
+func (b *Buddy) bluetoothOf(device string) string {
+	var p pairing
+	b.db.Limit(1).Find(&p, "device = ?", device)
+	return p.Name
+}
+
 // paired remembers that this device is paired with device.
-func (b *Buddy) paired(device string) error {
-	if err := b.db.Save(&pairing{device}).Error; err != nil {
+func (b *Buddy) paired(device, bluetooth string) error {
+	if err := b.db.Save(&pairing{device, bluetooth}).Error; err != nil {
 		return err
 	}
 	return b.publish()
@@ -154,7 +191,7 @@ func (b *Buddy) paired(device string) error {
 
 // unpaired forgets that this device is paired with device.
 func (b *Buddy) unpaired(device string) error {
-	if err := b.db.Delete(&pairing{device}).Error; err != nil {
+	if err := b.db.Delete(&pairing{Device: device}).Error; err != nil {
 		return err
 	}
 	return b.publish()

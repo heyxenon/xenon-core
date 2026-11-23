@@ -166,7 +166,7 @@ func (x *Xenon) Stop() {
 // Call runs one named call with JSON in and JSON out.
 func (x *Xenon) Call(name, args string) (string, error) {
 	x.mu.Lock()
-	node, controller := x.net, x.controller
+	node, buddy, controller := x.net, x.buddy, x.controller
 	x.mu.Unlock()
 	if node == nil {
 		return "", errors.New("not on the network yet")
@@ -183,6 +183,18 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return "{}", err
 	case "leave":
 		return "{}", node.Leave(x.ctx, x.config)
+	case "pair": // e.g. {"device":"iphone","bluetooth":"iPhone"}; returns once accepted on both
+		var a struct{ Device, Bluetooth string }
+		if err := json.Unmarshal([]byte(args), &a); err != nil {
+			return "", err
+		}
+		return "{}", buddy.Pair(a.Device, a.Bluetooth)
+	case "forget": // e.g. {"device":"iphone"}
+		var a struct{ Device string }
+		if err := json.Unmarshal([]byte(args), &a); err != nil {
+			return "", err
+		}
+		return "{}", buddy.Forget(a.Device)
 	case "control": // e.g. {"target":"iphone"}; the event "released" says when it ends
 		var a struct{ Target string }
 		if err := json.Unmarshal([]byte(args), &a); err != nil {
