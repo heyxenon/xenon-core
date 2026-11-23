@@ -13,9 +13,11 @@ import (
 	"os"
 	"sync"
 	"time"
+	_ "time/tzdata" // iOS has no tz database Go can read
 
 	"github.com/heyxenon/xenon/libxenon"
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
 // Host is what the app gives Go to hear from it.
@@ -32,8 +34,12 @@ type Xenon struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	mu  sync.Mutex
-	net *network.Node // nil until Start joins
+	agent    *thinking.Agent // nil if no model is set or it failed to load
+	agentErr error
+
+	mu        sync.Mutex
+	net       *network.Node      // nil until Start joins
+	cancelAsk context.CancelFunc // nil when no ask is running
 }
 
 // device is the part of the settings that differs per device.
@@ -41,10 +47,13 @@ type device struct {
 	Dir      string `json:"dir"`
 	Hostname string `json:"hostname"`
 	network.State
+	Zone  string         `json:"zone"`
+	Model thinking.Model `json:"model"`
 }
 
 // New reads the app's settings, e.g.
-// {"dir":"…","hostname":"mac","label":"My Mac","kind":"laptop","platform":"macos"}.
+// {"dir":"…","hostname":"mac","label":"My Mac","kind":"laptop","platform":"macos",
+// "zone":"Asia/Kolkata","model":{"provider":"anthropic","name":"claude-opus-5-5","key":"…"}}.
 func New(settings string, host Host) (*Xenon, error) {
 	var d device
 	if err := json.Unmarshal([]byte(settings), &d); err != nil {
@@ -61,7 +70,21 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Xenon{host: host, config: c.Network, ctx: ctx, cancel: cancel}, nil
+	x := &Xenon{host: host, config: c.Network, ctx: ctx, cancel: cancel}
+	if d.Model.Name != "" {
+		// A bad model setting shouldn't block the network; report it on the first ask.
+		x.agent, x.agentErr = newAgent(c.Thinking, d)
+	}
+	return x, nil
+}
+
+func newAgent(c thinking.Config, d device) (*thinking.Agent, error) {
+	zone, err := time.LoadLocation(d.Zone)
+	if err != nil {
+		return nil, err
+	}
+	c.Dir, c.Zone, c.Model = d.Dir, zone, d.Model
+	return thinking.New(c)
 }
 
 // Start joins the network and returns once the device is on it. A device
@@ -116,6 +139,17 @@ func (x *Xenon) Stop() {
 
 // Call runs one named call with JSON in and JSON out.
 func (x *Xenon) Call(name, args string) (string, error) {
+	switch name { // calls that don't need the network
+	case "ask":
+		return x.ask(args)
+	case "stop":
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		if x.cancelAsk != nil {
+			x.cancelAsk()
+		}
+		return "{}", nil
+	}
 	x.mu.Lock()
 	node := x.net
 	x.mu.Unlock()
