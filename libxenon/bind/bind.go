@@ -140,6 +140,9 @@ func (x *Xenon) Stop() {
 // Call runs one named call with JSON in and JSON out.
 func (x *Xenon) Call(name, args string) (string, error) {
 	switch name { // calls that don't need the network
+	case "models":
+		body, err := json.Marshal(thinking.Models())
+		return string(body), err
 	case "ask":
 		return x.ask(args)
 	case "stop":
