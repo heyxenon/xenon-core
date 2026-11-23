@@ -102,6 +102,9 @@ func (x *Xenon) Start() error {
 		node, err = network.Ask(x.ctx, x.config, shown)
 	}
 	if err != nil {
+		if x.ctx.Err() != nil {
+			return nil // stopped while joining
+		}
 		return err
 	}
 	if err := node.Serve(http.NotFoundHandler()); err != nil {
@@ -109,10 +112,10 @@ func (x *Xenon) Start() error {
 		return err
 	}
 	x.mu.Lock()
-	if x.ctx.Err() != nil { // Stop came while joining
+	if x.ctx.Err() != nil { // stopped while serving
 		x.mu.Unlock()
 		node.Close()
-		return x.ctx.Err()
+		return nil
 	}
 	x.net = node
 	x.mu.Unlock()
