@@ -33,43 +33,6 @@ func Models() []catwalk.Provider {
 	return append(usable, localModels...)
 }
 
-// Local is the provider for models that run on this device. Model.Name is a
-// GGUF source on Hugging Face, e.g. "unsloth/Qwen3-0.6B-Q8_0".
-const Local = "local"
-
-// localModel is a model served on this device by serveLocal.
-type localModel struct {
-	client *http.Client // reaches it as OpenAI Chat Completions
-	window int
-	close  func()
-}
-
-func newLocal(c Config) (*Agent, error) {
-	m, err := serveLocal(c.Dir, c.Libs, c.Model.Name)
-	if err != nil {
-		return nil, err
-	}
-	llm, err := openaimodel.NewModel(context.Background(), c.Model.Name, &openaimodel.ClientConfig{
-		// The client pipes every request to the local model whatever the address; the URL
-		// only has to be plain http. Any key: an empty one makes ADK send
-		// OPENAI_API_KEY from the environment.
-		APIKey: "local", BaseURL: "http://localmodels", HTTPClient: m.client, API: openaimodel.APIChatCompletions,
-	})
-	if err != nil {
-		m.close()
-		return nil, err
-	}
-	// Small models can repeat themselves until the window fills; cap the reply.
-	gen := &genai.GenerateContentConfig{MaxOutputTokens: int32(min(1024, m.window/4))}
-	a, err := newAgent(c, llm, gen, m.window, personaSmall)
-	if err != nil {
-		m.close()
-		return nil, err
-	}
-	a.unload = m.close
-	return a, nil
-}
-
 func find(m Model) (catwalk.Provider, catwalk.Model, error) {
 	for _, p := range Models() {
 		if string(p.ID) != m.Provider {

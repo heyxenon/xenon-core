@@ -35,10 +35,12 @@ type Xenon struct {
 	cancel context.CancelFunc
 
 	mu        sync.Mutex
-	net       *network.Node      // nil until Start joins
-	agent     *thinking.Agent    // nil until the model loads
-	agentErr  error              // why agent is nil
-	cancelAsk context.CancelFunc // nil when no ask is running
+	net       *network.Node        // nil until Start joins
+	up        chan struct{}        // closed once Start joins
+	agent     *thinking.Agent      // nil until the model loads
+	local     *thinking.LocalModel // set when the model runs on this device
+	agentErr  error                // why agent is nil
+	cancelAsk context.CancelFunc   // nil when no ask is running
 }
 
 // device is the part of the settings that differs per device.
@@ -70,7 +72,7 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, ctx: ctx, cancel: cancel}
+	x := &Xenon{host: host, config: c.Network, ctx: ctx, cancel: cancel, up: make(chan struct{})}
 	if d.Model.Name != "" {
 		// A local model can take minutes to download and load, and a bad model
 		// setting shouldn't block the network, so load it in the background.
@@ -82,16 +84,16 @@ func New(settings string, host Host) (*Xenon, error) {
 
 // load loads the model and sends "model", with "error" if it failed.
 func (x *Xenon) load(c thinking.Config, d device) {
-	agent, err := newAgent(c, d)
+	agent, local, err := x.newAgent(c, d)
 	x.mu.Lock()
 	stopped := x.ctx.Err() != nil
 	if !stopped {
-		x.agent, x.agentErr = agent, err
+		x.agent, x.local, x.agentErr = agent, local, err
 	}
 	x.mu.Unlock()
 	if stopped {
-		if agent != nil {
-			agent.Close()
+		if local != nil {
+			local.Close()
 		}
 		return
 	}
@@ -102,13 +104,57 @@ func (x *Xenon) load(c thinking.Config, d device) {
 	x.send("model", state)
 }
 
-func newAgent(c thinking.Config, d device) (*thinking.Agent, error) {
+func (x *Xenon) newAgent(c thinking.Config, d device) (*thinking.Agent, *thinking.LocalModel, error) {
 	zone, err := time.LoadLocation(d.Zone)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	c.Dir, c.Libs, c.Zone, c.Model = d.Dir, d.Libs, zone, d.Model
-	return thinking.New(c)
+	c.Dir, c.Zone, c.Model = d.Dir, zone, d.Model
+	if d.Model.Provider != thinking.Local {
+		agent, err := thinking.New(c)
+		return agent, nil, err
+	}
+	return x.newLocalAgent(c, d)
+}
+
+// newLocalAgent serves the local model on the network, so the other devices
+// can use it too; this device reaches it the same way, once it has joined.
+func (x *Xenon) newLocalAgent(c thinking.Config, d device) (*thinking.Agent, *thinking.LocalModel, error) {
+	local, err := thinking.LoadLocal(x.ctx, thinking.LocalSource{Dir: d.Dir, Libs: d.Libs, Model: d.Model.Name})
+	if err != nil {
+		return nil, nil, err
+	}
+	select {
+	case <-x.up:
+	case <-x.ctx.Done():
+		local.Close()
+		return nil, nil, x.ctx.Err()
+	}
+	x.mu.Lock()
+	node := x.net
+	x.mu.Unlock()
+	agent, err := thinking.NewLocal(c, thinking.Served{
+		Model:  local,
+		URL:    fmt.Sprintf("http://%s:%d/v1", node.Name, x.config.PeerPort),
+		Client: node.HTTPClient(),
+	})
+	if err != nil {
+		local.Close()
+		return nil, nil, err
+	}
+	return agent, local, nil
+}
+
+// serveModel answers other devices, and this one, with the local model.
+func (x *Xenon) serveModel(w http.ResponseWriter, r *http.Request) {
+	x.mu.Lock()
+	local := x.local
+	x.mu.Unlock()
+	if local == nil {
+		http.Error(w, "No model runs on this device.", http.StatusNotFound)
+		return
+	}
+	local.ServeHTTP(w, r)
 }
 
 // Start joins the network and returns once the device is on it. A device
@@ -131,7 +177,9 @@ func (x *Xenon) Start() error {
 		}
 		return err
 	}
-	if err := node.Serve(http.NotFoundHandler()); err != nil {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/chat/completions", x.serveModel)
+	if err := node.Serve(mux); err != nil {
 		node.Close()
 		return err
 	}
@@ -143,6 +191,7 @@ func (x *Xenon) Start() error {
 	}
 	x.net = node
 	x.mu.Unlock()
+	close(x.up)
 
 	x.send("up", node)
 	node.OnPeers(func(peers []network.Peer) { x.send("peers", peers) })
@@ -162,8 +211,8 @@ func (x *Xenon) Stop() {
 	if x.net != nil {
 		x.net.Close()
 	}
-	if x.agent != nil {
-		x.agent.Close()
+	if x.local != nil {
+		x.local.Close()
 	}
 }
 

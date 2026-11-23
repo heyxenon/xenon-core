@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"net/http"
 	"path/filepath"
 	"sync"
@@ -14,7 +13,13 @@ import (
 	"github.com/ardanlabs/kronk/sdk/kronk/model"
 	"github.com/ardanlabs/kronk/sdk/tools/libs"
 	"github.com/ardanlabs/kronk/sdk/tools/models"
+	"google.golang.org/adk/v2/model/openaimodel"
+	"google.golang.org/genai"
 )
+
+// Local is the provider for models that run on this device. Model.Name is a
+// GGUF source on Hugging Face, e.g. "unsloth/Qwen3-0.6B-Q8_0".
+const Local = "local"
 
 var localModels = []catwalk.Provider{{
 	ID:   Local,
@@ -29,20 +34,37 @@ var (
 	libsReady bool
 )
 
-// serveLocal loads a GGUF model with Kronk, downloading the model into dir
-// first if needed, and serves it as OpenAI Chat Completions inside this process.
-// llama.cpp is loaded from libs, or downloaded for this machine if libs is empty.
-func serveLocal(dir, libs, source string) (*localModel, error) {
-	ctx := context.Background()
-	base := filepath.Join(dir, "localmodels")
-	if err := loadLibs(ctx, base, libs); err != nil {
+// LocalSource is where a local model comes from: Model is a GGUF source on
+// Hugging Face, downloaded into Dir. llama.cpp is loaded from Libs, or
+// downloaded for this machine if Libs is empty.
+type LocalSource struct{ Dir, Libs, Model string }
+
+// LocalModel is a GGUF model running on this device. It answers OpenAI Chat
+// Completions, so this device and the others on the network can use it.
+type LocalModel struct {
+	Window int // context window in tokens
+	krn    *kronk.Kronk
+}
+
+// Served is a local model as the network serves it: at URL, through Client.
+type Served struct {
+	Model  *LocalModel
+	URL    string
+	Client *http.Client
+}
+
+// LoadLocal loads a GGUF model with Kronk, downloading what it needs first.
+// Cancelling ctx stops a download.
+func LoadLocal(ctx context.Context, s LocalSource) (*LocalModel, error) {
+	base := filepath.Join(s.Dir, "localmodels")
+	if err := loadLibs(ctx, base, s.Libs); err != nil {
 		return nil, err
 	}
 	store, err := models.NewWithPaths(base)
 	if err != nil {
 		return nil, err
 	}
-	files, err := store.Download(ctx, kronk.DiscardLogger, source)
+	files, err := store.Download(ctx, kronk.DiscardLogger, s.Model)
 	if err != nil {
 		return nil, err
 	}
@@ -50,30 +72,41 @@ func serveLocal(dir, libs, source string) (*localModel, error) {
 	if err != nil {
 		return nil, err
 	}
-	ln := newPipeListener()
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req model.D
-		dec := json.NewDecoder(r.Body)
-		dec.UseNumber()
-		if err := dec.Decode(&req); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		req["enable_thinking"] = false // on a CPU, thinking can use up the whole reply
-		if _, err := krn.ChatStreamingHTTP(r.Context(), w, model.MapToModelD(req)); err != nil && !errors.Is(err, kronk.ErrResponseCommitted) {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-		}
-	})}
-	go srv.Serve(ln)
+	return &LocalModel{Window: krn.ModelConfig().ContextWindow(), krn: krn}, nil
+}
 
-	return &localModel{
-		client: &http.Client{Transport: &http.Transport{DialContext: ln.dial}},
-		window: krn.ModelConfig().ContextWindow(),
-		close: func() {
-			srv.Close()
-			krn.Unload(context.Background())
-		},
-	}, nil
+// ServeHTTP answers an OpenAI Chat Completions request.
+func (m *LocalModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var req model.D
+	dec := json.NewDecoder(r.Body)
+	dec.UseNumber()
+	if err := dec.Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	req["enable_thinking"] = false // on a CPU, thinking can use up the whole reply
+	if _, err := m.krn.ChatStreamingHTTP(r.Context(), w, model.MapToModelD(req)); err != nil && !errors.Is(err, kronk.ErrResponseCommitted) {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+// Close unloads the model.
+func (m *LocalModel) Close() {
+	m.krn.Unload(context.Background())
+}
+
+// NewLocal returns an Agent for the local model c.Model, served as s.
+func NewLocal(c Config, s Served) (*Agent, error) {
+	llm, err := openaimodel.NewModel(context.Background(), c.Model.Name, &openaimodel.ClientConfig{
+		// Any key: an empty one makes ADK send OPENAI_API_KEY from the environment.
+		APIKey: "local", BaseURL: s.URL, HTTPClient: s.Client, API: openaimodel.APIChatCompletions,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// Small models can repeat themselves until the window fills; cap the reply.
+	gen := &genai.GenerateContentConfig{MaxOutputTokens: int32(min(1024, s.Model.Window/4))}
+	return newAgent(c, llm, gen, s.Model.Window, personaSmall)
 }
 
 // loadLibs loads llama.cpp from dir. Phone apps ship it; on desktops dir is
@@ -85,7 +118,8 @@ func loadLibs(ctx context.Context, base, dir string) error {
 	if libsReady {
 		return nil
 	}
-	if dir == "" {
+	downloadLibs := dir == ""
+	if downloadLibs {
 		l, err := libs.New(libs.WithBasePath(base), libs.WithDetect(ctx, kronk.DiscardLogger), libs.WithValidation(true))
 		if err != nil {
 			return err
@@ -101,48 +135,3 @@ func loadLibs(ctx context.Context, base, dir string) error {
 	libsReady = true
 	return nil
 }
-
-// pipeListener serves HTTP over in-memory pipes: each dial hands the server
-// the other end of a net.Pipe, so requests never leave the process.
-type pipeListener struct {
-	conns  chan net.Conn
-	closed chan struct{}
-	once   sync.Once
-}
-
-func newPipeListener() *pipeListener {
-	return &pipeListener{conns: make(chan net.Conn), closed: make(chan struct{})}
-}
-
-func (l *pipeListener) dial(ctx context.Context, _, _ string) (net.Conn, error) {
-	client, server := net.Pipe()
-	select {
-	case l.conns <- server:
-		return client, nil
-	case <-l.closed:
-		return nil, net.ErrClosed
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
-func (l *pipeListener) Accept() (net.Conn, error) {
-	select {
-	case c := <-l.conns:
-		return c, nil
-	case <-l.closed:
-		return nil, net.ErrClosed
-	}
-}
-
-func (l *pipeListener) Close() error {
-	l.once.Do(func() { close(l.closed) })
-	return nil
-}
-
-func (l *pipeListener) Addr() net.Addr { return pipeAddr{} }
-
-type pipeAddr struct{}
-
-func (pipeAddr) Network() string { return "pipe" }
-func (pipeAddr) String() string  { return "localmodels" }

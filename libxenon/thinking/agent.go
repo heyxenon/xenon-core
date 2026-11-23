@@ -44,15 +44,10 @@ type Agent struct {
 	config Config
 	chats  session.Service
 	runner *runner.Runner
-	unload func() // set for local models
 }
 
-// New returns an Agent for c.Model. A local model may first need to download
-// and load, which can take minutes.
+// New returns an Agent for c.Model; NewLocal is for local models.
 func New(c Config) (*Agent, error) {
-	if c.Model.Provider == Local {
-		return newLocal(c)
-	}
 	p, m, err := find(c.Model)
 	if err != nil {
 		return nil, err
@@ -146,13 +141,6 @@ func (a *Agent) Ask(ctx context.Context, chat, text string, onParts func([]*gena
 		}
 	}
 	return context.Cause(ctx) // nil unless cancelled
-}
-
-// Close unloads a local model; cloud models hold nothing.
-func (a *Agent) Close() {
-	if a.unload != nil {
-		a.unload()
-	}
 }
 
 // unanswered reports whether the chat ends with text and no reply.
