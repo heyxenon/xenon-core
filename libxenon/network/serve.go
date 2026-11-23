@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
+	"net/netip"
 )
 
 // Serve answers calls from this network's devices with h and turns away
@@ -51,6 +53,12 @@ func (n *Node) Serve(h http.Handler) error {
 // URL is where path is on device's peer server, e.g. URL("s26", "/press/iphone").
 func (n *Node) URL(device, path string) string {
 	return fmt.Sprintf("http://%s:%d%s", device, n.peerPort, path)
+}
+
+// ListenPacket opens a free UDP port on this device's address in the
+// network.
+func (n *Node) ListenPacket() (net.PacketConn, error) {
+	return n.ts.ListenPacket("udp4", netip.AddrPortFrom(n.IP, 0).String())
 }
 
 // HTTPClient calls the other devices through the network.

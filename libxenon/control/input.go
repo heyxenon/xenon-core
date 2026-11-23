@@ -10,7 +10,7 @@ type Input struct {
 	Key     *Key   `json:"key,omitempty"`
 	Mouse   *Mouse `json:"mouse,omitempty"`
 	Touch   *Touch `json:"touch,omitempty"`
-	Release bool   `json:"release,omitempty"` // let go of everything
+	Release bool   `json:"release,omitempty"` // let go of everything: control ended
 }
 
 // Key is one key pressed or let go, e.g. {"name":"enter","down":true}.

@@ -50,6 +50,8 @@ func (h host) Press(string) error {
 	return errors.New("can't press on this device yet")
 }
 
+func (h host) Frame(string, []byte) {}
+
 //export xenon_new
 func xenon_new(settings *C.char, event C.xenon_event, app C.uintptr_t, xenon *C.uintptr_t) *C.char {
 	x, err := bind.New(C.GoString(settings), host{event, app})

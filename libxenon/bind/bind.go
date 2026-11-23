@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"sync"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/heyxenon/xenon/libxenon"
 	"github.com/heyxenon/xenon/libxenon/control"
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/screen"
 )
 
 // Host is what the app gives Go to hear from it.
@@ -29,6 +31,10 @@ type Host interface {
 	// Press presses input, a control.Input as JSON, on this device, and
 	// returns when it is done.
 	Press(input string) error
+	// Frame shows the next frame of device's screen, which this device
+	// watches: H.264 in Annex B for the app to decode. It is called from one
+	// goroutine per watched device.
+	Frame(device string, frame []byte)
 }
 
 // Xenon is the Go side of the app.
@@ -43,6 +49,7 @@ type Xenon struct {
 	buddy *control.Buddy
 
 	controller *control.Controller
+	screen     *screen.Screen
 }
 
 // device is the part of the settings that differs per device.
@@ -74,9 +81,10 @@ func New(settings string, host Host) (*Xenon, error) {
 }
 
 // SetBuddy says whether this device can be another device's Bluetooth
-// keyboard and mouse: Android 9 and later and Macs can, iPhones can't.
+// keyboard and mouse: Android 9 and later and Macs can, iPhones can't. A
+// buddy is a touchscreen too, the only exact pointer on an iPhone.
 func (x *Xenon) SetBuddy(can bool) {
-	x.setState(func(s *network.State) { s.Buddy = can })
+	x.setState(func(s *network.State) { s.Buddy, s.Touch = can, can })
 }
 
 // SetPresses says whether this device can press on itself now, e.g. while
@@ -127,7 +135,15 @@ func (x *Xenon) Start() error {
 		node.Close()
 		return err
 	}
-	if err := node.Serve(buddy.Routes()); err != nil {
+	screen, err := screen.New(node, x.send, x.host.Frame)
+	if err != nil {
+		node.Close()
+		return err
+	}
+	routes := http.NewServeMux()
+	routes.Handle("/press/", buddy.Routes())
+	routes.Handle("/screen", screen.Routes())
+	if err := node.Serve(routes); err != nil {
 		node.Close()
 		return err
 	}
@@ -137,7 +153,7 @@ func (x *Xenon) Start() error {
 		node.Close()
 		return x.ctx.Err()
 	}
-	x.net, x.buddy = node, buddy
+	x.net, x.buddy, x.screen = node, buddy, screen
 	x.controller = control.NewController(node, func(target string) { x.send("released", map[string]string{"target": target}) })
 	app := x.config.State // what the app set while joining, not the buddy's own fields
 	node.SetState(func(s *network.State) { s.Buddy, s.Presses, s.Bluetooth = app.Buddy, app.Presses, app.Bluetooth })
@@ -166,7 +182,7 @@ func (x *Xenon) Stop() {
 // Call runs one named call with JSON in and JSON out.
 func (x *Xenon) Call(name, args string) (string, error) {
 	x.mu.Lock()
-	node, buddy, controller := x.net, x.buddy, x.controller
+	node, buddy, controller, screen := x.net, x.buddy, x.controller, x.screen
 	x.mu.Unlock()
 	if node == nil {
 		return "", errors.New("not on the network yet")
@@ -183,6 +199,9 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return "{}", err
 	case "leave":
 		return "{}", node.Leave(x.ctx, x.config)
+	case "state": // this device's own state, as the others see it, e.g. {"buddyFor":["iphone"],"sharing":true,…}
+		body, _ := json.Marshal(node.StateOf(node.Name))
+		return string(body), nil
 	case "pair": // e.g. {"device":"iphone","bluetooth":"iPhone"}; returns once accepted on both
 		var a struct{ Device, Bluetooth string }
 		if err := json.Unmarshal([]byte(args), &a); err != nil {
@@ -210,6 +229,26 @@ func (x *Xenon) Call(name, args string) (string, error) {
 			return "", err
 		}
 		return "{}", controller.Press(x.ctx, a.Target, a.Input)
+	case "share": // e.g. {"on":true} while the app captures this screen; the events "encode" and "keyframe" ask it for frames
+		var a struct{ On bool }
+		if err := json.Unmarshal([]byte(args), &a); err != nil {
+			return "", err
+		}
+		screen.Share(a.On)
+		return "{}", nil
+	case "watch": // e.g. {"device":"s26"}; frames come to Host.Frame, then the event "unwatched"
+		var a struct{ Device string }
+		if err := json.Unmarshal([]byte(args), &a); err != nil {
+			return "", err
+		}
+		return "{}", screen.Watch(x.ctx, a.Device)
+	case "unwatch": // e.g. {"device":"s26"}
+		var a struct{ Device string }
+		if err := json.Unmarshal([]byte(args), &a); err != nil {
+			return "", err
+		}
+		screen.Unwatch(a.Device)
+		return "{}", nil
 	case "release": // e.g. {"target":"iphone"}
 		var a struct{ Target string }
 		if err := json.Unmarshal([]byte(args), &a); err != nil {
@@ -219,6 +258,17 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return "{}", nil
 	}
 	return "", fmt.Errorf("no call named %q", name)
+}
+
+// ShareFrame sends one encoded frame of this device's screen to every
+// watcher: H.264 in Annex B, with SPS and PPS before each key frame. micros
+// is when it was captured. The app calls it from one thread, once "share" is
+// on and the event "encode" asked for frames.
+func (x *Xenon) ShareFrame(frame []byte, micros int64) error {
+	x.mu.Lock()
+	screen := x.screen
+	x.mu.Unlock()
+	return screen.Frame(frame, micros)
 }
 
 func (x *Xenon) radio(op control.Op) error {

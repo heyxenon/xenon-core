@@ -159,19 +159,18 @@ func (b *Buddy) Pair(device, bluetooth string) error {
 }
 
 // Forget removes the pairing with device on this side; its person forgets
-// this device in their own Bluetooth settings.
+// this device in their own Bluetooth settings. This device stops being its
+// buddy even when its Bluetooth won't let go, which the error then says.
 func (b *Buddy) Forget(device string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if err := b.radio(Op{Do: "forget", Name: b.bluetoothOf(device)}); err != nil {
-		return err
-	}
+	err := b.radio(Op{Do: "forget", Name: b.bluetoothOf(device)})
 	b.node.SetState(func(s *network.State) {
 		if s.LinkedTo == device {
 			s.LinkedTo = ""
 		}
 	})
-	return b.unpaired(device)
+	return errors.Join(b.unpaired(device), err)
 }
 
 // bluetoothOf is the Bluetooth name device was paired by, or "".

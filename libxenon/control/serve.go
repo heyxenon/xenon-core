@@ -86,7 +86,11 @@ func (b *Buddy) take(controller string) bool {
 // letGo lets go of everything on target and frees this device for the next
 // controller.
 func (b *Buddy) letGo(target string) {
-	b.Press(target, Input{Release: true})
+	if target == b.node.Name {
+		b.self(Input{Release: true})
+	} else {
+		b.Press(target, Input{Release: true})
+	}
 	b.node.SetState(func(s *network.State) { s.ControlledBy = "" })
 }
 

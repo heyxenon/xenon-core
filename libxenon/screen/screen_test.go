@@ -1,0 +1,72 @@
+package screen
+
+import (
+	"bytes"
+	"context"
+	"testing"
+	"time"
+
+	"tailscale.com/tstest/integration/testcontrol"
+
+	"github.com/heyxenon/xenon/libxenon/network/networktest"
+)
+
+// One device shares its screen and another watches it over the network, on a
+// control server inside the test: the watcher gets the frames the sharer's
+// app encodes, and the sharer stops encoding once nobody watches.
+func TestShareAndWatch(t *testing.T) {
+	control := networktest.Control(t)
+	asked := make(chan string, 10)
+	sharer := start(t, control, "sharer", func(topic string, v any) { asked <- topic }, nil)
+	frames := make(chan []byte, 10)
+	watcher := start(t, control, "watcher", func(string, any) {}, func(_ string, frame []byte) { frames <- frame })
+
+	sharer.Share(true)
+	if err := watcher.Watch(context.Background(), "sharer"); err != nil {
+		t.Fatal(err)
+	}
+	if topic := wait(t, asked, "the sharer to be asked to encode"); topic != "encode" {
+		t.Fatalf("the sharer was asked to %q", topic)
+	}
+	idr := []byte{0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21, 0xa0}
+	timeout := time.After(20 * time.Second)
+	for micros := int64(0); ; micros += 33_000 {
+		sharer.Frame(idr, micros)
+		select {
+		case frame := <-frames:
+			if !bytes.Contains(frame, idr[4:]) {
+				t.Fatalf("the watcher got %x", frame)
+			}
+			watcher.Unwatch("sharer")
+			for topic := ""; topic != "encode"; {
+				topic = wait(t, asked, "the sharer to stop encoding")
+			}
+			return
+		case <-timeout:
+			t.Fatal("the watcher never got a frame")
+		case <-time.After(33 * time.Millisecond):
+		}
+	}
+}
+
+func start(t *testing.T, control *testcontrol.Server, hostname string, told func(string, any), shown func(string, []byte)) *Screen {
+	node := networktest.Join(t, control, hostname)
+	s, err := New(node, told, shown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := node.Serve(s.Routes()); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func wait(t *testing.T, topics chan string, what string) string {
+	select {
+	case topic := <-topics:
+		return topic
+	case <-time.After(20 * time.Second):
+		t.Fatalf("timed out waiting for %s", what)
+		return ""
+	}
+}
