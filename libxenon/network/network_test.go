@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"reflect"
 	"testing"
 	"time"
 
@@ -50,7 +51,7 @@ func TestTwoDevices(t *testing.T) {
 	if err := one.fetchState(ctx, two.Name); err != nil {
 		t.Fatal(err)
 	}
-	if state := one.StateOf(two.Name); state != twoConfig.State {
+	if state := one.StateOf(two.Name); !reflect.DeepEqual(state, twoConfig.State) {
 		t.Fatalf("%s says its state is %+v", two.Name, state)
 	}
 

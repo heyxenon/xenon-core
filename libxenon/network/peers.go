@@ -3,6 +3,7 @@ package network
 import (
 	"context"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -99,7 +100,7 @@ func (n *Node) watchPeers(changed func([]Peer)) error {
 		}
 		n.dropGone(peers, now)
 		// A peer can change in ways Peer doesn't show, like its keys.
-		if !slices.Equal(now, peers) {
+		if !reflect.DeepEqual(now, peers) {
 			peers = now
 			changed(peers)
 		}
