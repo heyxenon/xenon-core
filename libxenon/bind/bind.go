@@ -34,11 +34,10 @@ type Xenon struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	agent    *thinking.Agent // nil if no model is set or it failed to load
-	agentErr error
-
 	mu        sync.Mutex
 	net       *network.Node      // nil until Start joins
+	agent     *thinking.Agent    // nil until the model loads
+	agentErr  error              // why agent is nil
 	cancelAsk context.CancelFunc // nil when no ask is running
 }
 
@@ -48,6 +47,7 @@ type device struct {
 	Hostname string `json:"hostname"`
 	network.State
 	Zone  string         `json:"zone"`
+	Libs  string         `json:"libs"` // where the app ships llama.cpp, if it does
 	Model thinking.Model `json:"model"`
 }
 
@@ -72,10 +72,34 @@ func New(settings string, host Host) (*Xenon, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	x := &Xenon{host: host, config: c.Network, ctx: ctx, cancel: cancel}
 	if d.Model.Name != "" {
-		// A bad model setting shouldn't block the network; report it on the first ask.
-		x.agent, x.agentErr = newAgent(c.Thinking, d)
+		// A local model can take minutes to download and load, and a bad model
+		// setting shouldn't block the network, so load it in the background.
+		x.agentErr = errors.New("model is still loading")
+		go x.load(c.Thinking, d)
 	}
 	return x, nil
+}
+
+// load loads the model and sends "model", with "error" if it failed.
+func (x *Xenon) load(c thinking.Config, d device) {
+	agent, err := newAgent(c, d)
+	x.mu.Lock()
+	stopped := x.ctx.Err() != nil
+	if !stopped {
+		x.agent, x.agentErr = agent, err
+	}
+	x.mu.Unlock()
+	if stopped {
+		if agent != nil {
+			agent.Close()
+		}
+		return
+	}
+	state := map[string]string{}
+	if err != nil {
+		state["error"] = err.Error()
+	}
+	x.send("model", state)
 }
 
 func newAgent(c thinking.Config, d device) (*thinking.Agent, error) {
@@ -83,7 +107,7 @@ func newAgent(c thinking.Config, d device) (*thinking.Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.Dir, c.Zone, c.Model = d.Dir, zone, d.Model
+	c.Dir, c.Libs, c.Zone, c.Model = d.Dir, d.Libs, zone, d.Model
 	return thinking.New(c)
 }
 
@@ -137,6 +161,9 @@ func (x *Xenon) Stop() {
 	defer x.mu.Unlock()
 	if x.net != nil {
 		x.net.Close()
+	}
+	if x.agent != nil {
+		x.agent.Close()
 	}
 }
 
