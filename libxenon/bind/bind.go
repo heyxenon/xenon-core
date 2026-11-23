@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/heyxenon/xenon/libxenon"
+	"github.com/heyxenon/xenon/libxenon/control"
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
@@ -23,6 +24,9 @@ type Host interface {
 	// Event tells the app something happened. It is called from a
 	// background goroutine, so the app hops to its UI thread itself.
 	Event(topic, body string)
+	// Radio has this device's Bluetooth do op, a control.Op as JSON, and
+	// returns when it is done.
+	Radio(op string) error
 }
 
 // Xenon is the Go side of the app.
@@ -32,8 +36,9 @@ type Xenon struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	mu  sync.Mutex
-	net *network.Node // nil until Start joins
+	mu    sync.Mutex
+	net   *network.Node // nil until Start joins
+	buddy *control.Buddy
 }
 
 // device is the part of the settings that differs per device.
@@ -92,6 +97,7 @@ func (x *Xenon) Start() error {
 		return x.ctx.Err()
 	}
 	x.net = node
+	x.buddy = control.NewBuddy(node, x.radio)
 	x.mu.Unlock()
 
 	x.send("up", node)
@@ -117,7 +123,7 @@ func (x *Xenon) Stop() {
 // Call runs one named call with JSON in and JSON out.
 func (x *Xenon) Call(name, args string) (string, error) {
 	x.mu.Lock()
-	node := x.net
+	node, buddy := x.net, x.buddy
 	x.mu.Unlock()
 	if node == nil {
 		return "", errors.New("not on the network yet")
@@ -134,8 +140,22 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return "{}", err
 	case "leave":
 		return "{}", node.Leave(x.ctx, x.config)
+	case "press": // e.g. {"target":"iphone","text":"hi"}
+		var a struct {
+			Target string
+			control.Input
+		}
+		if err := json.Unmarshal([]byte(args), &a); err != nil {
+			return "", err
+		}
+		return "{}", buddy.Press(a.Target, a.Input)
 	}
 	return "", fmt.Errorf("no call named %q", name)
+}
+
+func (x *Xenon) radio(op control.Op) error {
+	body, _ := json.Marshal(op)
+	return x.host.Radio(string(body))
 }
 
 func (x *Xenon) send(topic string, v any) {

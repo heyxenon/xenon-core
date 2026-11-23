@@ -20,6 +20,7 @@ static void call_event(xenon_event f, uintptr_t app, char *topic, char *body) {
 import "C"
 
 import (
+	"errors"
 	"runtime/cgo"
 	"unsafe"
 
@@ -39,6 +40,10 @@ func (h host) Event(topic, body string) {
 	defer C.free(unsafe.Pointer(t))
 	defer C.free(unsafe.Pointer(b))
 	C.call_event(h.event, h.app, t, b)
+}
+
+func (h host) Radio(string) error {
+	return errors.New("no Bluetooth here yet")
 }
 
 //export xenon_new
