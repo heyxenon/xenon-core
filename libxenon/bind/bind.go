@@ -69,19 +69,51 @@ func New(settings string, host Host) (*Xenon, error) {
 	return &Xenon{host: host, config: c.Network, ctx: ctx, cancel: cancel}, nil
 }
 
+// SetBuddy says whether this device can be another device's Bluetooth
+// keyboard and mouse: Android 9 and later and Macs can, iPhones can't.
+func (x *Xenon) SetBuddy(can bool) {
+	x.setState(func(s *network.State) { s.Buddy = can })
+}
+
+// SetPresses says whether this device can press on itself now, e.g. while
+// its accessibility service is on.
+func (x *Xenon) SetPresses(can bool) {
+	x.setState(func(s *network.State) { s.Presses = can })
+}
+
+// SetBluetooth tells the other devices this device's Bluetooth name, for a
+// buddy to find it by.
+func (x *Xenon) SetBluetooth(name string) {
+	x.setState(func(s *network.State) { s.Bluetooth = name })
+}
+
+// setState changes this device's state: the one it joins with, and the one
+// the others see once it is on the network.
+func (x *Xenon) setState(change func(*network.State)) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	change(&x.config.State)
+	if x.net != nil {
+		x.net.SetState(change)
+	}
+}
+
 // Start joins the network and returns once the device is on it. A device
 // that has not signed in yet gets the event "link" to show; it can take
 // minutes, so the app calls Start off its UI thread.
 func (x *Xenon) Start() error {
-	node, err := network.Up(x.ctx, x.config)
+	x.mu.Lock()
+	config := x.config
+	x.mu.Unlock()
+	node, err := network.Up(x.ctx, config)
 	// No internet or no server yet: Up gave up waiting, so try again.
 	for err != nil && !errors.Is(err, network.ErrSignIn) && x.ctx.Err() == nil {
 		time.Sleep(time.Second)
-		node, err = network.Up(x.ctx, x.config)
+		node, err = network.Up(x.ctx, config)
 	}
 	if errors.Is(err, network.ErrSignIn) {
 		shown := func(link string) { x.send("link", map[string]string{"link": link}) }
-		node, err = network.Ask(x.ctx, x.config, shown)
+		node, err = network.Ask(x.ctx, config, shown)
 	}
 	if err != nil {
 		return err
@@ -96,8 +128,14 @@ func (x *Xenon) Start() error {
 		node.Close()
 		return x.ctx.Err()
 	}
-	x.net = node
-	x.buddy = control.NewBuddy(node, x.radio)
+	buddy, err := control.NewBuddy(node, x.config.Dir, x.radio)
+	if err != nil {
+		x.mu.Unlock()
+		node.Close()
+		return err
+	}
+	x.net, x.buddy = node, buddy
+	node.SetState(func(s *network.State) { *s = x.config.State }) // what was set while joining
 	x.mu.Unlock()
 
 	x.send("up", node)

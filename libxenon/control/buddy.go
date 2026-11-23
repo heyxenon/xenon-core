@@ -2,8 +2,13 @@ package control
 
 import (
 	"errors"
+	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"github.com/heyxenon/xenon/libxenon/network"
 )
@@ -21,6 +26,7 @@ type Op struct {
 // Buddy is this device as other devices' Bluetooth keyboard and mouse.
 type Buddy struct {
 	node  *network.Node
+	db    *gorm.DB // whom it is paired with, kept across restarts
 	radio func(Op) error
 
 	mu   sync.Mutex
@@ -28,10 +34,23 @@ type Buddy struct {
 	hand hand // on the linked device
 }
 
-// NewBuddy is node's buddy; radio has the app's Bluetooth do an op and
-// returns when it is done.
-func NewBuddy(node *network.Node, radio func(Op) error) *Buddy {
-	return &Buddy{node: node, radio: radio}
+// pairing is one device this device is the buddy of.
+type pairing struct {
+	Device string `gorm:"primaryKey"`
+}
+
+// NewBuddy is node's buddy, remembering in <dir>/control.db whom it is paired
+// with; radio has the app's Bluetooth do an op and returns when it is done.
+func NewBuddy(node *network.Node, dir string, radio func(Op) error) (*Buddy, error) {
+	db, err := gorm.Open(sqlite.Open(filepath.Join(dir, "control.db")), &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		return nil, err
+	}
+	if err := db.AutoMigrate(&pairing{}); err != nil {
+		return nil, err
+	}
+	b := &Buddy{node: node, db: db, radio: radio}
+	return b, b.publish()
 }
 
 // Press presses in on target, linking to it first if this device is linked
@@ -120,5 +139,35 @@ func (b *Buddy) send(target string, s stroke) error {
 		time.Sleep(s.pause)
 	}
 	time.Sleep(s.rest)
+	return nil
+}
+
+// paired remembers that this device is paired with device.
+func (b *Buddy) paired(device string) error {
+	if err := b.db.Save(&pairing{device}).Error; err != nil {
+		return err
+	}
+	return b.publish()
+}
+
+// unpaired forgets that this device is paired with device.
+func (b *Buddy) unpaired(device string) error {
+	if err := b.db.Delete(&pairing{device}).Error; err != nil {
+		return err
+	}
+	return b.publish()
+}
+
+// publish tells the other devices whom this device is paired with, sorted
+// and nil when none.
+func (b *Buddy) publish() error {
+	var buddyFor []string
+	if err := b.db.Model(&pairing{}).Order("device").Pluck("device", &buddyFor).Error; err != nil {
+		return err
+	}
+	if len(buddyFor) == 0 {
+		buddyFor = nil
+	}
+	b.node.SetState(func(s *network.State) { s.BuddyFor = buddyFor })
 	return nil
 }
