@@ -10,8 +10,25 @@ import (
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
-// ownTools reaches this device's tools over the network, as other devices
-// do, once Start has joined it.
+// toolsOn reaches a device's tools over the network.
+type toolsOn struct {
+	x      *Xenon
+	device string
+}
+
+func (t toolsOn) Connect(ctx context.Context) (mcp.Connection, error) {
+	node, err := t.x.node()
+	if err != nil {
+		return nil, err
+	}
+	return (&mcp.StreamableClientTransport{
+		Endpoint:   fmt.Sprintf("http://%s:%d/mcp", t.device, t.x.config.PeerPort),
+		HTTPClient: node.HTTPClient(),
+	}).Connect(ctx)
+}
+
+// ownTools reaches this device's own tools the way the other devices do. Its
+// name is known only once Start has joined.
 type ownTools struct{ x *Xenon }
 
 func (t ownTools) Connect(ctx context.Context) (mcp.Connection, error) {
@@ -19,10 +36,7 @@ func (t ownTools) Connect(ctx context.Context) (mcp.Connection, error) {
 	if err != nil {
 		return nil, err
 	}
-	return (&mcp.StreamableClientTransport{
-		Endpoint:   fmt.Sprintf("http://%s:%d/mcp", node.Name, t.x.config.PeerPort),
-		HTTPClient: node.HTTPClient(),
-	}).Connect(ctx)
+	return toolsOn{t.x, node.Name}.Connect(ctx)
 }
 
 func (x *Xenon) peers(ctx context.Context) ([]network.Peer, error) {

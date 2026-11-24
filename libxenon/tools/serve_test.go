@@ -14,11 +14,11 @@ func TestServer(t *testing.T) {
 		platform  network.Platform
 		app, want []string
 	}{
-		{network.Android, []string{"device_state", "set_timer"}, []string{"device_state", "devices", "set_timer"}},
-		{network.Android, []string{"device_state"}, []string{"device_state", "devices"}},
-		{network.MacOS, []string{"set_timer"}, []string{"devices"}},
+		{network.Android, []string{"device_state", "set_timer"}, []string{"device_state", "devices", "set_timer", "use_device"}},
+		{network.Android, []string{"device_state"}, []string{"device_state", "devices", "use_device"}},
+		{network.MacOS, []string{"set_timer"}, []string{"devices", "use_device"}},
 	} {
-		s, err := Server(c.platform, c.app, nil, nil)
+		s, err := Server(Device{Platform: c.platform, AppTools: c.app})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -55,32 +55,39 @@ func load() []entry {
 	return list
 }
 
-// RunOnApp runs the named tool on the app and returns its result.
-type RunOnApp func(ctx context.Context, name string, args map[string]any) (map[string]any, error)
+// Device is the device the tools run on.
+type Device struct {
+	Platform network.Platform
+	AppTools []string // the tools its app runs
+	RunOnApp func(ctx context.Context, name string, args map[string]any) (map[string]any, error)
+	Peers    func(context.Context) ([]network.Peer, error) // the other devices in the network
+	Reach    func(device string) mcp.Transport             // connects to another device's tools
+}
 
-// Server serves the tools that run on platform: Go's own, and those of
-// appNames, which run runs on the app.
-func Server(platform network.Platform, appNames []string, run RunOnApp, peers func(context.Context) ([]network.Peer, error)) (*mcp.Server, error) {
-	for _, name := range appNames {
+// Server serves the tools that run on d's platform: Go's own, and those its
+// app runs.
+func Server(d Device) (*mcp.Server, error) {
+	for _, name := range d.AppTools {
 		if !slices.ContainsFunc(catalogue, func(e entry) bool { return e.Name == name }) {
 			return nil, fmt.Errorf("no tool named %q", name)
 		}
 	}
 	inGo := map[string]func(*mcp.Server, *mcp.Tool){
-		"devices": func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, devices(peers)) },
+		"devices":    func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.devices) },
+		"use_device": func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.useDevice) },
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "xenon"}, nil)
 	for _, e := range catalogue {
-		if !slices.Contains(e.Platforms, platform) {
+		if !slices.Contains(e.Platforms, d.Platform) {
 			continue
 		}
 		t := e.Tool
-		t.Description = cmp.Or(e.Descriptions[platform], t.Description)
+		t.Description = cmp.Or(e.Descriptions[d.Platform], t.Description)
 		if add, ok := inGo[t.Name]; ok {
 			add(s, &t)
-		} else if slices.Contains(appNames, t.Name) {
+		} else if slices.Contains(d.AppTools, t.Name) {
 			mcp.AddTool(s, &t, func(ctx context.Context, _ *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, any, error) {
-				got, err := run(ctx, t.Name, args)
+				got, err := d.RunOnApp(ctx, t.Name, args)
 				return nil, got, err
 			})
 		}

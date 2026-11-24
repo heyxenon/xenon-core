@@ -18,16 +18,15 @@ type device struct {
 	network.State
 }
 
-func devices(peers func(context.Context) ([]network.Peer, error)) mcp.ToolHandlerFor[struct{}, deviceList] {
-	return func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, deviceList, error) {
-		found, err := peers(ctx)
-		if err != nil {
-			return nil, deviceList{}, err
-		}
-		list := deviceList{Devices: make([]device, 0, len(found))}
-		for _, p := range found {
-			list.Devices = append(list.Devices, device{Name: p.Name, Online: p.Online, State: p.State})
-		}
-		return nil, list, nil
+// devices lists the other devices in the network.
+func (d Device) devices(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, deviceList, error) {
+	peers, err := d.Peers(ctx)
+	if err != nil {
+		return nil, deviceList{}, err
 	}
+	list := deviceList{Devices: make([]device, 0, len(peers))}
+	for _, p := range peers {
+		list.Devices = append(list.Devices, device{Name: p.Name, Online: p.Online, State: p.State})
+	}
+	return nil, list, nil
 }

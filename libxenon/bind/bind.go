@@ -79,7 +79,13 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
 	x := &Xenon{host: host, config: c.Network, ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}}
-	x.tools, err = tools.Server(d.Platform, d.Tools, x.runOnApp, x.peers)
+	x.tools, err = tools.Server(tools.Device{
+		Platform: d.Platform,
+		AppTools: d.Tools,
+		RunOnApp: x.runOnApp,
+		Peers:    x.peers,
+		Reach:    func(device string) mcp.Transport { return toolsOn{x, device} },
+	})
 	if err != nil {
 		cancel()
 		return nil, err
