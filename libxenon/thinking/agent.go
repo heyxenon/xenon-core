@@ -22,6 +22,7 @@ import (
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/session/compaction"
 	"google.golang.org/adk/v2/session/database"
+	"google.golang.org/adk/v2/tool"
 	"google.golang.org/genai"
 )
 
@@ -57,11 +58,19 @@ func New(c Config) (*Agent, error) {
 
 // newAgent takes the model's context window, which sizes compaction.
 func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window int) (*Agent, error) {
+	toolsets := c.Toolsets
+	if window <= c.SmallWindow {
+		// Every tool's description would take much of a small window.
+		toolsets = nil
+		for _, set := range c.Toolsets {
+			toolsets = append(toolsets, tool.FilterToolset(set, tool.AllowedToolsPredicate(c.SmallTools)))
+		}
+	}
 	xenon, err := llmagent.New(llmagent.Config{
 		Name:                  appName,
 		Model:                 llm,
 		GenerateContentConfig: gen,
-		Toolsets:              c.Toolsets,
+		Toolsets:              toolsets,
 		// Instruction would treat {braces} as template variables.
 		InstructionProvider: func(agent.ReadonlyContext) (string, error) { return persona, nil },
 	})

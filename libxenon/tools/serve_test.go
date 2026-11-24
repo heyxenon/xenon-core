@@ -1,0 +1,47 @@
+package tools
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/heyxenon/xenon/libxenon/network"
+)
+
+func TestServer(t *testing.T) {
+	for _, c := range []struct {
+		platform  network.Platform
+		app, want []string
+	}{
+		{network.Android, []string{"device_state", "set_timer"}, []string{"device_state", "devices", "set_timer"}},
+		{network.Android, []string{"device_state"}, []string{"device_state", "devices"}},
+		{network.MacOS, []string{"set_timer"}, []string{"devices"}},
+	} {
+		s, err := Server(c.platform, c.app, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client, server := mcp.NewInMemoryTransports()
+		if _, err := s.Connect(t.Context(), server, nil); err != nil {
+			t.Fatal(err)
+		}
+		session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), client, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for tl, err := range session.Tools(t.Context(), nil) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, tl.Name)
+			if tl.Name == "device_state" && c.platform == network.Android && tl.Description != "Whether the screen is on and locked, battery and orientation." {
+				t.Errorf("Android's device_state reads %q", tl.Description)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s with %v gets %v, want %v", c.platform, c.app, got, c.want)
+		}
+	}
+}

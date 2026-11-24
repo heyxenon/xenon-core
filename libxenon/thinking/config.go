@@ -16,11 +16,13 @@ type Config struct {
 	Steps          int     `json:"steps"`          // max model calls per turn
 	WaitSeconds    int     `json:"waitSeconds"`    // timeout for response headers
 	SilenceSeconds int     `json:"silenceSeconds"` // idle timeout while a turn runs
+	SmallWindow    int     `json:"smallWindow"`    // a model with a context window this small gets only SmallTools
 
-	Dir      string         `json:"-"`
-	Zone     *time.Location `json:"-"` // Go's local zone is UTC on mobile
-	Model    Model          `json:"-"`
-	Toolsets []tool.Toolset `json:"-"`
+	Dir        string         `json:"-"`
+	Zone       *time.Location `json:"-"` // Go's local zone is UTC on mobile
+	Model      Model          `json:"-"`
+	Toolsets   []tool.Toolset `json:"-"`
+	SmallTools []string       `json:"-"`
 }
 
 // Model is a provider and model from catwalk, e.g. anthropic and claude-opus-5-5.
