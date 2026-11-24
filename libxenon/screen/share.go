@@ -28,9 +28,10 @@ func (s *Screen) Share(on bool) {
 
 // Frame sends one encoded frame of this device's screen to every watcher:
 // H.264 in Annex B, with SPS and PPS before each key frame. micros is when it
-// was captured. The app calls it from one thread.
-func (s *Screen) Frame(frame []byte, micros int64) error {
+// was captured. The app calls it from one thread. A watcher that just left
+// misses it and the others still get it, so nothing is for the app to hear.
+func (s *Screen) Frame(frame []byte, micros int64) {
 	took := time.Duration(micros-s.last) * time.Microsecond
 	s.last = micros
-	return s.track.WriteSample(media.Sample{Data: frame, Duration: took})
+	s.track.WriteSample(media.Sample{Data: frame, Duration: took})
 }

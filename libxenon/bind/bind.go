@@ -264,11 +264,11 @@ func (x *Xenon) Call(name, args string) (string, error) {
 // watcher: H.264 in Annex B, with SPS and PPS before each key frame. micros
 // is when it was captured. The app calls it from one thread, once "share" is
 // on and the event "encode" asked for frames.
-func (x *Xenon) ShareFrame(frame []byte, micros int64) error {
+func (x *Xenon) ShareFrame(frame []byte, micros int64) {
 	x.mu.Lock()
 	screen := x.screen
 	x.mu.Unlock()
-	return screen.Frame(frame, micros)
+	screen.Frame(frame, micros)
 }
 
 func (x *Xenon) radio(op control.Op) error {
