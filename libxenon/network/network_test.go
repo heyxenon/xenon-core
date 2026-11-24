@@ -115,6 +115,21 @@ func TestUpAgain(t *testing.T) {
 // the way tsnet's own tests do. Every device that signs in belongs to the
 // same person, and every joined device is reported online, as a real server
 // does for a device that is connected.
+// A change to this device's own state reaches OnPeers, though no peer changed.
+func TestOwnChangeReachesOnPeers(t *testing.T) {
+	control := startControl(t)
+	one, _ := ask(t, control, "one")
+	calls := make(chan bool, 10)
+	one.OnPeers(func([]Peer) { calls <- true })
+	<-calls // the first list
+	one.SetState(func(s *State) { s.Sharing = true })
+	select {
+	case <-calls:
+	case <-time.After(10 * time.Second):
+		t.Fatal("OnPeers never heard this device's own change")
+	}
+}
+
 func startControl(t *testing.T) *testcontrol.Server {
 	netns.SetEnabled(false)
 	t.Cleanup(func() { netns.SetEnabled(true) })

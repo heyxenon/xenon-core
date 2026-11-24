@@ -14,7 +14,8 @@ type table struct {
 	mu     sync.Mutex
 	states map[string]State // by device name
 
-	// stateArrived is rung when a peer tells us its state. It holds one ring.
+	// stateArrived is rung when a peer tells us its state, or this device's
+	// own changes. It holds one ring.
 	stateArrived chan struct{}
 }
 
@@ -33,6 +34,10 @@ func (n *Node) SetState(change func(*State)) {
 	change(&state)
 	n.table.states[n.Name] = state
 	n.table.mu.Unlock()
+	select {
+	case n.table.stateArrived <- struct{}{}: // OnPeers hears this device's own change too
+	default:
+	}
 	go n.tellAll(n.life)
 }
 
