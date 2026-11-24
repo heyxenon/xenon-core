@@ -21,11 +21,17 @@ import (
 // GGUF source on Hugging Face, e.g. "unsloth/Qwen3-0.6B-Q8_0".
 const Local = "local"
 
+// The models old xenon offered, from a small phone up to a computer with a
+// graphics card.
 var localModels = []catwalk.Provider{{
 	ID:   Local,
 	Name: "On this device",
 	Models: []catwalk.Model{
+		{ID: "unsloth/Qwen3.5-0.8B-GGUF:Q4_0", Name: "Qwen3.5 0.8B"},
+		{ID: "Qwen/Qwen3-VL-2B-Instruct-GGUF:Q4_K_M", Name: "Qwen3-VL 2B"},
 		{ID: "unsloth/Qwen3.5-4B-GGUF:Q4_0", Name: "Qwen3.5 4B"},
+		{ID: "Qwen/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M", Name: "Qwen3-VL 8B"},
+		{ID: "prithivMLmods/inclusionAI-UI-Venus-2-9B-GGUF:Q4_0", Name: "UI-Venus 9B"},
 	},
 }}
 
