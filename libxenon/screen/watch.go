@@ -96,8 +96,10 @@ func (s *Screen) offer(ctx context.Context, device string, pc *webrtc.PeerConnec
 func (s *Screen) receive(device string, pc *webrtc.PeerConnection, track *webrtc.TrackRemote) {
 	lost := []rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(track.SSRC())}}
 	pc.WriteRTCP(lost)
-	// Up to 4096 packets, about 5 MB, wait for a frame to complete.
-	frames := samplebuilder.New(4096, &codecs.H264Packet{}, track.Codec().ClockRate)
+	// Up to 4096 packets, about 5 MB, wait for a frame to complete, but not
+	// past 200 ms of newer frames: a lost packet costs a key frame, not the
+	// picture.
+	frames := samplebuilder.New(4096, &codecs.H264Packet{}, track.Codec().ClockRate, samplebuilder.WithMaxTimeDelay(200*time.Millisecond))
 	for {
 		packet, _, err := track.ReadRTP()
 		if err != nil {
