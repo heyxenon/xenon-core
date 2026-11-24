@@ -9,5 +9,4 @@
     "additionalProperties": false,
   },
   "platforms": ["macos", "windows", "linux"],
-  "small": true,
 }

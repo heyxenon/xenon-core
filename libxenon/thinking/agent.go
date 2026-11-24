@@ -59,11 +59,11 @@ func New(c Config) (*Agent, error) {
 // newAgent takes the model's context window, which sizes compaction.
 func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window int) (*Agent, error) {
 	toolsets := c.Toolsets
-	if window <= c.SmallWindow {
+	if allowed := c.toolsFor(window); allowed != nil {
 		// Every tool's description would take much of a small window.
 		toolsets = nil
 		for _, set := range c.Toolsets {
-			toolsets = append(toolsets, tool.FilterToolset(set, tool.AllowedToolsPredicate(c.SmallTools)))
+			toolsets = append(toolsets, tool.FilterToolset(set, tool.AllowedToolsPredicate(allowed)))
 		}
 	}
 	xenon, err := llmagent.New(llmagent.Config{

@@ -107,7 +107,9 @@ func (x *Xenon) newAgent(c thinking.Config, d device) (*thinking.Agent, error) {
 		return nil, err
 	}
 	c.Dir, c.Zone, c.Model = d.Dir, zone, d.Model
-	c.Toolsets, c.SmallTools = []tool.Toolset{own}, tools.Small()
+	c.Toolsets = []tool.Toolset{own}
+	c.EssentialTools = tools.Names(tools.Essential)
+	c.StandardTools = tools.Names(tools.Essential, tools.Standard)
 	return thinking.New(c)
 }
 

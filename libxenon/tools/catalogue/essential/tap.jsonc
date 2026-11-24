@@ -12,5 +12,4 @@
     "additionalProperties": false,
   },
   "platforms": ["android", "macos", "windows", "linux"],
-  "small": true,
 }

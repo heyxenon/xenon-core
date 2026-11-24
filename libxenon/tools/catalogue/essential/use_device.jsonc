@@ -2,5 +2,4 @@
 {
   "description": "Run a tool on another device, named as devices lists it: without tool, list its tools; with tool, run it there.",
   "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux", "wearos"],
-  "small": true,
 }

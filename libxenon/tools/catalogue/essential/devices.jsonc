@@ -2,5 +2,4 @@
 {
   "description": "List the other devices in this network, online or away. Reach one with use_device.",
   "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux", "wearos"],
-  "small": true,
 }
