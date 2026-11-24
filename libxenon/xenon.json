@@ -12,6 +12,7 @@
     "steps": 500,
     "waitSeconds": 20,
     "silenceSeconds": 180,
-    "smallWindow": 32768
+    "essentialWindow": 8192,
+    "standardWindow": 32768
   }
 }

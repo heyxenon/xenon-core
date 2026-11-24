@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"iter"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -105,5 +106,22 @@ func TestRetryDoesNotDuplicateMessage(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("chat has %d user messages, want 1", n)
+	}
+}
+
+func TestToolsFor(t *testing.T) {
+	c := Config{EssentialWindow: 8192, StandardWindow: 32768, EssentialTools: []string{"tap"}, StandardTools: []string{"tap", "scroll"}}
+	for _, tc := range []struct {
+		window int
+		want   []string
+	}{
+		{8192, c.EssentialTools},
+		{8193, c.StandardTools},
+		{32768, c.StandardTools},
+		{32769, nil},
+	} {
+		if got := c.toolsFor(tc.window); !slices.Equal(got, tc.want) {
+			t.Errorf("a %d window gets %v, want %v", tc.window, got, tc.want)
+		}
 	}
 }

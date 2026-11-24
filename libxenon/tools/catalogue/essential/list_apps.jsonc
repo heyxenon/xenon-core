@@ -5,5 +5,4 @@
     "macos": "List the apps that can be opened, by name.",
   },
   "platforms": ["android", "androidtv", "macos", "windows", "linux"],
-  "small": true,
 }

@@ -9,20 +9,34 @@ import (
 // Config holds the thinking settings. Dir, Zone and Model are per device and
 // set by the app; the rest come from xenon.json.
 type Config struct {
-	CompactTokens  int     `json:"compactTokens"`  // compact once a chat is this long
-	CompactAt      float64 `json:"compactAt"`      // or this fraction of the context window, if smaller
-	KeptEvents     int     `json:"keptEvents"`     // recent events kept verbatim when compacting
-	Effort         string  `json:"effort"`         // reasoning effort, if the model supports it
-	Steps          int     `json:"steps"`          // max model calls per turn
-	WaitSeconds    int     `json:"waitSeconds"`    // timeout for response headers
-	SilenceSeconds int     `json:"silenceSeconds"` // idle timeout while a turn runs
-	SmallWindow    int     `json:"smallWindow"`    // a model with a context window this small gets only SmallTools
+	CompactTokens   int     `json:"compactTokens"`   // compact once a chat is this long
+	CompactAt       float64 `json:"compactAt"`       // or this fraction of the context window, if smaller
+	KeptEvents      int     `json:"keptEvents"`      // recent events kept verbatim when compacting
+	Effort          string  `json:"effort"`          // reasoning effort, if the model supports it
+	Steps           int     `json:"steps"`           // max model calls per turn
+	WaitSeconds     int     `json:"waitSeconds"`     // timeout for response headers
+	SilenceSeconds  int     `json:"silenceSeconds"`  // idle timeout while a turn runs
+	EssentialWindow int     `json:"essentialWindow"` // a model with a context window this small gets only EssentialTools
+	StandardWindow  int     `json:"standardWindow"`  // and one up to this window, only StandardTools
 
-	Dir        string         `json:"-"`
-	Zone       *time.Location `json:"-"` // Go's local zone is UTC on mobile
-	Model      Model          `json:"-"`
-	Toolsets   []tool.Toolset `json:"-"`
-	SmallTools []string       `json:"-"`
+	Dir            string         `json:"-"`
+	Zone           *time.Location `json:"-"` // Go's local zone is UTC on mobile
+	Model          Model          `json:"-"`
+	Toolsets       []tool.Toolset `json:"-"`
+	EssentialTools []string       `json:"-"`
+	StandardTools  []string       `json:"-"` // EssentialTools and the standard ones
+}
+
+// toolsFor names the tools a model with this context window gets, or nil for
+// every tool.
+func (c Config) toolsFor(window int) []string {
+	switch {
+	case window <= c.EssentialWindow:
+		return c.EssentialTools
+	case window <= c.StandardWindow:
+		return c.StandardTools
+	}
+	return nil
 }
 
 // Model is a provider and model from catwalk, e.g. anthropic and claude-opus-5-5.

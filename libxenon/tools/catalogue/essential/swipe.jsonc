@@ -13,5 +13,4 @@
     "additionalProperties": false,
   },
   "platforms": ["android"],
-  "small": true,
 }

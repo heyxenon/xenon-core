@@ -8,5 +8,4 @@
     "macos": "The window in front and its app and version, whether the Mac is locked, the screensaver, the battery, and whether xenon can operate what is in front at all.",
   },
   "platforms": ["android", "ios", "macos", "windows", "linux", "wearos"],
-  "small": true,
 }

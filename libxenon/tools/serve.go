@@ -1,8 +1,9 @@
 // Package tools holds the tools the model can call, and serves them over MCP.
 //
-// Each tool is described in <name>.jsonc (JSON with comments), so its words
-// read the same on every platform, and lists the platforms it runs on. Go runs
-// its own tools; the app runs the rest, once it has them.
+// Each tool is described in catalogue/<size>/<name>.jsonc (JSON with
+// comments), so its words read the same on every platform, and lists the
+// platforms it runs on. Go runs its own tools; the app runs the rest, once it
+// has them.
 package tools
 
 import (
@@ -12,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"path"
 	"slices"
 	"strings"
 
@@ -21,20 +23,30 @@ import (
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
-//go:embed *.jsonc
+//go:embed catalogue/*/*.jsonc
 var files embed.FS
+
+// Size says which models get a tool, by their context window. A tool's folder
+// in catalogue/ names its size.
+type Size string
+
+const (
+	Essential Size = "essential" // every model gets these
+	Standard  Size = "standard"  // all but the smallest models
+	Extended  Size = "extended"  // only models with room for every tool
+)
 
 type entry struct {
 	mcp.Tool
 	Descriptions map[network.Platform]string `json:"descriptions"` // where a platform's words differ
 	Platforms    []network.Platform          `json:"platforms"`
-	Small        bool                        `json:"small"` // also offered to small models
+	Size         Size                        `json:"-"`
 }
 
 var catalogue = load()
 
 func load() []entry {
-	names, err := fs.Glob(files, "*.jsonc")
+	names, err := fs.Glob(files, "catalogue/*/*.jsonc")
 	if err != nil {
 		panic(err)
 	}
@@ -50,7 +62,11 @@ func load() []entry {
 		if err := json.Unmarshal(raw, &list[i]); err != nil {
 			panic(fmt.Sprintf("%s: %v", name, err))
 		}
-		list[i].Name = strings.TrimSuffix(name, ".jsonc")
+		list[i].Name = strings.TrimSuffix(path.Base(name), ".jsonc")
+		list[i].Size = Size(path.Base(path.Dir(name)))
+		if !slices.Contains([]Size{Essential, Standard, Extended}, list[i].Size) {
+			panic(fmt.Sprintf("%s: no size named %q", name, list[i].Size))
+		}
 	}
 	return list
 }
@@ -95,11 +111,11 @@ func Server(d Device) (*mcp.Server, error) {
 	return s, nil
 }
 
-// Small names the tools small models get.
-func Small() []string {
+// Names lists the tools of the given sizes.
+func Names(sizes ...Size) []string {
 	var names []string
 	for _, e := range catalogue {
-		if e.Small {
+		if slices.Contains(sizes, e.Size) {
 			names = append(names, e.Name)
 		}
 	}

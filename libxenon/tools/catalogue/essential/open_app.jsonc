@@ -14,5 +14,4 @@
     "additionalProperties": false,
   },
   "platforms": ["android", "androidtv", "wearos", "macos", "windows", "linux"],
-  "small": true,
 }

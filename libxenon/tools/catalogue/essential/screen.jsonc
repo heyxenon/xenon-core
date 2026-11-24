@@ -4,5 +4,4 @@
     "macos": "Read the window in front: its app, then one line per element with its ref, kind, text and actions.",
   },
   "platforms": ["android", "macos", "windows", "linux"],
-  "small": true,
 }

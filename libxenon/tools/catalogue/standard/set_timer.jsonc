@@ -12,5 +12,4 @@
   },
   // A clock app takes the timer; desktops and Apple devices have none to hand it to.
   "platforms": ["android", "wearos"],
-  "small": true,
 }
