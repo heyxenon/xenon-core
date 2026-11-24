@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 	_ "time/tzdata" // iOS has no tz database Go can read
@@ -36,6 +37,7 @@ type Host interface {
 type Xenon struct {
 	host   Host
 	config network.Config
+	files  string // the xenon folder, where files sent here arrive
 	ctx    context.Context
 	cancel context.CancelFunc
 
@@ -78,13 +80,16 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}}
+	x := &Xenon{host: host, config: c.Network, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}}
 	x.tools, err = tools.Server(tools.Device{
 		Platform: d.Platform,
 		AppTools: d.Tools,
 		RunOnApp: x.runOnApp,
 		Peers:    x.peers,
 		Reach:    func(device string) mcp.Transport { return toolsOn{x, device} },
+		Files:    x.files,
+		Send:     x.sendFile,
+		Allow:    x.allow,
 	})
 	if err != nil {
 		cancel()
@@ -137,6 +142,7 @@ func (x *Xenon) Start() error {
 	// Stateless, so there are no sessions to keep or time out.
 	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return x.tools },
 		&mcp.StreamableHTTPOptions{Stateless: true}))
+	mux.HandleFunc("PUT /files/{name}", x.receive)
 	if err := node.Serve(mux); err != nil {
 		node.Close()
 		return err

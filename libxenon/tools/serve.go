@@ -12,6 +12,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"path"
 	"slices"
@@ -78,6 +79,12 @@ type Device struct {
 	RunOnApp func(ctx context.Context, name string, args map[string]any) (map[string]any, error)
 	Peers    func(context.Context) ([]network.Peer, error) // the other devices in the network
 	Reach    func(device string) mcp.Transport             // connects to another device's tools
+	Files    string                                        // its xenon folder, where files sent to it arrive
+
+	// Send puts a file in another device's xenon folder and returns its name there.
+	Send func(ctx context.Context, device, name string, file io.Reader) (string, error)
+	// Allow asks the app's gate for an access, e.g. "files".
+	Allow func(ctx context.Context, access string) error
 }
 
 // Server serves the tools that run on d's platform: Go's own, and those its
@@ -91,6 +98,8 @@ func Server(d Device) (*mcp.Server, error) {
 	inGo := map[string]func(*mcp.Server, *mcp.Tool){
 		"devices":    func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.devices) },
 		"use_device": func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.useDevice) },
+		"list_files": func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.listFiles) },
+		"send_files": func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.sendFiles) },
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "xenon"}, nil)
 	for _, e := range catalogue {
