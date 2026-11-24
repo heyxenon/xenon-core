@@ -55,3 +55,8 @@ func Caller(r *http.Request) string {
 }
 
 type callerKey struct{}
+
+// HTTPClient calls devices of this network, e.g. http://pixel:8790/.
+func (n *Node) HTTPClient() *http.Client {
+	return n.ts.HTTPClient()
+}

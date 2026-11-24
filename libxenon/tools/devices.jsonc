@@ -1,0 +1,4 @@
+// Runs in Go, on every platform. Its schemas come from the Go types in devices.go.
+{
+  "description": "List the other devices in this network, online or away.",
+}
