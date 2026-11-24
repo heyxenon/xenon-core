@@ -1,0 +1,109 @@
+package thinking
+
+import (
+	"context"
+	"errors"
+	"iter"
+	"strings"
+	"testing"
+	"time"
+
+	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/session"
+	"google.golang.org/genai"
+)
+
+// fake streams "Hel", "lo", then the full "Hello", like a real model, or
+// fails while fail is set. sent is the number of contents in the last request.
+type fake struct {
+	fail bool
+	sent int
+}
+
+func (f *fake) Name() string { return "fake" }
+
+func (f *fake) GenerateContent(_ context.Context, req *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
+	f.sent = len(req.Contents)
+	return func(yield func(*model.LLMResponse, error) bool) {
+		if f.fail {
+			yield(nil, errors.New("no answer"))
+			return
+		}
+		for _, piece := range []string{"Hel", "lo"} {
+			if !yield(&model.LLMResponse{Content: genai.NewContentFromText(piece, genai.RoleModel), Partial: true}, nil) {
+				return
+			}
+		}
+		yield(&model.LLMResponse{Content: genai.NewContentFromText("Hello", genai.RoleModel), TurnComplete: true}, nil)
+	}
+}
+
+func testConfig(t *testing.T) Config {
+	return Config{CompactTokens: 5000, CompactAt: 0.5, KeptEvents: 2, Steps: 5, SilenceSeconds: 60, Dir: t.TempDir(), Zone: time.UTC}
+}
+
+func ask(t *testing.T, a *Agent, text string) (string, error) {
+	var reply strings.Builder
+	err := a.Ask(t.Context(), "c1", text, func(parts []*genai.Part) {
+		for _, p := range parts {
+			reply.WriteString(p.Text)
+		}
+	})
+	return reply.String(), err
+}
+
+func TestChatSurvivesRestart(t *testing.T) {
+	c := testConfig(t)
+	a, err := newAgent(c, &fake{}, nil, 10000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply, err := ask(t, a, "hi"); err != nil || reply != "Hello" {
+		t.Fatalf("got %q, %v; want %q", reply, err, "Hello")
+	}
+
+	llm := &fake{}
+	again, err := newAgent(c, llm, nil, 10000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ask(t, again, "and you?"); err != nil {
+		t.Fatal(err)
+	}
+	if llm.sent != 3 {
+		t.Fatalf("sent %d contents, want 3 (history plus the new message)", llm.sent)
+	}
+}
+
+func TestRetryDoesNotDuplicateMessage(t *testing.T) {
+	c := testConfig(t)
+	llm := &fake{fail: true}
+	a, err := newAgent(c, llm, nil, 10000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ask(t, a, "hi"); err == nil {
+		t.Fatal("expected an error")
+	}
+	llm.fail = false
+	if _, err := ask(t, a, "hi"); err != nil {
+		t.Fatal(err)
+	}
+	if llm.sent != 1 {
+		t.Fatalf("sent %d contents, want 1", llm.sent)
+	}
+
+	got, err := a.chats.Get(t.Context(), &session.GetRequest{AppName: appName, UserID: userID, SessionID: "c1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for e := range got.Session.Events().All() {
+		if e.Author == "user" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("chat has %d user messages, want 1", n)
+	}
+}

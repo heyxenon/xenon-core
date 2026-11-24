@@ -13,11 +13,13 @@ import (
 	"os"
 	"sync"
 	"time"
+	_ "time/tzdata" // iOS has no tz database Go can read
 
 	"github.com/heyxenon/xenon/libxenon"
 	"github.com/heyxenon/xenon/libxenon/control"
 	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/screen"
+	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
 // Host is what the app gives Go to hear from it.
@@ -44,12 +46,16 @@ type Xenon struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
+	agent    *thinking.Agent // nil if no model is set or it failed to load
+	agentErr error
+
 	mu    sync.Mutex
 	net   *network.Node // nil until Start joins
 	buddy *control.Buddy
 
 	controller *control.Controller
 	screen     *screen.Screen
+	cancelAsk  context.CancelFunc // nil when no ask is running
 }
 
 // device is the part of the settings that differs per device.
@@ -57,10 +63,13 @@ type device struct {
 	Dir      string `json:"dir"`
 	Hostname string `json:"hostname"`
 	network.State
+	Zone  string         `json:"zone"`
+	Model thinking.Model `json:"model"`
 }
 
 // New reads the app's settings, e.g.
-// {"dir":"…","hostname":"mac","label":"My Mac","kind":"laptop","platform":"macos"}.
+// {"dir":"…","hostname":"mac","label":"My Mac","kind":"laptop","platform":"macos",
+// "zone":"Asia/Kolkata","model":{"provider":"anthropic","name":"claude-opus-5-5","key":"…"}}.
 func New(settings string, host Host) (*Xenon, error) {
 	var d device
 	if err := json.Unmarshal([]byte(settings), &d); err != nil {
@@ -77,7 +86,21 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Xenon{host: host, config: c.Network, ctx: ctx, cancel: cancel}, nil
+	x := &Xenon{host: host, config: c.Network, ctx: ctx, cancel: cancel}
+	if d.Model.Name != "" {
+		// A bad model setting shouldn't block the network; report it on the first ask.
+		x.agent, x.agentErr = newAgent(c.Thinking, d)
+	}
+	return x, nil
+}
+
+func newAgent(c thinking.Config, d device) (*thinking.Agent, error) {
+	zone, err := time.LoadLocation(d.Zone)
+	if err != nil {
+		return nil, err
+	}
+	c.Dir, c.Zone, c.Model = d.Dir, zone, d.Model
+	return thinking.New(c)
 }
 
 // SetBuddy says whether this device can be another device's Bluetooth
@@ -122,6 +145,9 @@ func (x *Xenon) Start() error {
 		node, err = network.Ask(x.ctx, config, shown)
 	}
 	if err != nil {
+		if x.ctx.Err() != nil {
+			return nil // stopped while joining
+		}
 		return err
 	}
 	buddy, err := control.NewBuddy(node, x.config.Dir, x.radio, x.press)
@@ -144,10 +170,10 @@ func (x *Xenon) Start() error {
 		return err
 	}
 	x.mu.Lock()
-	if x.ctx.Err() != nil { // Stop came while joining
+	if x.ctx.Err() != nil { // stopped while serving
 		x.mu.Unlock()
 		node.Close()
-		return x.ctx.Err()
+		return nil
 	}
 	x.net, x.buddy, x.screen = node, buddy, screen
 	x.controller = control.NewController(node, buddy, func(target string) { x.send("released", map[string]string{"target": target}) })
@@ -182,6 +208,20 @@ func (x *Xenon) Stop() {
 
 // Call runs one named call with JSON in and JSON out.
 func (x *Xenon) Call(name, args string) (string, error) {
+	switch name { // calls that don't need the network
+	case "models":
+		body, err := json.Marshal(thinking.Models())
+		return string(body), err
+	case "ask":
+		return x.ask(args)
+	case "stop":
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		if x.cancelAsk != nil {
+			x.cancelAsk()
+		}
+		return "{}", nil
+	}
 	x.mu.Lock()
 	node, buddy, controller, screen := x.net, x.buddy, x.controller, x.screen
 	x.mu.Unlock()

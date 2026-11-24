@@ -3,5 +3,14 @@
     "controlUrl": "https://heyxenon.store",
     "joinSeconds": 60,
     "peerPort": 8790
+  },
+  "thinking": {
+    "compactTokens": 20000,
+    "compactAt": 0.6,
+    "keptEvents": 6,
+    "effort": "low",
+    "steps": 500,
+    "waitSeconds": 20,
+    "silenceSeconds": 180
   }
 }

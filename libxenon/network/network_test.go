@@ -111,10 +111,6 @@ func TestUpAgain(t *testing.T) {
 	}
 }
 
-// startControl runs a control server and a relay inside the test, set up
-// the way tsnet's own tests do. Every device that signs in belongs to the
-// same person, and every joined device is reported online, as a real server
-// does for a device that is connected.
 // A change to this device's own state reaches OnPeers, though no peer changed.
 func TestOwnChangeReachesOnPeers(t *testing.T) {
 	control := startControl(t)
@@ -130,6 +126,10 @@ func TestOwnChangeReachesOnPeers(t *testing.T) {
 	}
 }
 
+// startControl runs a control server and a relay inside the test, set up
+// the way tsnet's own tests do. Every device that signs in belongs to the
+// same person, and every joined device is reported online, as a real server
+// does for a device that is connected.
 func startControl(t *testing.T) *testcontrol.Server {
 	netns.SetEnabled(false)
 	t.Cleanup(func() { netns.SetEnabled(true) })
