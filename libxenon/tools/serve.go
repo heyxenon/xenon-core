@@ -80,6 +80,7 @@ type Device struct {
 	Peers    func(context.Context) ([]network.Peer, error) // the other devices in the network
 	Reach    func(device string) mcp.Transport             // connects to another device's tools
 	Files    string                                        // its xenon folder, where files sent to it arrive
+	Skills   string                                        // keeps <app>/<skill>/SKILL.md, what xenon learned about apps
 
 	// Send puts a file in another device's xenon folder and returns its name there.
 	Send func(ctx context.Context, device, name string, file io.Reader) (string, error)
@@ -96,10 +97,14 @@ func Server(d Device) (*mcp.Server, error) {
 		}
 	}
 	inGo := map[string]func(*mcp.Server, *mcp.Tool){
-		"devices":    func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.devices) },
-		"use_device": func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.useDevice) },
-		"list_files": func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.listFiles) },
-		"send_files": func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.sendFiles) },
+		"devices":      func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.devices) },
+		"use_device":   func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.useDevice) },
+		"list_files":   func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.listFiles) },
+		"send_files":   func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.sendFiles) },
+		"list_skills":  func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.listSkills) },
+		"read_skill":   func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.readSkill) },
+		"write_skill":  func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.writeSkill) },
+		"delete_skill": func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.deleteSkill) },
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "xenon"}, nil)
 	for _, e := range catalogue {

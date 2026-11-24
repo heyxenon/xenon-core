@@ -1,0 +1,14 @@
+// Runs in Go, in skills.go.
+{
+  "description": "Delete a skill that is wrong or no longer needed.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "app": {"type": "string", "description": "The app the skill belongs to."},
+      "skill": {"type": "string", "description": "The skill's name."},
+    },
+    "required": ["app", "skill"],
+    "additionalProperties": false,
+  },
+  "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux"],
+}

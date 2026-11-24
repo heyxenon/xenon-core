@@ -14,9 +14,9 @@ func TestServer(t *testing.T) {
 		platform  network.Platform
 		app, want []string
 	}{
-		{network.Android, []string{"device_state", "set_timer"}, []string{"device_state", "devices", "list_files", "send_files", "set_timer", "use_device"}},
-		{network.Android, []string{"device_state"}, []string{"device_state", "devices", "list_files", "send_files", "use_device"}},
-		{network.MacOS, []string{"set_timer"}, []string{"devices", "list_files", "send_files", "use_device"}},
+		{network.Android, []string{"device_state", "set_timer"}, []string{"delete_skill", "device_state", "devices", "list_files", "list_skills", "read_skill", "send_files", "set_timer", "use_device", "write_skill"}},
+		{network.Android, []string{"device_state"}, []string{"delete_skill", "device_state", "devices", "list_files", "list_skills", "read_skill", "send_files", "use_device", "write_skill"}},
+		{network.MacOS, []string{"set_timer"}, []string{"delete_skill", "devices", "list_files", "list_skills", "read_skill", "send_files", "use_device", "write_skill"}},
 	} {
 		s, err := Server(Device{Platform: c.platform, AppTools: c.app})
 		if err != nil {
