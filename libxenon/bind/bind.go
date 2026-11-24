@@ -93,12 +93,6 @@ func (x *Xenon) SetPresses(can bool) {
 	x.setState(func(s *network.State) { s.Presses = can })
 }
 
-// SetBluetooth tells the other devices this device's Bluetooth name, for a
-// buddy to find it by.
-func (x *Xenon) SetBluetooth(name string) {
-	x.setState(func(s *network.State) { s.Bluetooth = name })
-}
-
 // setState changes this device's state: the one it joins with, and the one
 // the others see once it is on the network.
 func (x *Xenon) setState(change func(*network.State)) {
@@ -156,7 +150,7 @@ func (x *Xenon) Start() error {
 	x.net, x.buddy, x.screen = node, buddy, screen
 	x.controller = control.NewController(node, buddy, func(target string) { x.send("released", map[string]string{"target": target}) })
 	app := x.config.State // what the app set while joining, not the buddy's own fields
-	node.SetState(func(s *network.State) { s.Buddy, s.Presses, s.Bluetooth = app.Buddy, app.Presses, app.Bluetooth })
+	node.SetState(func(s *network.State) { s.Buddy, s.Presses = app.Buddy, app.Presses })
 	x.mu.Unlock()
 
 	x.send("up", node)

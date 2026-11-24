@@ -9,7 +9,6 @@ type State struct {
 
 	// Control: who can press on whom, and who is pressing now.
 	Presses      bool   `json:"presses"`      // it can press on itself now, e.g. its accessibility is on
-	Bluetooth    string `json:"bluetooth"`    // its Bluetooth name, for a buddy to pair with
 	ControlledBy string `json:"controlledBy"` // the device pressing through it now, or ""; set by whoever presses
 
 	// Buddy: it poses as a Bluetooth keyboard and mouse for devices that can't press on themselves.
