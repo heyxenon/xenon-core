@@ -1,0 +1,8 @@
+// Runs in Go. Its schemas come from the Go types in files.go.
+{
+  "description": "List the files in a folder, newest first; without path, this device's xenon folder, where files sent here arrive. Works while locked; a folder outside the xenon folder may need the person to allow file access.",
+  "descriptions": {
+    "ios": "List the files in this device's xenon folder, where files sent here arrive, newest first; works while locked.",
+  },
+  "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux"],
+}

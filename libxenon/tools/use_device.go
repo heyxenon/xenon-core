@@ -36,21 +36,29 @@ func (d Device) useDevice(ctx context.Context, _ *mcp.CallToolRequest, in useDev
 	return result, nil, err
 }
 
-// open connects to another device's tools. A device that's away fails at
-// once, not when the connection times out.
+// open connects to another device's tools.
 func (d Device) open(ctx context.Context, name string) (*mcp.ClientSession, error) {
+	if err := d.online(ctx, name); err != nil {
+		return nil, err
+	}
+	return mcp.NewClient(&mcp.Implementation{Name: "xenon"}, nil).Connect(ctx, d.Reach(name), nil)
+}
+
+// online checks that another device is on the network now, so a device
+// that's away fails at once, not when the connection times out.
+func (d Device) online(ctx context.Context, name string) error {
 	peers, err := d.Peers(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	i := slices.IndexFunc(peers, func(p network.Peer) bool { return p.Name == name })
 	switch {
 	case i < 0:
-		return nil, fmt.Errorf("no device named %q", name)
+		return fmt.Errorf("no device named %q", name)
 	case !peers[i].Online:
-		return nil, fmt.Errorf("%s is offline", name)
+		return fmt.Errorf("%s is offline", name)
 	}
-	return mcp.NewClient(&mcp.Implementation{Name: "xenon"}, nil).Connect(ctx, d.Reach(name), nil)
+	return nil
 }
 
 // toolsOf lists a device's tools with what a model needs to call them.

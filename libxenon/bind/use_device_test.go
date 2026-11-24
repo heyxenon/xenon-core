@@ -42,7 +42,7 @@ func TestUseDevice(t *testing.T) {
 	for i, tl := range listed.Tools {
 		names[i] = tl.Name
 	}
-	if !slices.Equal(names, []string{"device_state", "devices", "use_device"}) {
+	if !slices.Equal(names, []string{"device_state", "devices", "list_files", "send_files", "use_device"}) {
 		t.Errorf("the phone lists %v", names)
 	}
 	if tl := listed.Tools[0]; tl.Description == "" || tl.InputSchema == nil {
