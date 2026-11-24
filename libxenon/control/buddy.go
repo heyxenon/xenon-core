@@ -34,7 +34,13 @@ type Buddy struct {
 	mu   sync.Mutex
 	keys held // on the linked device
 	hand hand // on the linked device
+	// unlinks once nothing was pressed for idleLink
+	idle *time.Timer
 }
+
+// idleLink is how long a controller may press nothing before the link drops,
+// so the target has its own keyboard back; the next press links again.
+var idleLink = 2 * time.Minute
 
 // pairing is one device this device is the buddy of.
 type pairing struct {
@@ -58,7 +64,8 @@ func NewBuddy(node *network.Node, dir string, radio func(Op) error, self func(In
 }
 
 // Press presses in on target, linking to it first if this device is linked
-// to none or another. A release lets go of everything and unlinks.
+// to none or another. A release lets go of everything and unlinks, and so
+// does pressing nothing for idleLink.
 func (b *Buddy) Press(target string, in Input) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -74,6 +81,7 @@ func (b *Buddy) Press(target string, in Input) error {
 			return err
 		}
 	}
+	b.touched(target)
 	strokes, err := b.strokes(in)
 	if err != nil {
 		return err
@@ -108,6 +116,24 @@ func (b *Buddy) strokes(in Input) ([]stroke, error) {
 		return b.hand.pointed(in.Touch.X, in.Touch.Y, down), nil
 	}
 	return nil, nil
+}
+
+// touched starts the idleLink wait over, after which target is unlinked. A
+// wait that ran out while a press held b.mu is no longer b.idle and does
+// nothing.
+func (b *Buddy) touched(target string) {
+	if b.idle != nil {
+		b.idle.Stop()
+	}
+	var idle *time.Timer
+	idle = time.AfterFunc(idleLink, func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if b.idle == idle && b.node.StateOf(b.node.Name).LinkedTo == target {
+			b.unlink(target)
+		}
+	})
+	b.idle = idle
 }
 
 func (b *Buddy) link(linked, target string) error {

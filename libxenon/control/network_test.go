@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -142,6 +143,81 @@ func TestControlFallsBackToBuddy(t *testing.T) {
 	if do := <-radioed; do != "link" {
 		t.Fatalf("the buddy's radio was asked to %s first", do)
 	}
+}
+
+// A buddy pressing nothing for idleLink unlinks, so the target has its own
+// keyboard back, and the next press links again.
+func TestIdleUnlinks(t *testing.T) {
+	defer func(was time.Duration) { idleLink = was }(idleLink)
+	idleLink = 50 * time.Millisecond
+	radioed := make(chan string, 100)
+	mac, _ := buddyFor(t, "iphone", func(op Op) error { radioed <- op.Do; return nil })
+
+	if err := mac.Control(context.Background(), "iphone"); err != nil {
+		t.Fatal(err)
+	}
+	for do := ""; do != "unlink"; {
+		select {
+		case do = <-radioed:
+		case <-time.After(20 * time.Second):
+			t.Fatal("the buddy never unlinked")
+		}
+	}
+	if linked := mac.node.StateOf("mac").LinkedTo; linked != "" {
+		t.Fatalf("the buddy says it is linked to %q", linked)
+	}
+	if by := mac.node.StateOf("mac").ControlledBy; by != "mac" {
+		t.Fatalf("the buddy says %q controls it", by)
+	}
+	if err := mac.Press(context.Background(), "iphone", Input{Text: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if linked := mac.node.StateOf("mac").LinkedTo; linked != "iphone" {
+		t.Fatalf("the buddy says it is linked to %q", linked)
+	}
+}
+
+// A buddy pressing as its own controller whose Bluetooth goes off mid-control
+// lets go: it is no longer linked or controlled, and the controller hears the
+// end.
+func TestBluetoothOffEnds(t *testing.T) {
+	var off atomic.Bool
+	mac, ended := buddyFor(t, "iphone", func(op Op) error {
+		if off.Load() {
+			return errors.New("Bluetooth is off")
+		}
+		return nil
+	})
+	if err := mac.Control(context.Background(), "iphone"); err != nil {
+		t.Fatal(err)
+	}
+	off.Store(true)
+	if err := mac.Press(context.Background(), "iphone", Input{Text: "hi"}); err == nil {
+		t.Fatal("a press with Bluetooth off went through")
+	}
+	select {
+	case <-ended:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the controller never heard control end")
+	}
+	if s := mac.node.StateOf("mac"); s.LinkedTo != "" || s.ControlledBy != "" {
+		t.Fatalf("the buddy still says it is linked to %q and controlled by %q", s.LinkedTo, s.ControlledBy)
+	}
+}
+
+// buddyFor is a device "mac" paired as target's buddy, pressing through radio
+// as its own controller, and what hears its control end.
+func buddyFor(t *testing.T, target string, radio func(Op) error) (*Controller, chan string) {
+	mac := networktest.Join(t, networktest.Control(t), "mac")
+	buddy, err := NewBuddy(mac, t.TempDir(), radio, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := buddy.paired(target, "iPhone"); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan string, 1)
+	return NewController(mac, buddy, func(device string) { ended <- device }), ended
 }
 
 // controller is node's controller once it knows the target presses on itself.
