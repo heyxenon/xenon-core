@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"slices"
 	"sync"
-	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -142,7 +141,7 @@ func (c *Controller) Release(target string) {
 // race dials every device in to at once and keeps the first that answers;
 // the rest are closed as they answer.
 func (c *Controller) race(ctx context.Context, target string, to []string) (*websocket.Conn, error) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second) // a Bluetooth link takes up to about 11 s
+	ctx, cancel := context.WithTimeout(ctx, raceWait)
 	type dialed struct {
 		conn *websocket.Conn
 		err  error

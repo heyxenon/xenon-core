@@ -95,7 +95,7 @@ func (b *Buddy) letGo(target string) {
 	b.node.SetState(func(s *network.State) { s.ControlledBy = "" })
 }
 
-// keepAlive pings c every 5 s and closes it when an answer takes over 10 s,
+// keepAlive pings c every pingEvery and closes it when an answer takes over pingWait,
 // until ctx ends. tsnet alone notices a device that dropped off only after
 // about two hours, and a buddy would hold its keys down that long.
 func keepAlive(ctx context.Context, c *websocket.Conn) {
@@ -103,9 +103,9 @@ func keepAlive(ctx context.Context, c *websocket.Conn) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(5 * time.Second):
+		case <-time.After(pingEvery):
 		}
-		pinging, cancel := context.WithTimeout(ctx, 10*time.Second)
+		pinging, cancel := context.WithTimeout(ctx, pingWait)
 		err := c.Ping(pinging)
 		cancel()
 		if err != nil {

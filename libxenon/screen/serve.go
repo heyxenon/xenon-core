@@ -51,7 +51,7 @@ func (s *Screen) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 // ask has the app share this screen for watcher, if it doesn't yet, and
-// waits for the person there to answer as long as the watcher waits, 20 s.
+// waits for the person there to answer as long as the watcher waits, askWait.
 func (s *Screen) ask(ctx context.Context, watcher string) bool {
 	s.mu.Lock()
 	if s.node.StateOf(s.node.Name).Sharing {
@@ -70,7 +70,7 @@ func (s *Screen) ask(ctx context.Context, watcher string) bool {
 	case <-answered:
 		return s.node.StateOf(s.node.Name).Sharing
 	case <-ctx.Done():
-	case <-time.After(20 * time.Second):
+	case <-time.After(askWait):
 	}
 	s.giveUp(answered)
 	return false
@@ -112,7 +112,7 @@ func (s *Screen) count(pc *webrtc.PeerConnection) bool {
 			delete(s.watchers, pc)
 			if len(s.watchers) == 0 {
 				s.told("encode", map[string]bool{"on": false})
-				time.AfterFunc(10*time.Second, s.unshare)
+				time.AfterFunc(idleShare, s.unshare)
 			}
 		}
 		s.mu.Unlock()
@@ -144,7 +144,7 @@ func (s *Screen) answer(pc *webrtc.PeerConnection, offer webrtc.SessionDescripti
 	return pc.LocalDescription(), nil
 }
 
-// unshare ends the share once nobody has watched it for 10 s, so a watcher
+// unshare ends the share once nobody has watched it for idleShare, so a watcher
 // that comes straight back, as one whose window turned, isn't asked again.
 func (s *Screen) unshare() {
 	s.mu.Lock()
@@ -165,14 +165,14 @@ func (s *Screen) unshare() {
 //
 // A key frame is many times a delta's size, and a watcher still losing
 // packets asks on every frame, so its asks reach the app at most once every
-// 500 ms: the first at once, the ones after it as one at the end of the wait.
+// keyFrameGap: the first at once, the ones after it as one at the end of the wait.
 func (s *Screen) keyFrames(sender *webrtc.RTPSender) {
 	wanted := make(chan struct{}, 1)
 	defer close(wanted)
 	go func() {
 		for range wanted {
 			s.told("keyframe", nil)
-			time.Sleep(500 * time.Millisecond)
+			time.Sleep(keyFrameGap)
 		}
 	}()
 	for {

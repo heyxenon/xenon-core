@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"time"
 
 	"github.com/pion/rtcp"
 	"github.com/pion/rtp/codecs"
@@ -70,7 +69,7 @@ func (s *Screen) offer(ctx context.Context, device string, pc *webrtc.PeerConnec
 		return err
 	}
 	<-gathered
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second) // a listed device that can't be reached
+	ctx, cancel := context.WithTimeout(ctx, askWait)
 	defer cancel()
 	body, _ := json.Marshal(pc.LocalDescription())
 	req, _ := http.NewRequestWithContext(ctx, "POST", s.node.URL(device, "/screen"), bytes.NewReader(body))
@@ -96,10 +95,7 @@ func (s *Screen) offer(ctx context.Context, device string, pc *webrtc.PeerConnec
 func (s *Screen) receive(device string, pc *webrtc.PeerConnection, track *webrtc.TrackRemote) {
 	lost := []rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(track.SSRC())}}
 	pc.WriteRTCP(lost)
-	// Up to 4096 packets, about 5 MB, wait for a frame to complete, but not
-	// past 200 ms of newer frames: a lost packet costs a key frame, not the
-	// picture.
-	frames := samplebuilder.New(4096, &codecs.H264Packet{}, track.Codec().ClockRate, samplebuilder.WithMaxTimeDelay(200*time.Millisecond))
+	frames := samplebuilder.New(packetsHeld, &codecs.H264Packet{}, track.Codec().ClockRate, samplebuilder.WithMaxTimeDelay(frameWait))
 	// A frame after a lost one says what changed since a picture this device
 	// doesn't have, and the app would draw it as noise: until a key frame
 	// comes, the picture holds and the sharer is asked again.

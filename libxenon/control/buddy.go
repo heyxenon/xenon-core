@@ -38,10 +38,6 @@ type Buddy struct {
 	idle *time.Timer
 }
 
-// idleLink is how long a controller may press nothing before the link drops,
-// so the target has its own keyboard back; the next press links again.
-var idleLink = 2 * time.Minute
-
 // pairing is one device this device is the buddy of.
 type pairing struct {
 	Device string `gorm:"primaryKey"`
