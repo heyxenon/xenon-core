@@ -14,6 +14,10 @@ import (
 func (s *Screen) Share(on bool) {
 	s.mu.Lock()
 	s.node.SetState(func(st *network.State) { st.Sharing = on })
+	if s.answered != nil { // the app's answer to an ask
+		close(s.answered)
+		s.answered = nil
+	}
 	var watchers []*webrtc.PeerConnection
 	if !on {
 		for pc := range s.watchers {

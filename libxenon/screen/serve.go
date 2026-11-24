@@ -1,12 +1,15 @@
 package screen
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"time"
 
 	"github.com/pion/rtcp"
 	"github.com/pion/webrtc/v4"
+
+	"github.com/heyxenon/xenon/libxenon/network"
 )
 
 // Routes is what the other devices call on this one for its screen.
@@ -22,6 +25,10 @@ func (s *Screen) serve(w http.ResponseWriter, r *http.Request) {
 	var offer webrtc.SessionDescription
 	if err := json.NewDecoder(r.Body).Decode(&offer); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if !s.ask(r.Context(), network.Caller(r)) {
+		http.Error(w, "It didn't share its screen.", http.StatusForbidden)
 		return
 	}
 	pc, err := s.api.NewPeerConnection(webrtc.Configuration{})
@@ -41,6 +48,29 @@ func (s *Screen) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	json.NewEncoder(w).Encode(answer)
+}
+
+// ask has the app share this screen for watcher, if it doesn't yet, and
+// waits for the person there to answer as long as the watcher waits, 20 s.
+func (s *Screen) ask(ctx context.Context, watcher string) bool {
+	s.mu.Lock()
+	if s.node.StateOf(s.node.Name).Sharing {
+		s.mu.Unlock()
+		return true
+	}
+	if s.answered == nil {
+		s.answered = make(chan struct{})
+	}
+	answered := s.answered
+	s.told("asked", map[string]string{"device": watcher})
+	s.mu.Unlock()
+	select {
+	case <-answered:
+		return s.node.StateOf(s.node.Name).Sharing
+	case <-ctx.Done():
+	case <-time.After(20 * time.Second):
+	}
+	return false
 }
 
 // count counts pc as a watcher until it fails or closes, if this device is
@@ -65,6 +95,7 @@ func (s *Screen) count(pc *webrtc.PeerConnection) bool {
 			delete(s.watchers, pc)
 			if len(s.watchers) == 0 {
 				s.told("encode", map[string]bool{"on": false})
+				time.AfterFunc(10*time.Second, s.unshare)
 			}
 		}
 		s.mu.Unlock()
@@ -94,6 +125,16 @@ func (s *Screen) answer(pc *webrtc.PeerConnection, offer webrtc.SessionDescripti
 	}
 	<-gathered
 	return pc.LocalDescription(), nil
+}
+
+// unshare ends the share once nobody has watched it for 10 s, so a watcher
+// that comes straight back, as one whose window turned, isn't asked again.
+func (s *Screen) unshare() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.watchers) == 0 && s.node.StateOf(s.node.Name).Sharing {
+		s.told("unshare", nil)
+	}
 }
 
 // keyFrames asks the app for a key frame whenever a watcher lost the picture,

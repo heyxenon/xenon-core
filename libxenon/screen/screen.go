@@ -21,8 +21,10 @@ type Screen struct {
 	// told is Go telling the app something, from this package to the app's
 	// Host.Event: "encode" {"on":true} starts or stops its encoder as the
 	// first watcher comes and the last goes, "keyframe" asks it for a whole
-	// picture after a watcher lost one, and "unwatched" {"device":"s26"}
-	// says a screen this device watched has ended.
+	// picture after a watcher lost one, "asked" {"device":"mac"} asks it to
+	// share this screen for that watcher, "unshare" ends a share once nobody
+	// watches, and "unwatched" {"device":"s26"} says
+	// a screen this device watched has ended.
 	told func(topic string, v any)
 	// shown is each frame of a screen this device watches, from the network
 	// to the app's decoder (Host.Frame): H.264 for it to draw, from one
@@ -32,6 +34,7 @@ type Screen struct {
 	mu       sync.Mutex
 	watchers map[*webrtc.PeerConnection]bool   // connections watching this device
 	watching map[string]*webrtc.PeerConnection // this device watching others, by name
+	answered chan struct{}                     // closed when the app answers an ask; nil while none waits
 }
 
 // New is node's screen; told and shown are how it reaches the app (see

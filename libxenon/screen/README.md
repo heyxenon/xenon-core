@@ -52,7 +52,9 @@ the devices: who is watching, WebRTC, the network.
 | `Routes()` | serve.go | bind, at Start | `POST /screen` for the other devices |
 | `Share(on)` | share.go | sharer app, `call("share")` | sets `Sharing`; off closes every watcher |
 | `Frame(frame, micros)` | share.go | sharer app, `ShareFrame` | one encoded frame to the track, so to every watcher |
-| `serve` | serve.go | a watcher's Go, `POST /screen` | refuses when not sharing, else `count` + `answer` |
+| `serve` | serve.go | a watcher's Go, `POST /screen` | `ask` when not sharing, then `count` + `answer` |
+| `ask(ctx, watcher)` | serve.go | `serve` | tells the app "asked", waits up to 20 s for it to share or not |
+| `unshare` | serve.go | 10 s after the last watcher left | tells the app "unshare" if nobody came back |
 | `count(pc)` | serve.go | `serve` | keeps the watcher; the first one asks the app to encode, the last one gone stops it |
 | `answer(pc, offer)` | serve.go | `serve` | adds the track to the connection, answers with this device's address |
 | `keyFrames(sender)` | serve.go | `answer`, one per watcher | a watcher's "lost one" (PLI, FIR) asks the app for a key frame, at most once every 500 ms |
@@ -68,6 +70,8 @@ the devices: who is watching, WebRTC, the network.
 |---|---|---|---|
 | `call("share", {"on":…})` | app → Go | `XenonService.share` / `unshared`, after Android's capture dialog | `XenonApp.share`, after Screen Recording is allowed and capture started |
 | `ShareFrame(frame, micros)` | app → Go | `Encoder.share` (MediaCodec) | `Sharing.compress` (VideoToolbox) |
+| `"asked"` `{"device":…}` | Go → app | `XenonService.ask`: Android's capture question at once while xenon is in front, else a notification that opens it; Cancel → `refuse` | `XenonApp.share(true)`: shares once Screen Recording is allowed, else asks for it and answers no |
+| `"unshare"` | Go → app | `XenonService.unshare` | `XenonApp.share(false)` |
 | `"encode"` `{"on":…}` | Go → app | `Share.encode` | `Sharing.encode` |
 | `"keyframe"` | Go → app | `Share.keyFrame` | `Sharing.keyFrame` |
 | `call("watch")` / `call("unwatch")` | app → Go | `Picture.kt`, `Control.kt` | `Control.swift` |
@@ -79,6 +83,28 @@ The iPhone watches but can't share yet.
 - Frames are H.264 in Annex B, both ways. Both encoders send a key frame at least every 2 s. A still
   screen gives no new frames, so a new watcher would wait: Android repeats the last frame every
   100 ms, and the Mac sends its last picture again as a key frame when asked.
+
+## Watch on demand
+
+Watch shows on every Android and Mac, sharing or not. One that isn't sharing is asked:
+
+```
+ WATCHER Go                  SHARER Go                                  SHARER app
+ offer ── POST /screen ────► serve → ask: not sharing
+                              told("asked", {"device":"mac"}) ────────► Android: capture question (or a notification)
+                              waits up to 20 s                           Mac: starts capturing, if allowed
+                              Share(true) ◄──────────────────────────── call("share", on)    or  call("share", off): no
+ (waits up to 20 s) ◄──────── count + answer   or   403 "It didn't share its screen."
+                              ...
+                              last watcher gone, 10 s, nobody back:
+                              told("unshare") ─────────────────────────► stops capturing → call("share", off)
+```
+
+- A share ends 10 s after its last watcher leaves, however it began. The wait keeps a watcher that
+  comes straight back, as one whose window turned, from being asked again.
+- Android asks before every capture (Android 14), and only over an app in front: hence the notification.
+- With xenon's Accessibility on (Presser), Android's question is answered by Presser itself: xenon comes
+  up, Share screen is tapped, xenon goes back, and nobody needs to be at the phone.
 
 ## A lost packet
 
@@ -96,6 +122,8 @@ watcher's pion: packet 1234 missing
   be built on, so the picture needs a key frame: a whole one.
 - `keyFrames` must keep reading RTCP even for what it ignores (reports, NACKs): pion resends only
   while someone reads.
+- Until that key frame comes, `receive` holds the last good picture and drops the frames in between:
+  drawn on a picture the watcher doesn't have, they would show as noise.
 - FIR is the older way to say PLI; both ask for a key frame.
 - A key frame is many times a delta's size, and a watcher still losing packets asks on every frame:
   each watcher's asks reach the app at most once every 500 ms, the first at once, the rest as one at

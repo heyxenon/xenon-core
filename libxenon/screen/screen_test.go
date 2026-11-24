@@ -49,6 +49,40 @@ func TestShareAndWatch(t *testing.T) {
 	}
 }
 
+// Watching a device that isn't sharing asks its app to share, and the watch
+// waits for the answer: refused, it says so; allowed, the watch goes on.
+func TestWatchAsks(t *testing.T) {
+	control := networktest.Control(t)
+	asked := make(chan any, 10)
+	sharer := start(t, control, "sharer", func(topic string, v any) {
+		if topic == "asked" {
+			asked <- v
+		}
+	}, nil)
+	watcher := start(t, control, "watcher", func(string, any) {}, func(string, []byte) {})
+
+	for _, allow := range []bool{false, true} {
+		watched := make(chan error, 1)
+		go func() { watched <- watcher.Watch(context.Background(), "sharer") }()
+		select {
+		case v := <-asked:
+			if v.(map[string]string)["device"] != "watcher" {
+				t.Fatalf("the sharer was asked for %v", v)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatal("the sharer was never asked")
+		}
+		sharer.Share(allow)
+		err := <-watched
+		if allow && err != nil {
+			t.Fatalf("an allowed watch failed: %v", err)
+		}
+		if !allow && (err == nil || err.Error() != "It didn't share its screen.") {
+			t.Fatalf("a refused watch was told %v", err)
+		}
+	}
+}
+
 func start(t *testing.T, control *testcontrol.Server, hostname string, told func(string, any), shown func(string, []byte)) *Screen {
 	node := networktest.Join(t, control, hostname)
 	s, err := New(node, told, shown)
