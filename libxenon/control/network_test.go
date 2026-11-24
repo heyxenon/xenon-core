@@ -42,8 +42,8 @@ func TestControl(t *testing.T) {
 	if by := target.StateOf("target").ControlledBy; by != "first" {
 		t.Fatalf("the target says %q controls it", by)
 	}
-	if err := second.Control(context.Background(), "target"); err == nil {
-		t.Fatal("a second controller took it while the first held it")
+	if err := second.Control(context.Background(), "target"); err == nil || err.Error() != "Another device is pressing here now." {
+		t.Fatalf("a second controller was told %v while the first held it", err)
 	}
 
 	first.Release("target")

@@ -1,9 +1,12 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"sync"
 	"time"
 
@@ -96,8 +99,13 @@ func (c *Controller) race(ctx context.Context, target string, to []string) (*web
 	answers := make(chan dialed, len(to))
 	for _, device := range to {
 		go func() {
-			conn, _, err := websocket.Dial(ctx, c.node.URL(device, "/press/"+target),
+			conn, resp, err := websocket.Dial(ctx, c.node.URL(device, "/press/"+target),
 				&websocket.DialOptions{HTTPClient: c.node.HTTPClient()})
+			if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
+				if said, _ := io.ReadAll(resp.Body); len(bytes.TrimSpace(said)) > 0 { // the device says why in plain words
+					err = errors.New(string(bytes.TrimSpace(said)))
+				}
+			}
 			answers <- dialed{conn, err}
 		}()
 	}
