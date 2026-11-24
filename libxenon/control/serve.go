@@ -31,11 +31,12 @@ func (b *Buddy) serve(w http.ResponseWriter, r *http.Request) {
 	press := b.self
 	if target != b.node.Name {
 		press = func(in Input) error { return b.Press(target, in) }
-		// Linked before answering, so a buddy that can't reach target loses the race.
-		if err := press(Input{}); err != nil {
-			http.Error(w, err.Error(), http.StatusServiceUnavailable)
-			return
-		}
+	}
+	// Linked, or the presser checked, before answering, so a buddy that can't
+	// reach target or a device whose presser is off loses the race.
+	if err := press(Input{}); err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
 	}
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {

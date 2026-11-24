@@ -23,6 +23,26 @@ case 2:  controller ──Input──► target: its app presses on itself (Andr
 - **Radio** is the app's Bluetooth code: `Radio.kt` on Android, `Radio.swift` on Mac. Go can't reach Bluetooth, so it gives the app small orders: pair, connect, send these bytes, disconnect, forget. The app decides nothing.
 - **No rotation in State.** An iPhone maps the absolute pointer's 0..1 to its screen as the person sees it, upright or turned (tested). Pair iPhones with touch for that pointer. The mouse lands only roughly, because the iPhone speeds it up on fast moves and the screen's turn swaps its range, so it's a fallback.
 
+## Who presses
+
+```
+Controller.Control(target)
+  Route (network/control.go): to = [target, if it presses itself] + its buddies, the linked one first
+  target first? ── start([target]) ── fails ──► start(buddies)                     self press first
+start(to)
+  this device in to? ── local: no socket ── fails ──► the others in to             self press
+  else race(to): dial them all, the first to answer wins ──► socket ──► its serve
+serve (far end) or local (this device): the same steps
+  take ──► press = self (target is me) | Press (as its buddy) ──► press(Input{}) ──► each Input ──► letGo
+```
+
+- **Self press** is the device that presses being this one: on itself (`self`, its Presser) or as the
+  target's buddy (`Press`, Bluetooth). `local` does it with no socket; `Press` and `Release` find it in `own`.
+- **`take`** claims the presser for one controller (`ControlledBy`); a second hears it is busy.
+- **`press(Input{})`** presses nothing: it links the Bluetooth keyboard, or fails when the Presser is
+  off, so a device that can't press refuses before control starts and the next one is tried.
+- **`letGo`** lets go of every key and finger, drops the link and frees `ControlledBy`.
+
 ## hid.go
 
 The Bluetooth keyboard, mouse and touch part; treat it like vendor code. The descriptor bytes, the waits and the mouse spans are measured on real targets, so leave them as they are.

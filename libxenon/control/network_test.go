@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -18,7 +19,12 @@ func TestControl(t *testing.T) {
 	control := networktest.Control(t)
 	pressed := make(chan Input, 10)
 	target := networktest.Join(t, control, "target")
-	buddy, err := NewBuddy(target, t.TempDir(), nil, func(in Input) error { pressed <- in; return nil })
+	buddy, err := NewBuddy(target, t.TempDir(), nil, func(in Input) error {
+		if in != (Input{}) { // an empty one only checks it can press
+			pressed <- in
+		}
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,6 +68,82 @@ func TestControl(t *testing.T) {
 	}
 }
 
+// A device presses on itself with no socket, as its own controller, and holds
+// itself against others while it does.
+func TestControlItself(t *testing.T) {
+	phone := networktest.Join(t, networktest.Control(t), "phone")
+	pressed := make(chan Input, 10)
+	buddy, err := NewBuddy(phone, t.TempDir(), nil, func(in Input) error { pressed <- in; return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone.SetState(func(s *network.State) { s.Presses = true })
+	ended := make(chan string, 1)
+	itself := NewController(phone, buddy, func(device string) { ended <- device })
+
+	if err := itself.Control(context.Background(), "phone"); err != nil {
+		t.Fatal(err)
+	}
+	if by := phone.StateOf("phone").ControlledBy; by != "phone" {
+		t.Fatalf("the phone says %q controls it", by)
+	}
+	if err := itself.Press(context.Background(), "phone", Input{Text: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	take(t, pressed, "the check")
+	if in := take(t, pressed, "the typing"); in.Text != "hi" {
+		t.Fatalf("the phone pressed %+v", in)
+	}
+	itself.Release("phone")
+	if in := take(t, pressed, "the release"); !in.Release {
+		t.Fatalf("the phone pressed %+v", in)
+	}
+	if <-ended; phone.StateOf("phone").ControlledBy != "" {
+		t.Fatal("the phone still says it is controlled")
+	}
+}
+
+// A target that says it presses on itself but can't, as when its
+// accessibility went off unseen, is pressed on through its buddy instead.
+func TestControlFallsBackToBuddy(t *testing.T) {
+	control := networktest.Control(t)
+	target := networktest.Join(t, control, "target")
+	off, err := NewBuddy(target, t.TempDir(), nil, func(Input) error { return errors.New("off") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := target.Serve(off.Routes()); err != nil {
+		t.Fatal(err)
+	}
+	target.SetState(func(s *network.State) { s.Presses = true })
+	helper := networktest.Join(t, control, "helper")
+	radioed := make(chan string, 100)
+	buddy, err := NewBuddy(helper, t.TempDir(), func(op Op) error { radioed <- op.Do; return nil }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := helper.Serve(buddy.Routes()); err != nil {
+		t.Fatal(err)
+	}
+	helper.SetState(func(s *network.State) { s.Buddy, s.BuddyFor = true, []string{"target"} })
+	first := controller(t, networktest.Join(t, control, "first"), func(string) {})
+	for deadline := time.Now().Add(20 * time.Second); len(first.node.StateOf("helper").BuddyFor) == 0; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the controller never heard of the buddy")
+		}
+	}
+
+	if err := first.Control(context.Background(), "target"); err != nil {
+		t.Fatal(err)
+	}
+	if by := helper.StateOf("helper").ControlledBy; by != "first" {
+		t.Fatalf("the buddy says %q controls it", by)
+	}
+	if do := <-radioed; do != "link" {
+		t.Fatalf("the buddy's radio was asked to %s first", do)
+	}
+}
+
 // controller is node's controller once it knows the target presses on itself.
 func controller(t *testing.T, node *network.Node, ended func(string)) *Controller {
 	if err := node.Serve(http.NotFoundHandler()); err != nil {
@@ -72,7 +154,11 @@ func controller(t *testing.T, node *network.Node, ended func(string)) *Controlle
 			t.Fatalf("%s never heard the target presses on itself", node.Name)
 		}
 	}
-	return NewController(node, ended)
+	buddy, err := NewBuddy(node, t.TempDir(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return NewController(node, buddy, ended)
 }
 
 func take(t *testing.T, pressed chan Input, what string) Input {

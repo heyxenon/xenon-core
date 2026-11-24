@@ -154,7 +154,7 @@ func (x *Xenon) Start() error {
 		return x.ctx.Err()
 	}
 	x.net, x.buddy, x.screen = node, buddy, screen
-	x.controller = control.NewController(node, func(target string) { x.send("released", map[string]string{"target": target}) })
+	x.controller = control.NewController(node, buddy, func(target string) { x.send("released", map[string]string{"target": target}) })
 	app := x.config.State // what the app set while joining, not the buddy's own fields
 	node.SetState(func(s *network.State) { s.Buddy, s.Presses, s.Bluetooth = app.Buddy, app.Presses, app.Bluetooth })
 	x.mu.Unlock()
