@@ -18,6 +18,7 @@ import (
 	"github.com/ardanlabs/kronk/sdk/kronk/model"
 	"github.com/ardanlabs/kronk/sdk/tools/libs"
 	"github.com/ardanlabs/kronk/sdk/tools/models"
+	"github.com/hybridgroup/yzma/pkg/llama"
 	"google.golang.org/adk/v2/model/openaimodel"
 	"google.golang.org/genai"
 )
@@ -83,11 +84,25 @@ func LoadLocal(ctx context.Context, s LocalSource) (*LocalModel, error) {
 	if err != nil {
 		return nil, err
 	}
-	krn, err := kronk.New(model.WithModelFiles(files.ModelFiles), model.WithAutoTune(true))
+	krn, err := newKronk(files.ModelFiles)
 	if err != nil {
 		return nil, err
 	}
 	return &LocalModel{Window: krn.ModelConfig().ContextWindow(), krn: krn}, nil
+}
+
+// newKronk runs on the Snapdragon NPU alone when there is one: Kronk's
+// auto-tune takes it for a CPU. Chips llama.cpp's NPU code can't open fall
+// back to the CPU.
+func newKronk(files []string) (*kronk.Kronk, error) {
+	const npu = "HTP0"
+	if llama.GGMLBackendDeviceByName(npu) == 0 {
+		return kronk.New(model.WithModelFiles(files), model.WithAutoTune(true))
+	}
+	if krn, err := kronk.New(model.WithModelFiles(files), model.WithDevices([]string{npu})); err == nil {
+		return krn, nil
+	}
+	return kronk.New(model.WithModelFiles(files), model.WithDevices([]string{"CPU"}), model.WithAutoTune(true))
 }
 
 // ServeHTTP answers an OpenAI Chat Completions request.
