@@ -56,7 +56,9 @@ func (n *Node) URL(device, path string) string {
 }
 
 // ListenPacket opens a free UDP port on this device's address in the
-// network.
+// network, e.g. 100.64.0.7:41234, for screen's WebRTC. That address lives only
+// inside tsnet, not on the device's Wi-Fi, so the OS can't open it: only
+// devices in the network reach the port, wherever each one is.
 func (n *Node) ListenPacket() (net.PacketConn, error) {
 	return n.ts.ListenPacket("udp4", netip.AddrPortFrom(n.IP, 0).String())
 }

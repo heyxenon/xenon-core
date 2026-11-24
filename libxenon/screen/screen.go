@@ -18,7 +18,15 @@ type Screen struct {
 	api   *webrtc.API
 	track *webrtc.TrackLocalStaticSample // this device's screen, as the app encodes it
 	last  int64                          // when the last frame was captured, in microseconds
-	told  func(topic string, v any)
+	// told is Go telling the app something, from this package to the app's
+	// Host.Event: "encode" {"on":true} starts or stops its encoder as the
+	// first watcher comes and the last goes, "keyframe" asks it for a whole
+	// picture after a watcher lost one, and "unwatched" {"device":"s26"}
+	// says a screen this device watched has ended.
+	told func(topic string, v any)
+	// shown is each frame of a screen this device watches, from the network
+	// to the app's decoder (Host.Frame): H.264 for it to draw, from one
+	// goroutine per watched device.
 	shown func(device string, frame []byte)
 
 	mu       sync.Mutex
@@ -26,9 +34,8 @@ type Screen struct {
 	watching map[string]*webrtc.PeerConnection // this device watching others, by name
 }
 
-// New is node's screen. told asks the app to "encode" (start or stop) and for
-// a "keyframe", and tells it when a watch was "unwatched"; shown gets each
-// frame of a watched device, from one goroutine per device.
+// New is node's screen; told and shown are how it reaches the app (see
+// Screen).
 func New(node *network.Node, told func(topic string, v any), shown func(device string, frame []byte)) (*Screen, error) {
 	conn, err := node.ListenPacket()
 	if err != nil {

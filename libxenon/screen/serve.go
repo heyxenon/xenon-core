@@ -97,17 +97,28 @@ func (s *Screen) answer(pc *webrtc.PeerConnection, offer webrtc.SessionDescripti
 
 // keyFrames asks the app for a key frame whenever a watcher lost the picture,
 // until the watcher goes.
+//
+// A lost packet is mended in two steps. First the watcher asks for it again
+// (NACK) and pion resends it from its buffer by itself, inside ReadRTCP; that
+// is also why RTCP must be read here at all. Only when a frame still couldn't
+// be completed does the watcher send a picture loss, and the app has to start
+// a fresh picture.
 func (s *Screen) keyFrames(sender *webrtc.RTPSender) {
 	for {
+		// Waits for the watcher's next RTCP, which comes every second or so
+		// and at once on a loss; fails once the connection is closed.
 		packets, _, err := sender.ReadRTCP()
 		if err != nil {
 			return
 		}
 		for _, p := range packets {
 			switch p.(type) {
+			// The watcher lost the picture (FIR is the older way to say so):
+			// what it has can't be built on, so the next frame must be whole.
 			case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
 				s.told("keyframe", nil)
 			}
+			// The rest, such as reports and NACKs, pion has already handled.
 		}
 	}
 }
