@@ -6,6 +6,7 @@ require (
 	charm.land/catwalk/v3 v3.3.1
 	github.com/ardanlabs/kronk v1.33.2
 	github.com/glebarez/sqlite v1.11.0
+	github.com/hybridgroup/yzma v1.32.1-0.20261112142555-540b07212c2b
 	google.golang.org/adk/v2 v2.8.0
 	google.golang.org/genai v1.77.0
 	gorm.io/gorm v1.31.2
@@ -104,7 +105,6 @@ require (
 	github.com/hashicorp/go-version v1.9.0 // indirect
 	github.com/hdevalence/ed25519consensus v0.2.0 // indirect
 	github.com/huin/goupnp v1.3.0 // indirect
-	github.com/hybridgroup/yzma v1.32.1-0.20261112142555-540b07212c2b // indirect
 	github.com/illarion/gonotify/v3 v3.0.2 // indirect
 	github.com/insomniacslk/dhcp v0.0.0-20260901064844-234b97448fae // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
