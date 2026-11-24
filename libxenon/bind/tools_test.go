@@ -14,7 +14,7 @@ import (
 
 // The Mac uses the phone's tools over a network run inside the test: it
 // lists them, then runs one in Go and one the phone's app answers.
-func TestUseDevice(t *testing.T) {
+func TestToolsOnAnotherDevice(t *testing.T) {
 	control := nettest.Control(t)
 	phone := join(t, control, device{Hostname: "phone", State: network.State{Platform: network.Android}, Tools: []string{"device_state"}})
 	mac := join(t, control, device{Hostname: "mac", State: network.State{Platform: network.MacOS}})
@@ -42,7 +42,7 @@ func TestUseDevice(t *testing.T) {
 	for i, tl := range listed.Tools {
 		names[i] = tl.Name
 	}
-	if !slices.Equal(names, []string{"device_state", "devices", "list_files", "send_files", "use_device"}) {
+	if !slices.Equal(names, []string{"delete_skill", "device_state", "devices", "list_files", "list_skills", "read_skill", "send_files", "use_device", "write_skill"}) {
 		t.Errorf("the phone lists %v", names)
 	}
 	if tl := listed.Tools[0]; tl.Description == "" || tl.InputSchema == nil {

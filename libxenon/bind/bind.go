@@ -88,6 +88,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		Peers:    x.peers,
 		Reach:    func(device string) mcp.Transport { return toolsOn{x, device} },
 		Files:    x.files,
+		Skills:   filepath.Join(d.Dir, "skills"),
 		Send:     x.sendFile,
 		Allow:    x.allow,
 	})

@@ -1,0 +1,5 @@
+// Runs in Go, in skills.go.
+{
+  "description": "List what xenon learned about this device's apps, as \"app/skill: description\"; check it before working in an app.",
+  "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux"],
+}
