@@ -3,6 +3,7 @@ package screen
 import (
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/pion/rtcp"
 	"github.com/pion/webrtc/v4"
@@ -103,7 +104,19 @@ func (s *Screen) answer(pc *webrtc.PeerConnection, offer webrtc.SessionDescripti
 // is also why RTCP must be read here at all. Only when a frame still couldn't
 // be completed does the watcher send a picture loss, and the app has to start
 // a fresh picture.
+//
+// A key frame is many times a delta's size, and a watcher still losing
+// packets asks on every frame, so its asks reach the app at most once every
+// 500 ms: the first at once, the ones after it as one at the end of the wait.
 func (s *Screen) keyFrames(sender *webrtc.RTPSender) {
+	wanted := make(chan struct{}, 1)
+	defer close(wanted)
+	go func() {
+		for range wanted {
+			s.told("keyframe", nil)
+			time.Sleep(500 * time.Millisecond)
+		}
+	}()
 	for {
 		// Waits for the watcher's next RTCP, which comes every second or so
 		// and at once on a loss; fails once the connection is closed.
@@ -116,7 +129,10 @@ func (s *Screen) keyFrames(sender *webrtc.RTPSender) {
 			// The watcher lost the picture (FIR is the older way to say so):
 			// what it has can't be built on, so the next frame must be whole.
 			case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
-				s.told("keyframe", nil)
+				select {
+				case wanted <- struct{}{}:
+				default: // one is already waiting
+				}
 			}
 			// The rest, such as reports and NACKs, pion has already handled.
 		}

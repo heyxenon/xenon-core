@@ -55,7 +55,7 @@ the devices: who is watching, WebRTC, the network.
 | `serve` | serve.go | a watcher's Go, `POST /screen` | refuses when not sharing, else `count` + `answer` |
 | `count(pc)` | serve.go | `serve` | keeps the watcher; the first one asks the app to encode, the last one gone stops it |
 | `answer(pc, offer)` | serve.go | `serve` | adds the track to the connection, answers with this device's address |
-| `keyFrames(sender)` | serve.go | `answer`, one per watcher | a watcher's "lost one" (PLI, FIR) asks the app for a key frame |
+| `keyFrames(sender)` | serve.go | `answer`, one per watcher | a watcher's "lost one" (PLI, FIR) asks the app for a key frame, at most once every 500 ms |
 | `Watch(ctx, device)` | watch.go | watcher app, `call("watch")` | a connection to device's screen; a second Watch of it replaces the first |
 | `Unwatch(device)` | watch.go | watcher app, `call("unwatch")` | closes that connection |
 | `offer` | watch.go | `Watch` | `POST /screen` with the offer, sets the answer; 20 s for a device that can't be reached |
@@ -97,4 +97,7 @@ watcher's pion: packet 1234 missing
 - `keyFrames` must keep reading RTCP even for what it ignores (reports, NACKs): pion resends only
   while someone reads.
 - FIR is the older way to say PLI; both ask for a key frame.
+- A key frame is many times a delta's size, and a watcher still losing packets asks on every frame:
+  each watcher's asks reach the app at most once every 500 ms, the first at once, the rest as one at
+  the end of the wait. None is dropped, so the picture always comes back.
 - One watcher's loss gives every watcher the key frame, since they share one encoder.
