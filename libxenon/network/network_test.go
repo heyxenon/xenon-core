@@ -5,16 +5,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/netip"
 	"testing"
 	"time"
 
-	"tailscale.com/net/netns"
-	"tailscale.com/tailcfg"
-	"tailscale.com/tstest/integration"
+	"github.com/heyxenon/xenon/libxenon/internal/nettest"
 	"tailscale.com/tstest/integration/testcontrol"
-	"tailscale.com/types/logger"
 )
 
 // Two devices sign in to the same person's network on a control server
@@ -22,7 +18,7 @@ import (
 // hears about the second and calls it; then
 // the first leaves, and the second is cut off and notices.
 func TestTwoDevices(t *testing.T) {
-	control := startControl(t)
+	control := nettest.Control(t)
 	ctx := context.Background()
 
 	one, oneConfig := ask(t, control, "one")
@@ -96,7 +92,7 @@ func TestTwoDevices(t *testing.T) {
 // A device that joined comes back with Up, as the same device, without
 // signing in again.
 func TestUpAgain(t *testing.T) {
-	control := startControl(t)
+	control := nettest.Control(t)
 	first, c := ask(t, control, "one")
 	first.Close()
 
@@ -108,28 +104,6 @@ func TestUpAgain(t *testing.T) {
 	if again.Name != first.Name || again.IP != first.IP {
 		t.Fatalf("came back as %s at %s, not %s at %s", again.Name, again.IP, first.Name, first.IP)
 	}
-}
-
-// startControl runs a control server and a relay inside the test, set up
-// the way tsnet's own tests do. Every device that signs in belongs to the
-// same person, and every joined device is reported online, as a real server
-// does for a device that is connected.
-func startControl(t *testing.T) *testcontrol.Server {
-	netns.SetEnabled(false)
-	t.Cleanup(func() { netns.SetEnabled(true) })
-
-	control := &testcontrol.Server{
-		DERPMap:          integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1"),
-		DNSConfig:        &tailcfg.DNSConfig{Proxied: true},
-		MagicDNSDomain:   "xenon.test",
-		RequireAuth:      true,
-		AllNodesSameUser: true,
-		AllOnline:        true,
-		Logf:             logger.Discard,
-	}
-	control.HTTPTestServer = httptest.NewServer(control)
-	t.Cleanup(control.HTTPTestServer.Close)
-	return control
 }
 
 // ask joins a device through Ask, signing in as soon as it shows a link.

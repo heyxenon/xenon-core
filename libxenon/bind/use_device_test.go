@@ -1,0 +1,101 @@
+package bind
+
+import (
+	"encoding/json"
+	"slices"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"tailscale.com/tstest/integration/testcontrol"
+
+	"github.com/heyxenon/xenon/libxenon/internal/nettest"
+	"github.com/heyxenon/xenon/libxenon/network"
+)
+
+// The Mac uses the phone's tools over a network run inside the test: it
+// lists them, then runs one in Go and one the phone's app answers.
+func TestUseDevice(t *testing.T) {
+	control := nettest.Control(t)
+	phone := join(t, control, device{Hostname: "phone", State: network.State{Platform: network.Android}, Tools: []string{"device_state"}})
+	mac := join(t, control, device{Hostname: "mac", State: network.State{Platform: network.MacOS}})
+
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), ownTools{mac}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	use := func(args map[string]any, v any) {
+		args["device"] = phone.net.Name
+		res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "use_device", Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := res.Content[0].(*mcp.TextContent).Text
+		if err := json.Unmarshal([]byte(text), v); err != nil || res.IsError {
+			t.Fatalf("%v gave %s", args, text)
+		}
+	}
+
+	var listed struct{ Tools []mcp.Tool }
+	use(map[string]any{}, &listed)
+	names := make([]string, len(listed.Tools))
+	for i, tl := range listed.Tools {
+		names[i] = tl.Name
+	}
+	if !slices.Equal(names, []string{"device_state", "devices", "use_device"}) {
+		t.Errorf("the phone lists %v", names)
+	}
+	if tl := listed.Tools[0]; tl.Description == "" || tl.InputSchema == nil {
+		t.Errorf("%s comes without its description or schema", tl.Name)
+	}
+
+	var seen struct{ Devices []struct{ Name string } }
+	use(map[string]any{"tool": "devices"}, &seen)
+	if len(seen.Devices) != 1 || seen.Devices[0].Name != mac.net.Name {
+		t.Errorf("the phone sees %+v", seen.Devices)
+	}
+
+	var state map[string]any
+	use(map[string]any{"tool": "device_state"}, &state)
+	if state["battery"] != 81.0 {
+		t.Errorf("the phone's app said %v", state)
+	}
+
+	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "use_device", Arguments: map[string]any{"device": "nowhere"}})
+	if err != nil || !res.IsError || res.Content[0].(*mcp.TextContent).Text != `no device named "nowhere"` {
+		t.Errorf("an unknown device gave %+v, %v", res, err)
+	}
+}
+
+// member signs in on control as soon as it shows a link, and answers its
+// app tools as app does.
+type member struct {
+	app
+	control *testcontrol.Server
+}
+
+func (m *member) Event(topic, body string) {
+	if topic == "link" {
+		var shown struct{ Link string }
+		json.Unmarshal([]byte(body), &shown)
+		m.control.CompleteAuth(shown.Link)
+	}
+	m.app.Event(topic, body)
+}
+
+func join(t *testing.T, control *testcontrol.Server, d device) *Xenon {
+	d.Dir = t.TempDir()
+	settings, _ := json.Marshal(d)
+	m := &member{app: app{reply: func(string) string { return `"result":{"battery":81}` }}, control: control}
+	x, err := New(string(settings), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.x = x
+	x.config.ControlURL = control.HTTPTestServer.URL
+	t.Cleanup(x.Stop)
+	if err := x.Start(); err != nil {
+		t.Fatal(err)
+	}
+	return x
+}
