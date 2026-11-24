@@ -1,0 +1,17 @@
+{
+  "description": "Swipe across the screen: up scrolls content down; returns the screen.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "direction": {
+        "type": "string",
+        "description": "up, down, left or right.",
+        "enum": ["up", "down", "left", "right"],
+      },
+    },
+    "required": ["direction"],
+    "additionalProperties": false,
+  },
+  "platforms": ["android"],
+  "small": true,
+}

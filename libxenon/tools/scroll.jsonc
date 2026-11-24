@@ -1,0 +1,13 @@
+{
+  "description": "Scroll the window in front: up scrolls content down; screen shows only what is visible.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
+    },
+    "required": ["direction"],
+    "additionalProperties": false,
+  },
+  "platforms": ["macos", "windows", "linux"],
+  "small": true,
+}

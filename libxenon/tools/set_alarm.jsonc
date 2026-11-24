@@ -1,0 +1,15 @@
+{
+  "description": "Ring at a clock time (24-hour), with sound; never to buzz now.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "hour": {"type": "integer", "description": "0 to 23.", "minimum": 0, "maximum": 23},
+      "minute": {"type": "integer", "description": "0 to 59; 0 by default.", "minimum": 0, "maximum": 59},
+      "label": {"type": "string", "description": "What it is for."},
+    },
+    "required": ["hour"],
+    "additionalProperties": false,
+  },
+  "platforms": ["android", "wearos"],
+  "small": true,
+}

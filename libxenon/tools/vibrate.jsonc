@@ -1,0 +1,14 @@
+{
+  "description": "Buzz this watch now, with no sound; pattern is [ms on, ms off, ...], up to 5000 ms.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "pattern": {
+        "type": "array",
+        "items": {"type": "integer", "minimum": 0, "maximum": 5000},
+      },
+    },
+    "additionalProperties": false,
+  },
+  "platforms": ["wearos"],
+}

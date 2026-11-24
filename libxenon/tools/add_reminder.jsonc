@@ -1,0 +1,15 @@
+{
+  "description": "Add a reminder that alerts the person at that time.",
+  "descriptions": {"ios": "Add a reminder that alerts the person at that time; the person allows it first."},
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "title": {"type": "string", "description": "What to remind of."},
+      "start": {"type": "string", "description": "Local time, as 2026-11-02 15:30."},
+    },
+    "required": ["title", "start"],
+    "additionalProperties": false,
+  },
+  "platforms": ["android", "ios"],
+  "small": true,
+}

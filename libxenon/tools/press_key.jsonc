@@ -1,0 +1,14 @@
+{
+  "description": "Press a system key: back, home, recents, or enter; returns the screen.",
+  "descriptions": {"macos": "Press a key or a shortcut, such as enter, esc, tab, F1 or cmd+s; returns the screen."},
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "key": {"type": "string", "description": "back, home, recents or enter."},
+    },
+    "required": ["key"],
+    "additionalProperties": false,
+  },
+  "platforms": ["android", "macos", "windows", "linux"],
+  "small": true,
+}

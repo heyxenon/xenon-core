@@ -1,0 +1,12 @@
+{
+  "description": "Bring an open window to the front, so the other tools act on it; returns its screen.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "window": {"type": "string", "description": "Part of the window's title, or its app's name."},
+    },
+    "required": ["window"],
+    "additionalProperties": false,
+  },
+  "platforms": ["macos", "windows", "linux"],
+}

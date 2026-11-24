@@ -1,0 +1,13 @@
+{
+  "description": "Run one of the person's Shortcuts by name, with optional text, and return its text; the person allows it first.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "name": {"type": "string"},
+      "input": {"type": "string"},
+    },
+    "required": ["name"],
+    "additionalProperties": false,
+  },
+  "platforms": ["ios", "macos"],
+}
