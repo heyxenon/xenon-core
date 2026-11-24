@@ -1,0 +1,11 @@
+{
+  "description": "Make this device ring at alarm volume, even on silent, and show over the lock screen, so it can be found. ring_stop ends it.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "from": {"type": "string", "description": "The device that asked, shown on the ringing screen."},
+    },
+    "additionalProperties": false,
+  },
+  "platforms": ["android"],
+}

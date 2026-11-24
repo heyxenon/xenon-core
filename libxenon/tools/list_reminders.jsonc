@@ -1,0 +1,13 @@
+{
+  "description": "List the reminders from now on, soonest first.",
+  "descriptions": {"ios": "List the reminders not yet completed, newest first."},
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "limit": {"type": "integer", "description": "At most this many; 10 by default.", "minimum": 0},
+    },
+    "additionalProperties": false,
+  },
+  "platforms": ["android", "ios"],
+  "small": true,
+}

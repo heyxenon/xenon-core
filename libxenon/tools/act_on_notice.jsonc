@@ -1,0 +1,16 @@
+{
+  "description": "Act on a notice on this device without opening anything, so it works while the device is locked: reply in its reply box, press one of its buttons, dismiss or snooze it. The key is in the routine's event or from read_notices.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "key": {"type": "string", "description": "The notice's key."},
+      "do": {"type": "string", "enum": ["reply", "press", "dismiss", "snooze"]},
+      "text": {"type": "string", "description": "The reply, for reply."},
+      "button": {"type": "string", "description": "The button's words, for press."},
+      "minutes": {"type": "integer", "description": "How long to snooze; 30 by default.", "minimum": 1},
+    },
+    "required": ["key", "do"],
+    "additionalProperties": false,
+  },
+  "platforms": ["android"],
+}

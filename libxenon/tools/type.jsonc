@@ -1,0 +1,18 @@
+{
+  "description": "Type into the focused text field; clear replaces its text; returns the screen.",
+  "descriptions": {
+    "androidtv": "Type with the TV's keyboard once a text field opened it; returns the screen.",
+    "macos": "Type into the focused text field; clear replaces its text; returns the field and the screen.",
+  },
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "text": {"type": "string", "description": "The text to type."},
+      "clear": {"type": "boolean", "description": "Replace what the field holds."},
+    },
+    "required": ["text"],
+    "additionalProperties": false,
+  },
+  "platforms": ["android", "androidtv", "macos", "windows", "linux"],
+  "small": true,
+}

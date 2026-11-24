@@ -1,0 +1,9 @@
+{
+  "description": "List the apps that can be opened: name and package.",
+  "descriptions": {
+    "androidtv": "List the TV's apps: name and package.",
+    "macos": "List the apps that can be opened, by name.",
+  },
+  "platforms": ["android", "androidtv", "macos", "windows", "linux"],
+  "small": true,
+}

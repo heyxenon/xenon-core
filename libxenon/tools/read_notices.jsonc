@@ -1,0 +1,4 @@
+{
+  "description": "The notices on this device now, from other apps: key, app, from, title, text, kind, whether it can be replied to, and when. Works while the device is locked.",
+  "platforms": ["android"],
+}

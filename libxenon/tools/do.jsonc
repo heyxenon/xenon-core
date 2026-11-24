@@ -1,0 +1,32 @@
+{
+  "description": "Do several known actions in one step: each step is one of {\"tap\": ref or label}, {\"type\": text}, {\"press_key\": key}, {\"swipe\": direction}, {\"open_app\": app}, {\"wait_for\": text}; it stops at the first failure and returns the screen.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "steps": {
+        "type": "array",
+        "description": "The actions in order, each an object with one of the step names above and its value.",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "properties": {
+            "tap": {"type": "string"},
+            "type": {"type": "string"},
+            "press_key": {"type": "string"},
+            "swipe": {"type": "string"},
+            "scroll": {"type": "string"},
+            "open_app": {"type": "string"},
+            "focus_window": {"type": "string"},
+            "wait_for": {"type": "string"},
+          },
+          "minProperties": 1,
+          "maxProperties": 1,
+          "additionalProperties": false,
+        },
+      },
+    },
+    "required": ["steps"],
+    "additionalProperties": false,
+  },
+  "platforms": ["android", "macos", "windows", "linux"],
+}

@@ -1,0 +1,18 @@
+{
+  "description": "Tap a place, not an element: games, maps, pictures; seconds holds it for a long press.",
+  "descriptions": {
+    "macos": "Click a place in the window in front, not an element, read off a screenshot; seconds holds it, right opens the context menu.",
+  },
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "x": {"type": "integer", "description": "0 to 1000 across.", "minimum": 0, "maximum": 1000},
+      "y": {"type": "integer", "description": "0 to 1000 down.", "minimum": 0, "maximum": 1000},
+      "seconds": {"type": "number", "description": "Hold time; a plain tap by default.", "minimum": 0, "maximum": 5},
+      "right": {"type": "boolean", "description": "Right click, on a computer."},
+    },
+    "required": ["x", "y"],
+    "additionalProperties": false,
+  },
+  "platforms": ["android", "macos", "windows", "linux"],
+}

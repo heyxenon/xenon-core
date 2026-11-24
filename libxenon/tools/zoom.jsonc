@@ -1,0 +1,14 @@
+{
+  "description": "Zoom at a place in the window in front, as a pinch does.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "x": {"type": "integer", "minimum": 0, "maximum": 1000, "description": "Where to zoom, across."},
+      "y": {"type": "integer", "minimum": 0, "maximum": 1000, "description": "Where to zoom, down."},
+      "direction": {"type": "string", "enum": ["in", "out"], "description": "in to zoom closer, out to zoom away."},
+    },
+    "required": ["x", "y", "direction"],
+    "additionalProperties": false,
+  },
+  "platforms": ["macos", "windows", "linux"],
+}
