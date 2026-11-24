@@ -60,8 +60,10 @@ func (s *Screen) ask(ctx context.Context, watcher string) bool {
 	}
 	if s.answered == nil {
 		s.answered = make(chan struct{})
+		s.asking = 0
 	}
 	answered := s.answered
+	s.asking++
 	s.told("asked", map[string]string{"device": watcher})
 	s.mu.Unlock()
 	select {
@@ -70,7 +72,22 @@ func (s *Screen) ask(ctx context.Context, watcher string) bool {
 	case <-ctx.Done():
 	case <-time.After(20 * time.Second):
 	}
+	s.giveUp(answered)
 	return false
+}
+
+// giveUp stops waiting on the ask answered, and tells the app "unasked" once
+// nobody waits on it any more, so it can take its question down.
+func (s *Screen) giveUp(answered chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.answered != answered { // the app answered meanwhile
+		return
+	}
+	if s.asking--; s.asking == 0 {
+		s.answered = nil
+		s.told("unasked", nil)
+	}
 }
 
 // count counts pc as a watcher until it fails or closes, if this device is

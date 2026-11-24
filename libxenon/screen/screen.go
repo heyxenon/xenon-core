@@ -22,7 +22,8 @@ type Screen struct {
 	// Host.Event: "encode" {"on":true} starts or stops its encoder as the
 	// first watcher comes and the last goes, "keyframe" asks it for a whole
 	// picture after a watcher lost one, "asked" {"device":"mac"} asks it to
-	// share this screen for that watcher, "unshare" ends a share once nobody
+	// share this screen for that watcher, "unasked" takes that back once no
+	// watcher waits for the answer any more, "unshare" ends a share once nobody
 	// watches, and "unwatched" {"device":"s26"} says
 	// a screen this device watched has ended.
 	told func(topic string, v any)
@@ -35,6 +36,7 @@ type Screen struct {
 	watchers map[*webrtc.PeerConnection]bool   // connections watching this device
 	watching map[string]*webrtc.PeerConnection // this device watching others, by name
 	answered chan struct{}                     // closed when the app answers an ask; nil while none waits
+	asking   int                               // watchers waiting on answered
 }
 
 // New is node's screen; told and shown are how it reaches the app (see

@@ -83,6 +83,35 @@ func TestWatchAsks(t *testing.T) {
 	}
 }
 
+// An ask nobody answers is taken back from the app once the last watcher
+// waiting on it gives up, not before.
+func TestUnasked(t *testing.T) {
+	told := make(chan string, 10)
+	sharer := start(t, networktest.Control(t), "sharer", func(topic string, v any) { told <- topic }, nil)
+	first, stop := context.WithCancel(context.Background())
+	stop()
+	second, stopSecond := context.WithCancel(context.Background())
+	gaveUp := make(chan bool)
+	go func() { gaveUp <- sharer.ask(second, "mac") }()
+	if topic := wait(t, told, "the second ask"); topic != "asked" {
+		t.Fatalf("the app was told %q", topic)
+	}
+	sharer.ask(first, "s26")
+	if topic := wait(t, told, "the first ask"); topic != "asked" {
+		t.Fatalf("the app was told %q", topic)
+	}
+	select {
+	case topic := <-told:
+		t.Fatalf("the app was told %q while a watcher still waited", topic)
+	default:
+	}
+	stopSecond()
+	<-gaveUp
+	if topic := wait(t, told, "the ask to be taken back"); topic != "unasked" {
+		t.Fatalf("the app was told %q", topic)
+	}
+}
+
 func start(t *testing.T, control *testcontrol.Server, hostname string, told func(string, any), shown func(string, []byte)) *Screen {
 	node := networktest.Join(t, control, hostname)
 	s, err := New(node, told, shown)

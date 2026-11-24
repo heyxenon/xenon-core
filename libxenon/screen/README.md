@@ -54,6 +54,7 @@ the devices: who is watching, WebRTC, the network.
 | `Frame(frame, micros)` | share.go | sharer app, `ShareFrame` | one encoded frame to the track, so to every watcher |
 | `serve` | serve.go | a watcher's Go, `POST /screen` | `ask` when not sharing, then `count` + `answer` |
 | `ask(ctx, watcher)` | serve.go | `serve` | tells the app "asked", waits up to 20 s for it to share or not |
+| `giveUp(answered)` | serve.go | `ask`, no answer in time or the watcher gone | tells the app "unasked" once no watcher waits for that ask |
 | `unshare` | serve.go | 10 s after the last watcher left | tells the app "unshare" if nobody came back |
 | `count(pc)` | serve.go | `serve` | keeps the watcher; the first one asks the app to encode, the last one gone stops it |
 | `answer(pc, offer)` | serve.go | `serve` | adds the track to the connection, answers with this device's address |
@@ -71,6 +72,7 @@ the devices: who is watching, WebRTC, the network.
 | `call("share", {"on":…})` | app → Go | `XenonService.share` / `unshared`, after Android's capture dialog | `XenonApp.share`, after Screen Recording is allowed and capture started |
 | `ShareFrame(frame, micros)` | app → Go | `Encoder.share` (MediaCodec) | `Sharing.compress` (VideoToolbox) |
 | `"asked"` `{"device":…}` | Go → app | `XenonService.ask`: Android's capture question at once while xenon is in front, else a notification that opens it; Cancel → `refuse` | `XenonApp.share(true)`: shares once Screen Recording is allowed, else asks for it and answers no |
+| `"unasked"` | Go → app | `XenonService.event`: cancels the ask's notification and forgets the ask | nothing: the Mac answers at once |
 | `"unshare"` | Go → app | `XenonService.unshare` | `XenonApp.share(false)` |
 | `"encode"` `{"on":…}` | Go → app | `Share.encode` | `Sharing.encode` |
 | `"keyframe"` | Go → app | `Share.keyFrame` | `Sharing.keyFrame` |
@@ -95,6 +97,8 @@ Watch shows on every Android and Mac, sharing or not. One that isn't sharing is 
                               waits up to 20 s                           Mac: starts capturing, if allowed
                               Share(true) ◄──────────────────────────── call("share", on)    or  call("share", off): no
  (waits up to 20 s) ◄──────── count + answer   or   403 "It didn't share its screen."
+                              no answer, no watcher still waiting:
+                              told("unasked") ─────────────────────────► takes the question down
                               ...
                               last watcher gone, 10 s, nobody back:
                               told("unshare") ─────────────────────────► stops capturing → call("share", off)
