@@ -4,7 +4,6 @@
 package screen
 
 import (
-	"net/http"
 	"sync"
 
 	"github.com/pion/ice/v4"
@@ -58,11 +57,4 @@ func New(node *network.Node, told func(topic string, v any), shown func(device s
 		watchers: map[*webrtc.PeerConnection]bool{},
 		watching: map[string]*webrtc.PeerConnection{},
 	}, nil
-}
-
-// Routes is what the other devices call on this one for its screen.
-func (s *Screen) Routes() http.Handler {
-	routes := http.NewServeMux()
-	routes.HandleFunc("POST /screen", s.serve)
-	return routes
 }
