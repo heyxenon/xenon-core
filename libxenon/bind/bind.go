@@ -220,8 +220,19 @@ func (x *Xenon) Stop() {
 func (x *Xenon) Call(name, args string) (string, error) {
 	switch name { // calls that don't need the network
 	case "models":
-		body, err := json.Marshal(thinking.Models())
-		return string(body), err
+		return reply(thinking.Models(), nil)
+	case "search_models": // {"query":"qwen"} gives GGUF repos on Hugging Face
+		var in struct{ Query string }
+		if err := json.Unmarshal([]byte(args), &in); err != nil {
+			return "", err
+		}
+		return reply(thinking.SearchModels(x.ctx, in.Query))
+	case "quants": // {"repo":"unsloth/Qwen3.5-0.8B-GGUF"} gives local model names, e.g. "unsloth/Qwen3.5-0.8B-GGUF:Q4_0"
+		var in struct{ Repo string }
+		if err := json.Unmarshal([]byte(args), &in); err != nil {
+			return "", err
+		}
+		return reply(thinking.Quants(x.ctx, in.Repo))
 	case "ask":
 		return x.ask(args)
 	case "stop":
@@ -252,6 +263,15 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return "{}", node.Leave(x.ctx, x.config)
 	}
 	return "", fmt.Errorf("no call named %q", name)
+}
+
+// reply is a call's answer: v as JSON, unless err.
+func reply(v any, err error) (string, error) {
+	if err != nil {
+		return "", err
+	}
+	body, err := json.Marshal(v)
+	return string(body), err
 }
 
 func (x *Xenon) send(topic string, v any) {
