@@ -11,6 +11,7 @@
     "effort": "low",
     "steps": 500,
     "waitSeconds": 20,
-    "silenceSeconds": 180
+    "silenceSeconds": 180,
+    "smallWindow": 32768
   }
 }
