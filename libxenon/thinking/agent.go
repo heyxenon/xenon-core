@@ -61,6 +61,7 @@ func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window 
 		Name:                  appName,
 		Model:                 llm,
 		GenerateContentConfig: gen,
+		Toolsets:              c.Toolsets,
 		// Instruction would treat {braces} as template variables.
 		InstructionProvider: func(agent.ReadonlyContext) (string, error) { return persona, nil },
 	})
