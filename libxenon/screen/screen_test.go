@@ -70,3 +70,15 @@ func wait(t *testing.T, topics chan string, what string) string {
 		return ""
 	}
 }
+
+// whole tells a key frame from a frame that needs the one before it.
+func TestWhole(t *testing.T) {
+	for frame, want := range map[string]bool{
+		"\x00\x00\x00\x01\x67\x42\x00\x00\x00\x01\x68\xce\x00\x00\x00\x01\x65\x88": true, // SPS, PPS, key frame
+		"\x00\x00\x00\x01\x41\x9a\x02":                                             false,
+	} {
+		if whole([]byte(frame)) != want {
+			t.Fatalf("whole(%x) is %v", frame, !want)
+		}
+	}
+}

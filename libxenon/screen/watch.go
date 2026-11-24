@@ -100,6 +100,10 @@ func (s *Screen) receive(device string, pc *webrtc.PeerConnection, track *webrtc
 	// past 200 ms of newer frames: a lost packet costs a key frame, not the
 	// picture.
 	frames := samplebuilder.New(4096, &codecs.H264Packet{}, track.Codec().ClockRate, samplebuilder.WithMaxTimeDelay(200*time.Millisecond))
+	// A frame after a lost one says what changed since a picture this device
+	// doesn't have, and the app would draw it as noise: until a key frame
+	// comes, the picture holds and the sharer is asked again.
+	broken := true
 	for {
 		packet, _, err := track.ReadRTP()
 		if err != nil {
@@ -108,11 +112,27 @@ func (s *Screen) receive(device string, pc *webrtc.PeerConnection, track *webrtc
 		frames.Push(packet)
 		for frame := frames.Pop(); frame != nil; frame = frames.Pop() {
 			if frame.PrevDroppedPackets > 0 {
-				pc.WriteRTCP(lost)
+				broken = true
 			}
+			if broken && !whole(frame.Data) {
+				pc.WriteRTCP(lost)
+				continue
+			}
+			broken = false
 			s.shown(device, frame.Data)
 		}
 	}
+}
+
+// whole says whether frame, H.264 in Annex B, is a key frame: one that needs
+// no frame before it.
+func whole(frame []byte) bool {
+	for i := 0; i+3 < len(frame); i++ {
+		if frame[i] == 0 && frame[i+1] == 0 && frame[i+2] == 1 && frame[i+3]&0x1f == 5 {
+			return true
+		}
+	}
+	return false
 }
 
 // unwatched forgets the watch of device on pc, once, and tells the app.
