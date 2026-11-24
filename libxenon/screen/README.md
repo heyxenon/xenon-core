@@ -105,6 +105,9 @@ Watch shows on every Android and Mac, sharing or not. One that isn't sharing is 
 - Android asks before every capture (Android 14), and only over an app in front: hence the notification.
 - With xenon's Accessibility on (Presser), Android's question is answered by Presser itself: xenon comes
   up, Share screen is tapped, xenon goes back, and nobody needs to be at the phone.
+- When Presser can't find Share screen within 5 s, it closes the question and shares from its own
+  screenshots instead (`Shots`): Android allows one every 333 ms, so about 3 pictures a second, drawn
+  into the same encoder. Nothing changes in Go or for the watcher.
 
 ## A lost packet
 
