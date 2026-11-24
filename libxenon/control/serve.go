@@ -1,8 +1,12 @@
 package control
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -15,7 +19,45 @@ import (
 func (b *Buddy) Routes() http.Handler {
 	routes := http.NewServeMux()
 	routes.HandleFunc("GET /press/{target}", b.serve)
+	routes.HandleFunc("POST /pair/{target}", b.pair)
+	routes.HandleFunc("POST /forget/{target}", b.forget)
 	return routes
+}
+
+// pair is the peers' POST /pair/{target}: a device asks this one to become
+// target's buddy, target's Bluetooth name in the body. It answers once the
+// person accepted on both, or why not in plain words.
+func (b *Buddy) pair(w http.ResponseWriter, r *http.Request) {
+	name, _ := io.ReadAll(r.Body)
+	if err := b.Pair(r.PathValue("target"), string(name)); err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+	}
+}
+
+// forget is the peers' POST /forget/{target}: a device asks this one to stop
+// being target's buddy.
+func (b *Buddy) forget(w http.ResponseWriter, r *http.Request) {
+	if err := b.Forget(r.PathValue("target")); err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+	}
+}
+
+// Ask has device do path for this one, e.g. "/pair/iphone" with body
+// "iPhone", and returns its error in its own words, waiting up to pairWait.
+func Ask(ctx context.Context, node *network.Node, device, path, body string) error {
+	ctx, cancel := context.WithTimeout(ctx, pairWait)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "POST", node.URL(device, path), strings.NewReader(body))
+	resp, err := node.HTTPClient().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		said, _ := io.ReadAll(resp.Body)
+		return errors.New(string(bytes.TrimSpace(said)))
+	}
+	return nil
 }
 
 // serve is the peers' GET /press/{target}: a controller presses on target,

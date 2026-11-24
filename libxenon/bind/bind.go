@@ -136,6 +136,8 @@ func (x *Xenon) Start() error {
 	}
 	routes := http.NewServeMux()
 	routes.Handle("/press/", buddy.Routes())
+	routes.Handle("/pair/", buddy.Routes())
+	routes.Handle("/forget/", buddy.Routes())
 	routes.Handle("/screen", screen.Routes())
 	if err := node.Serve(routes); err != nil {
 		node.Close()
@@ -154,7 +156,12 @@ func (x *Xenon) Start() error {
 	x.mu.Unlock()
 
 	x.send("up", node)
-	node.OnPeers(func(peers []network.Peer) { x.send("peers", peers) })
+	node.OnPeers(func(peers []network.Peer) {
+		own := node.StateOf(node.Name)
+		x.send("peers", peers)
+		x.send("state", own)
+		x.send("control", control.ViewOf(node.Name, own, peers))
+	})
 	node.OnRemoved(func() {
 		node.Forget(x.config)
 		x.send("removed", nil)
@@ -196,16 +203,22 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	case "state": // this device's own state, as the others see it, e.g. {"buddyFor":["iphone"],"sharing":true,…}
 		body, _ := json.Marshal(node.StateOf(node.Name))
 		return string(body), nil
-	case "pair": // e.g. {"device":"iphone","bluetooth":"iPhone"}; returns once accepted on both
-		var a struct{ Device, Bluetooth string }
+	case "pair": // e.g. {"device":"iphone","bluetooth":"iPhone"}; returns once accepted on both. With "buddy":"s26", that device pairs instead
+		var a struct{ Device, Bluetooth, Buddy string }
 		if err := json.Unmarshal([]byte(args), &a); err != nil {
 			return "", err
 		}
+		if a.Buddy != "" && a.Buddy != node.Name {
+			return "{}", control.Ask(x.ctx, node, a.Buddy, "/pair/"+a.Device, a.Bluetooth)
+		}
 		return "{}", buddy.Pair(a.Device, a.Bluetooth)
-	case "forget": // e.g. {"device":"iphone"}
-		var a struct{ Device string }
+	case "forget": // e.g. {"device":"iphone"}; with "buddy":"s26", that device forgets it instead
+		var a struct{ Device, Buddy string }
 		if err := json.Unmarshal([]byte(args), &a); err != nil {
 			return "", err
+		}
+		if a.Buddy != "" && a.Buddy != node.Name {
+			return "{}", control.Ask(x.ctx, node, a.Buddy, "/forget/"+a.Device, "")
 		}
 		return "{}", buddy.Forget(a.Device)
 	case "control": // e.g. {"target":"iphone"}; the event "released" says when it ends

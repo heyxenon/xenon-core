@@ -220,6 +220,38 @@ func buddyFor(t *testing.T, target string, radio func(Op) error) (*Controller, c
 	return NewController(mac, buddy, func(device string) { ended <- device }), ended
 }
 
+// A device asks another to be its buddy, and later to forget it: the buddy's
+// radio pairs and forgets, and its state says whom it is the buddy of.
+func TestAskBuddy(t *testing.T) {
+	control := networktest.Control(t)
+	helper := networktest.Join(t, control, "helper")
+	radioed := make(chan Op, 10)
+	buddy, err := NewBuddy(helper, t.TempDir(), func(op Op) error { radioed <- op; return nil }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := helper.Serve(buddy.Routes()); err != nil {
+		t.Fatal(err)
+	}
+	phone := networktest.Join(t, control, "phone")
+
+	if err := Ask(context.Background(), phone, "helper", "/pair/phone", "Phone"); err != nil {
+		t.Fatal(err)
+	}
+	if op := <-radioed; op.Do != "pair" || op.Name != "Phone" {
+		t.Fatalf("the buddy's radio was asked to %s %q", op.Do, op.Name)
+	}
+	if got := helper.StateOf("helper").BuddyFor; len(got) != 1 || got[0] != "phone" {
+		t.Fatalf("the buddy says it is the buddy of %v", got)
+	}
+	if err := Ask(context.Background(), phone, "helper", "/forget/phone", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := helper.StateOf("helper").BuddyFor; got != nil {
+		t.Fatalf("the buddy still says it is the buddy of %v", got)
+	}
+}
+
 // controller is node's controller once it knows the target presses on itself.
 func controller(t *testing.T, node *network.Node, ended func(string)) *Controller {
 	if err := node.Serve(http.NotFoundHandler()); err != nil {
