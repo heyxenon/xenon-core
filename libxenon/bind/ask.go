@@ -3,10 +3,13 @@ package bind
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 
 	"google.golang.org/genai"
+
+	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
 // ask starts a turn in the background and returns at once. Reply parts come
@@ -32,7 +35,8 @@ func (x *Xenon) ask(args string) (string, error) {
 		onParts := func(parts []*genai.Part) {
 			x.send("step", map[string]any{"chat": in.Chat, "parts": parts})
 		}
-		err := agent.Ask(ctx, in.Chat, in.Text, onParts)
+		said := []thinking.Message{{ID: rand.Text(), Text: in.Text}}
+		err := agent.Answer(ctx, in.Chat, said, onParts)
 		x.mu.Lock()
 		x.cancelAsk = nil
 		x.mu.Unlock()

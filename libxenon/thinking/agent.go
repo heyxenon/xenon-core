@@ -118,23 +118,43 @@ func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window 
 	return &Agent{config: c, chats: chats, runner: r}, nil
 }
 
-// Ask sends text to chat and streams the reply parts to onParts. It returns
-// when the turn ends; cancel ctx to stop it. Calls must not overlap.
-func (a *Agent) Ask(ctx context.Context, chat, text string, onParts func([]*genai.Part)) error {
+// Message is something the person said, whose ID keeps it from being stored
+// twice when it is sent again.
+type Message struct {
+	ID   string
+	Text string
+}
+
+// messageIDKey names a message's ID in the metadata of the part that holds
+// the message.
+const messageIDKey = "messageID"
+
+// Answer runs a turn of chat that answers messages, storing only those the
+// chat doesn't hold, so a failed turn runs again and an answered one returns
+// at once, and streams each reply's text and thoughts to onParts; cancel ctx
+// to stop it, and don't overlap calls.
+func (a *Agent) Answer(ctx context.Context, chat string, messages []Message, onParts func([]*genai.Part)) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	timeout := time.Duration(a.config.SilenceSeconds) * time.Second
 	idle := time.AfterFunc(timeout, func() { cancel(errIdle) })
 	defer idle.Stop()
 
-	// Timestamp the message, not the system prompt, so the prompt stays cacheable.
-	msg := genai.NewContentFromText(stamp(time.Now().In(a.config.Zone))+text, genai.RoleUser)
-	if a.unanswered(ctx, chat, text) {
-		msg = nil // retry: the failed turn already stored it
+	events, err := a.events(ctx, chat)
+	if err != nil {
+		return err
+	}
+	fresh := unstored(events, messages)
+	if len(fresh) == 0 && answered(events) {
+		return nil
+	}
+	// With nothing new to store, the turn answers what the chat holds.
+	var said *genai.Content
+	if len(fresh) > 0 {
+		said = content(time.Now().In(a.config.Zone), fresh)
 	}
 	run := agent.RunConfig{StreamingMode: agent.StreamingModeSSE, MaxLLMCalls: a.config.Steps}
-	streamed := false
-	for e, err := range a.runner.Run(ctx, userID, chat, msg, run) {
+	for e, err := range a.runner.Run(ctx, userID, chat, said, run) {
 		idle.Reset(timeout)
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
@@ -142,44 +162,90 @@ func (a *Agent) Ask(ctx context.Context, chat, text string, onParts func([]*gena
 		if err != nil {
 			return err
 		}
-		if e.ErrorCode != "" || e.ErrorMessage != "" {
+		if failed(e) {
 			return errors.New(strings.TrimSpace(e.ErrorCode + " " + e.ErrorMessage))
 		}
-		if e.Author != appName || e.Content == nil {
-			continue
-		}
-		parts := e.Content.Parts
-		if streamed && !e.Partial {
-			// The final event repeats the streamed text; keep only new parts
-			// such as tool calls.
-			parts = slices.DeleteFunc(slices.Clone(parts), func(p *genai.Part) bool { return p.Text != "" || p.Thought })
-		}
-		streamed = e.Partial
-		if len(parts) > 0 {
-			onParts(parts)
+		if e.Partial && e.Author == appName && e.Content != nil {
+			if pieces := textAndThoughts(e.Content.Parts); len(pieces) > 0 {
+				onParts(pieces)
+			}
 		}
 	}
 	return context.Cause(ctx) // nil unless cancelled
 }
 
-// unanswered reports whether the chat ends with text and no reply.
-func (a *Agent) unanswered(ctx context.Context, chat, text string) bool {
+// textAndThoughts keeps the parts of a reply that hold text or thoughts:
+// only they stream. A reply's tool calls are stored with it, once whole.
+func textAndThoughts(parts []*genai.Part) []*genai.Part {
+	return slices.DeleteFunc(slices.Clone(parts), func(p *genai.Part) bool { return p.Text == "" })
+}
+
+// events lists what chat holds; a chat not started yet holds nothing.
+func (a *Agent) events(ctx context.Context, chat string) ([]*session.Event, error) {
 	got, err := a.chats.Get(ctx, &session.GetRequest{AppName: appName, UserID: userID, SessionID: chat})
+	if errors.Is(err, session.ErrNotFound) {
+		return nil, nil
+	}
 	if err != nil {
-		return false
+		return nil, err
 	}
-	events := got.Session.Events()
-	if events.Len() == 0 {
-		return false
+	return slices.Collect(got.Session.Events().All()), nil
+}
+
+// content is what the person tells the model in one turn: the time, then
+// each message in a part of its own that carries the message's ID.
+func content(now time.Time, messages []Message) *genai.Content {
+	// Timestamp the turn, not the system prompt, so the prompt stays cacheable.
+	parts := []*genai.Part{genai.NewPartFromText(stamp(now))}
+	for _, m := range messages {
+		parts = append(parts, &genai.Part{Text: m.Text, PartMetadata: map[string]any{messageIDKey: m.ID}})
 	}
-	last := events.At(events.Len() - 1)
-	if last.Author != "user" || last.Content == nil || len(last.Content.Parts) != 1 {
-		return false
+	return genai.NewContentFromParts(parts, genai.RoleUser)
+}
+
+// said lists the messages a stored event holds: none unless the person
+// said them.
+func said(e *session.Event) []Message {
+	if e.Author != "user" || e.Content == nil {
+		return nil
 	}
-	_, sent, _ := strings.Cut(last.Content.Parts[0].Text, "] ")
-	return sent == text
+	var messages []Message
+	for _, p := range e.Content.Parts {
+		if id, ok := p.PartMetadata[messageIDKey].(string); ok {
+			messages = append(messages, Message{ID: id, Text: p.Text})
+		}
+	}
+	return messages
+}
+
+// unstored keeps the messages that events don't hold yet.
+func unstored(events []*session.Event, messages []Message) []Message {
+	stored := map[string]bool{}
+	for _, e := range events {
+		for _, m := range said(e) {
+			stored[m.ID] = true
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(messages), func(m Message) bool { return stored[m.ID] })
+}
+
+// answered reports whether xenon has replied to everything in events: the
+// last of them, leaving out compaction's bookkeeping, is its final reply.
+func answered(events []*session.Event) bool {
+	for _, e := range slices.Backward(events) {
+		if e.Actions.Compaction != nil {
+			continue
+		}
+		return e.Author == appName && e.IsFinalResponse() && !failed(e)
+	}
+	return true // nothing has been said
+}
+
+// failed reports whether e tells of an error, such as a model that refused.
+func failed(e *session.Event) bool {
+	return e.ErrorCode != "" || e.ErrorMessage != ""
 }
 
 func stamp(now time.Time) string {
-	return "[now " + now.Format("Monday 2006-01-02 15:04 MST") + "] "
+	return "[now " + now.Format("Monday 2006-01-02 15:04 MST") + "]"
 }

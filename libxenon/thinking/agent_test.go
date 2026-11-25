@@ -60,9 +60,10 @@ func (s served) Connect(ctx context.Context) (mcp.Connection, error) {
 	return client.Connect(ctx)
 }
 
-func ask(t *testing.T, a *Agent, text string) (string, error) {
+// answer has the agent answer m in chat c1 and returns the reply's text.
+func answer(t *testing.T, a *Agent, m Message) (string, error) {
 	var reply strings.Builder
-	err := a.Ask(t.Context(), "c1", text, func(parts []*genai.Part) {
+	err := a.Answer(t.Context(), "c1", []Message{m}, func(parts []*genai.Part) {
 		for _, p := range parts {
 			reply.WriteString(p.Text)
 		}
@@ -76,7 +77,7 @@ func TestChatSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reply, err := ask(t, a, "hi"); err != nil || reply != "Hello" {
+	if reply, err := answer(t, a, Message{"m1", "hi"}); err != nil || reply != "Hello" {
 		t.Fatalf("got %q, %v; want %q", reply, err, "Hello")
 	}
 
@@ -85,7 +86,7 @@ func TestChatSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ask(t, again, "and you?"); err != nil {
+	if _, err := answer(t, again, Message{"m2", "and you?"}); err != nil {
 		t.Fatal(err)
 	}
 	if llm.sent != 3 {
@@ -93,22 +94,28 @@ func TestChatSurvivesRestart(t *testing.T) {
 	}
 }
 
-func TestRetryDoesNotDuplicateMessage(t *testing.T) {
+// A failed turn tried again with the same message stores it once, and a
+// message already answered isn't answered again.
+func TestRetryGoesByMessageID(t *testing.T) {
 	c := testConfig(t)
 	llm := &fake{fail: true}
 	a, err := newAgent(c, llm, nil, 10000, persona)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ask(t, a, "hi"); err == nil {
+	hi := Message{"m1", "hi"}
+	if _, err := answer(t, a, hi); err == nil {
 		t.Fatal("expected an error")
 	}
 	llm.fail = false
-	if _, err := ask(t, a, "hi"); err != nil {
-		t.Fatal(err)
+	if reply, err := answer(t, a, hi); err != nil || reply != "Hello" {
+		t.Fatalf("the retry got %q, %v", reply, err)
 	}
 	if llm.sent != 1 {
 		t.Fatalf("sent %d contents, want 1", llm.sent)
+	}
+	if reply, err := answer(t, a, hi); err != nil || reply != "" {
+		t.Fatalf("answering it again got %q, %v; want nothing", reply, err)
 	}
 
 	got, err := a.chats.Get(t.Context(), &session.GetRequest{AppName: appName, UserID: userID, SessionID: "c1"})
@@ -184,6 +191,63 @@ func TestToolsFor(t *testing.T) {
 	} {
 		if got := c.toolsFor(tc.window); !slices.Equal(got, tc.want) {
 			t.Errorf("a %d window gets %v, want %v", tc.window, got, tc.want)
+		}
+	}
+}
+
+// Only a reply's text and thoughts stream, piece by piece; a tool call
+// doesn't, even when the model streams it, as the chat stores it with the
+// reply.
+func TestOnlyTextStreams(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		llm  model.LLM
+		want []string
+	}{
+		{"a reply in pieces", &fake{}, []string{"Hel", "lo"}},
+		{"a tool call in a piece", &teller{}, []string{"Let me look."}},
+	} {
+		c := testConfig(t)
+		c.Tools = served{phoneTools(t)}
+		a, err := newAgent(c, tc.llm, nil, 100000, persona)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var streamed []string
+		err = a.Answer(t.Context(), "c1", []Message{{"m1", "hi"}}, func(parts []*genai.Part) {
+			for _, p := range parts {
+				if p.FunctionCall != nil {
+					streamed = append(streamed, "call "+p.FunctionCall.Name)
+				} else {
+					streamed = append(streamed, p.Text)
+				}
+			}
+		})
+		if err != nil || !slices.Equal(streamed, tc.want) {
+			t.Errorf("%s streamed %q, %v; want %q", tc.name, streamed, err, tc.want)
+		}
+	}
+}
+
+// teller streams a sentence and a call to screen in one piece, then gives
+// them whole; once it has the screen, it answers.
+type teller struct{ calls int }
+
+func (t *teller) Name() string { return "teller" }
+
+func (t *teller) GenerateContent(context.Context, *model.LLMRequest, bool) iter.Seq2[*model.LLMResponse, error] {
+	t.calls++
+	looking := &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
+		genai.NewPartFromText("Let me look."),
+		{FunctionCall: &genai.FunctionCall{ID: "look", Name: "screen", Args: map[string]any{}}},
+	}}
+	return func(yield func(*model.LLMResponse, error) bool) {
+		if t.calls > 1 {
+			yield(&model.LLMResponse{Content: genai.NewContentFromText("A clock.", genai.RoleModel), TurnComplete: true}, nil)
+			return
+		}
+		if yield(&model.LLMResponse{Content: looking, Partial: true}, nil) {
+			yield(&model.LLMResponse{Content: looking, TurnComplete: true}, nil)
 		}
 	}
 }
