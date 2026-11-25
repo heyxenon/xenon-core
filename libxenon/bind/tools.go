@@ -67,7 +67,7 @@ func (x *Xenon) node() (*network.Node, error) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.net == nil {
-		return nil, errors.New("not on the network yet")
+		return nil, errors.New("This device isn't on the network yet.")
 	}
 	return x.net, nil
 }
