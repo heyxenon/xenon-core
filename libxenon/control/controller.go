@@ -124,6 +124,22 @@ func (c *Controller) Release(target string) {
 	}
 }
 
+// Close stops pressing on every target.
+func (c *Controller) Close() {
+	c.mu.Lock()
+	var targets []string
+	for target := range c.conns {
+		targets = append(targets, target)
+	}
+	for target := range c.selfPresses {
+		targets = append(targets, target)
+	}
+	c.mu.Unlock()
+	for _, target := range targets {
+		c.Release(target)
+	}
+}
+
 // race dials every device in to at once and keeps the first that answers;
 // the rest are closed as they answer.
 func (c *Controller) race(ctx context.Context, target string, to []string) (*websocket.Conn, error) {

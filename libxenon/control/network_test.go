@@ -185,6 +185,28 @@ func TestIdleUnlinks(t *testing.T) {
 	}
 }
 
+// Closing lets go of everything: the controller ends control, and the buddy
+// unlinks and is free.
+func TestCloseLetsGo(t *testing.T) {
+	radioed := make(chan string, 100)
+	mac, ended := buddyFor(t, "iphone", func(op Op) error { radioed <- op.Do; return nil })
+	if err := mac.Control(context.Background(), "iphone"); err != nil {
+		t.Fatal(err)
+	}
+	mac.Close()
+	if err := mac.buddy.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if target := <-ended; target != "iphone" {
+		t.Fatalf("control of %q ended", target)
+	}
+	if s := mac.node.StateOf("mac"); s.LinkedTo != "" || s.ControlledBy != "" {
+		t.Fatalf("the buddy still says it is linked to %q and controlled by %q", s.LinkedTo, s.ControlledBy)
+	}
+	for do := ""; do != "unlink"; do = <-radioed {
+	}
+}
+
 // A buddy pressing as its own controller whose Bluetooth goes off mid-control
 // lets go: it is no longer linked or controlled, and the controller hears the
 // end.
