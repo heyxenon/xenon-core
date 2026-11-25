@@ -1,5 +1,8 @@
 {
-  "description": "Do several known actions in one step: each step is one of {\"tap\": ref or label}, {\"type\": text}, {\"press_key\": key}, {\"swipe\": direction}, {\"open_app\": app}, {\"wait_for\": text}; it stops at the first failure and returns the screen.",
+  "description": "Do several known actions in one step: each step is one of {\"tap\": ref or label}, {\"type\": text}, {\"press_key\": key}, {\"scroll\": direction}, {\"open_app\": app}, {\"focus_window\": window}, {\"wait_for\": text}; it stops at the first failure and returns the screen.",
+  "descriptions": {
+    "android": "Do several known actions in one step: each step is one of {\"tap\": ref or label}, {\"type\": text}, {\"press_key\": key}, {\"swipe\": direction}, {\"open_app\": app}, {\"wait_for\": text}; it stops at the first failure and returns the screen.",
+  },
   "inputSchema": {
     "type": "object",
     "properties": {
