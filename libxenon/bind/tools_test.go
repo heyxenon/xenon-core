@@ -79,11 +79,15 @@ func TestToolsOnAnotherDevice(t *testing.T) {
 	}
 }
 
-// phoneApp answers screen with a picture, and every other tool with its
-// battery. "/9j/" is base64 for FF D8 FF, the start of a JPEG.
+// phoneApp answers screen with a picture, allows every access the gate is
+// asked for, and answers every other tool with its battery. "/9j/" is base64
+// for FF D8 FF, the start of a JPEG.
 func phoneApp(name string) string {
-	if name == "screen" {
+	switch name {
+	case "screen":
 		return `"result":{"app":"Clock","picture":{"type":"image/jpeg","data":"/9j/"}}`
+	case "allow":
+		return `"result":{}`
 	}
 	return `"result":{"battery":81}`
 }

@@ -13,7 +13,7 @@ import (
 )
 
 // The Mac sends the phone a file from its xenon folder and one by its full
-// path; both land in the phone's xenon folder.
+// path, which its app's gate allows; both land in the phone's xenon folder.
 func TestSendFiles(t *testing.T) {
 	control := nettest.Control(t)
 	phone := join(t, control, device{Hostname: "phone", State: network.State{Platform: network.Android}})
@@ -51,5 +51,8 @@ func TestSendFiles(t *testing.T) {
 	}
 	if len(got.Sent) != 2 {
 		t.Errorf("sent %+v", got.Sent)
+	}
+	if _, asked := mac.host.(*member).asked.Load("allow"); !asked {
+		t.Error("the full path was sent without asking the Mac's app")
 	}
 }

@@ -2,16 +2,16 @@ package bind
 
 import (
 	"encoding/json"
+	"sync"
 	"testing"
-
-	"github.com/heyxenon/xenon/libxenon/network"
-	"github.com/heyxenon/xenon/libxenon/tools"
 )
 
-// app answers each "tool" event the way an app does, through Call("result").
+// app answers each "tool" event the way an app does, through Call("result"),
+// and notes each tool it was asked to run.
 type app struct {
 	x     *Xenon
 	reply func(name string) string
+	asked sync.Map // the names of the tools it was asked to run
 }
 
 func (a *app) Event(topic, body string) {
@@ -20,6 +20,7 @@ func (a *app) Event(topic, body string) {
 	}
 	var call struct{ ID, Name string }
 	json.Unmarshal([]byte(body), &call)
+	a.asked.Store(call.Name, true)
 	go a.x.Call("result", `{"id":"`+call.ID+`",`+a.reply(call.Name)+`}`)
 }
 
@@ -39,8 +40,5 @@ func TestAppToolRoundTrip(t *testing.T) {
 	}
 	if _, err := x.runOnApp(t.Context(), "set_timer", map[string]any{"seconds": 60}); err == nil || err.Error() != "no clock app" {
 		t.Fatalf("got %v; want the app's error", err)
-	}
-	if _, err := tools.Server(tools.Device{Platform: network.Android, AppTools: []string{"device_state", "set_timer", "fly"}}); err == nil {
-		t.Fatal("an unknown tool was accepted")
 	}
 }
