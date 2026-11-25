@@ -3,7 +3,7 @@ package thinking
 import (
 	"time"
 
-	"google.golang.org/adk/v2/tool"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // Config holds the thinking settings. Dir, Zone and Model are per device and
@@ -22,7 +22,7 @@ type Config struct {
 	Dir            string         `json:"-"`
 	Zone           *time.Location `json:"-"` // Go's local zone is UTC on mobile
 	Model          Model          `json:"-"`
-	Toolsets       []tool.Toolset `json:"-"`
+	Tools          mcp.Transport  `json:"-"` // reaches the tools the model can call
 	EssentialTools []string       `json:"-"`
 	StandardTools  []string       `json:"-"` // EssentialTools and the standard ones
 }

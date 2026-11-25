@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/glebarez/sqlite"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
@@ -23,6 +24,7 @@ import (
 	"google.golang.org/adk/v2/session/compaction"
 	"google.golang.org/adk/v2/session/database"
 	"google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/mcptoolset"
 	"google.golang.org/genai"
 )
 
@@ -59,19 +61,23 @@ func New(c Config) (*Agent, error) {
 // newAgent takes the model's context window, which sizes compaction and
 // picks the tools the model gets.
 func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window int) (*Agent, error) {
-	toolsets := c.Toolsets
+	kept := &pictures{}
+	client := mcp.NewClient(&mcp.Implementation{Name: appName}, nil)
+	client.AddSendingMiddleware(kept.keep)
+	tools, err := mcptoolset.New(mcptoolset.Config{Client: client, Transport: c.Tools})
+	if err != nil {
+		return nil, err
+	}
 	if allowed := c.toolsFor(window); allowed != nil {
 		// Every tool's description would take much of a small window.
-		toolsets = nil
-		for _, set := range c.Toolsets {
-			toolsets = append(toolsets, tool.FilterToolset(set, tool.AllowedToolsPredicate(allowed)))
-		}
+		tools = tool.FilterToolset(tools, tool.AllowedToolsPredicate(allowed))
 	}
 	xenon, err := llmagent.New(llmagent.Config{
 		Name:                  appName,
 		Model:                 llm,
 		GenerateContentConfig: gen,
-		Toolsets:              toolsets,
+		Toolsets:              []tool.Toolset{tools},
+		BeforeModelCallbacks:  []llmagent.BeforeModelCallback{kept.show},
 		// Instruction would treat {braces} as template variables.
 		InstructionProvider: func(agent.ReadonlyContext) (string, error) { return persona, nil },
 	})
