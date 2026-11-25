@@ -48,13 +48,13 @@ func firstText(result *mcp.CallToolResult) string {
 // schemaOf is a tool's input schema from the catalogue, or nil if the
 // catalogue gives none, as for a tool without arguments.
 func schemaOf(name string) *jsonschema.Schema {
-	i := slices.IndexFunc(catalogue, func(e entry) bool { return e.Name == name })
-	if i < 0 || catalogue[i].InputSchema == nil {
+	e, ok := entryNamed(name)
+	if !ok || e.InputSchema == nil {
 		return nil
 	}
 	// The catalogue holds the schema as decoded JSON; a second trip through
 	// JSON gives a jsonschema.Schema.
-	raw, err := json.Marshal(catalogue[i].InputSchema)
+	raw, err := json.Marshal(e.InputSchema)
 	if err != nil {
 		return nil
 	}

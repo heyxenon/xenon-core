@@ -11,6 +11,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -41,10 +42,20 @@ type entry struct {
 	mcp.Tool
 	Descriptions map[network.Platform]string `json:"descriptions"` // where a platform's words differ
 	Platforms    []network.Platform          `json:"platforms"`
+	WaitSeconds  int                         `json:"waitSeconds"` // how long Go waits for the app's answer, if not a minute
 	Size         Size                        `json:"-"`
 }
 
 var catalogue = load()
+
+// entryNamed finds a tool in the catalogue.
+func entryNamed(name string) (entry, bool) {
+	i := slices.IndexFunc(catalogue, func(e entry) bool { return e.Name == name })
+	if i < 0 {
+		return entry{}, false
+	}
+	return catalogue[i], true
+}
 
 func load() []entry {
 	names, err := fs.Glob(files, "catalogue/*/*.jsonc")
@@ -137,7 +148,12 @@ func Server(d Device) (*mcp.Server, error) {
 // {"type": "image/jpeg", "data": "<base64>"}, which goes back as an image,
 // with the rest of the result as text.
 func (d Device) appToolResult(ctx context.Context, name string, args map[string]any) (*mcp.CallToolResult, any, error) {
+	ctx, cancel := context.WithTimeout(ctx, appWait(name))
+	defer cancel()
 	got, err := d.RunOnApp(ctx, name, args)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, nil, errWaiting
+	}
 	if err != nil {
 		return nil, nil, err
 	}
