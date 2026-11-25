@@ -194,7 +194,7 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	node := x.net
 	x.mu.Unlock()
 	if node == nil {
-		return "", errors.New("not on the network yet")
+		return "", errors.New("This device isn't on the network yet.")
 	}
 	switch name {
 	case "set": // changes only the fields given, e.g. {"label":"Gokul's Mac"}

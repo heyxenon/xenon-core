@@ -122,10 +122,10 @@ func (d Device) skillsOf(app string) skill.Source {
 // checkNames keeps the names the model gives inside the skills folder.
 func checkNames(n skillName) error {
 	if !nameRule.MatchString(n.App) {
-		return errors.New("an app name is lower-case words joined by hyphens, such as visual-studio-code")
+		return errors.New("An app name is lower-case words joined by hyphens, such as visual-studio-code.")
 	}
 	if !nameRule.MatchString(n.Skill) {
-		return errors.New("a skill name is lower-case words joined by hyphens, such as open-a-folder")
+		return errors.New("A skill name is lower-case words joined by hyphens, such as open-a-folder.")
 	}
 	return nil
 }

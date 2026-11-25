@@ -172,7 +172,7 @@ func plainFileError(err error, kind, given string) error {
 // it under.
 func Receive(folder, name string, body io.Reader) (string, error) {
 	if !plainName(name) {
-		return "", fmt.Errorf("%q is not a file name", name)
+		return "", fmt.Errorf("%q is not a file name.", name)
 	}
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return "", err

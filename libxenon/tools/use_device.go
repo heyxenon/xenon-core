@@ -82,7 +82,7 @@ func (d Device) online(ctx context.Context, name string) error {
 	case i < 0:
 		return fmt.Errorf("There is no device called %s.", name)
 	case !peers[i].Online:
-		return fmt.Errorf("%s is offline", name)
+		return fmt.Errorf("%s is offline.", name)
 	}
 	return nil
 }
