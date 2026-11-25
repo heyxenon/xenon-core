@@ -3,7 +3,6 @@
   "descriptions": {
     "androidtv": "Open an app on the TV by its name or package; returns the screen.",
     "wearos": "Open an app on the watch by its name.",
-    "macos": "Open an app by its name; returns its screen.",
   },
   "inputSchema": {
     "type": "object",
