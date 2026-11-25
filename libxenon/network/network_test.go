@@ -124,6 +124,12 @@ func TestOwnChangeReachesOnPeers(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("OnPeers never heard this device's own change")
 	}
+	one.SetState(func(s *State) { s.Sharing = true }) // the same again: nothing to tell
+	select {
+	case <-calls:
+		t.Fatal("OnPeers was called for a change that changed nothing")
+	case <-time.After(time.Second):
+	}
 }
 
 // startControl runs a control server and a relay inside the test, set up

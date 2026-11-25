@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"sync"
 )
 
@@ -31,13 +32,14 @@ func (n *Node) StateOf(device string) State {
 func (n *Node) SetState(change func(*State)) {
 	n.table.mu.Lock()
 	state := n.table.states[n.Name]
+	before := state
 	change(&state)
 	n.table.states[n.Name] = state
 	n.table.mu.Unlock()
-	select {
-	case n.table.stateArrived <- struct{}{}: // OnPeers hears this device's own change too
-	default:
+	if reflect.DeepEqual(state, before) { // nothing changed: nobody to tell
+		return
 	}
+	n.table.ring() // OnPeers hears this device's own change too
 	go n.tellAll(n.life)
 }
 
@@ -100,9 +102,15 @@ func (n *Node) setStateOf(device string, state State) {
 	n.table.mu.Lock()
 	defer n.table.mu.Unlock()
 	n.table.states[device] = state
+	n.table.ring()
+}
+
+// ring rings stateArrived, unless it rang and wasn't heard yet: one wake-up
+// reads every change since.
+func (t *table) ring() {
 	select {
-	case n.table.stateArrived <- struct{}{}:
-	default: // already rung, or nobody is watching
+	case t.stateArrived <- struct{}{}:
+	default:
 	}
 }
 

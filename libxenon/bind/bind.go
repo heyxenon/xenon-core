@@ -240,9 +240,6 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return "{}", err
 	case "leave":
 		return "{}", node.Leave(x.ctx, x.config)
-	case "state": // this device's own state, as the others see it, e.g. {"buddyFor":["iphone"],"sharing":true,…}
-		body, _ := json.Marshal(node.StateOf(node.Name))
-		return string(body), nil
 	case "pair": // e.g. {"device":"iphone","bluetooth":"iPhone"}; returns once accepted on both. With "buddy":"s26", that device pairs instead
 		var a struct{ Device, Bluetooth, Buddy string }
 		if err := json.Unmarshal([]byte(args), &a); err != nil {
