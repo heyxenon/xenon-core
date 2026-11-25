@@ -70,21 +70,18 @@ func (b *Buddy) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "This device isn't paired with "+target+".", http.StatusNotFound)
 		return
 	}
-	if !b.take(controller) {
-		http.Error(w, "Another device is pressing here now.", http.StatusConflict)
+	// Opened before answering, so a buddy that can't reach target or a device
+	// whose presser is off loses the race.
+	press, err := b.open(controller, target)
+	if errors.Is(err, errBusy) {
+		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	defer b.letGo(target)
-	press := b.self
-	if target != b.node.Name {
-		press = func(in Input) error { return b.Press(target, in) }
-	}
-	// Linked, or the presser checked, before answering, so a buddy that can't
-	// reach target or a device whose presser is off loses the race.
-	if err := press(Input{}); err != nil {
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}
+	defer b.letGo(target)
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -118,6 +115,27 @@ func (b *Buddy) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+var errBusy = errors.New("Another device is pressing here now.")
+
+// open makes controller the one pressing here and readies pressing on target:
+// this device itself, or one it is the Bluetooth keyboard of. An empty Input
+// links that keyboard, or checks the presser is on. On failure nothing stays
+// claimed.
+func (b *Buddy) open(controller, target string) (func(Input) error, error) {
+	if !b.take(controller) {
+		return nil, errBusy
+	}
+	press := b.self
+	if target != b.node.Name {
+		press = func(in Input) error { return b.Press(target, in) }
+	}
+	if err := press(Input{}); err != nil {
+		b.letGo(target)
+		return nil, err
+	}
+	return press, nil
 }
 
 // take makes controller the one pressing here, if nobody is.

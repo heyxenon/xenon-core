@@ -167,24 +167,13 @@ func (c *Controller) race(ctx context.Context, target string, to []string) (*web
 }
 
 // local is a self press: this device presses on target, on itself or as its
-// buddy, with serve's steps and no socket.
+// buddy, with no socket; Press sends each Input straight to it and Release
+// lets go.
 func (c *Controller) local(target string) error {
-	b := c.buddy
-	// 1. Claim this device, so nobody else presses here meanwhile.
-	if !b.take(c.node.Name) {
-		return errors.New("Another device is pressing here now.")
-	}
-	// 2. Press on itself, or as the target's Bluetooth keyboard.
-	press := b.self
-	if target != c.node.Name {
-		press = func(in Input) error { return b.Press(target, in) }
-	}
-	// 3. An empty Input links the keyboard, or checks the presser is on.
-	if err := press(Input{}); err != nil {
-		b.letGo(target)
+	press, err := c.buddy.open(c.node.Name, target)
+	if err != nil {
 		return err
 	}
-	// 4. Press sends each Input straight to press; Release lets go.
 	c.mu.Lock()
 	c.selfPresses[target] = press
 	c.mu.Unlock()
