@@ -47,7 +47,11 @@ func TestSkills(t *testing.T) {
 	if got := list(); len(got) != 0 {
 		t.Errorf("lists %q after the delete", got)
 	}
-	if _, _, err := d.deleteSkill(t.Context(), nil, name); err == nil {
-		t.Error("deleting it again passes")
+	want := "There is no skill called turn-on-wifi for settings."
+	if _, _, err := d.deleteSkill(t.Context(), nil, name); err == nil || err.Error() != want {
+		t.Errorf("deleting it again gave %v", err)
+	}
+	if _, _, err := d.readSkill(t.Context(), nil, name); err == nil || err.Error() != want {
+		t.Errorf("reading it after the delete gave %v", err)
 	}
 }

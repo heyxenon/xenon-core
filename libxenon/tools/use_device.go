@@ -33,8 +33,22 @@ func (d Device) useDevice(ctx context.Context, _ *mcp.CallToolRequest, in useDev
 		list, err := toolsOf(ctx, session)
 		return nil, list, err
 	}
-	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: in.Tool, Arguments: in.Arguments})
+	result, err := callTool(ctx, session, in)
 	return result, nil, err
+}
+
+// callTool runs one of a device's tools. MCP fails a tool the device doesn't
+// have with an error about the transport, so that one gets a sentence.
+func callTool(ctx context.Context, session *mcp.ClientSession, in useDeviceArgs) (*mcp.CallToolResult, error) {
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: in.Tool, Arguments: in.Arguments})
+	if err == nil {
+		return result, nil
+	}
+	list, listErr := toolsOf(ctx, session)
+	if listErr == nil && !slices.ContainsFunc(list.Tools, func(t *mcp.Tool) bool { return t.Name == in.Tool }) {
+		return nil, fmt.Errorf("%s has no tool called %s.", in.Device, in.Tool)
+	}
+	return nil, err
 }
 
 // open connects to a device's tools.
@@ -42,7 +56,11 @@ func (d Device) open(ctx context.Context, name string) (*mcp.ClientSession, erro
 	if err := d.online(ctx, name); err != nil {
 		return nil, err
 	}
-	return mcp.NewClient(&mcp.Implementation{Name: "xenon"}, nil).Connect(ctx, d.Reach(name), nil)
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "xenon"}, nil).Connect(ctx, d.Reach(name), nil)
+	if err != nil {
+		return nil, fmt.Errorf("%s didn't answer; xenon may not be running there.", name)
+	}
+	return session, nil
 }
 
 // online checks that a device is on the network now, so a device that's away
@@ -62,7 +80,7 @@ func (d Device) online(ctx context.Context, name string) error {
 	i := slices.IndexFunc(peers, func(p network.Peer) bool { return p.Name == name })
 	switch {
 	case i < 0:
-		return fmt.Errorf("no device named %q", name)
+		return fmt.Errorf("There is no device called %s.", name)
 	case !peers[i].Online:
 		return fmt.Errorf("%s is offline", name)
 	}

@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"slices"
 	"testing"
 
@@ -49,5 +50,39 @@ func TestServer(t *testing.T) {
 	}
 	if _, err := Server(Device{Platform: network.Android, AppTools: []string{"device_state", "fly"}}); err == nil {
 		t.Error("an app tool not in the catalogue was accepted")
+	}
+}
+
+// Arguments that don't fit a tool's schema come back as a sentence saying
+// what the argument takes.
+func TestPlainArguments(t *testing.T) {
+	answer := func(context.Context, string, map[string]any) (map[string]any, error) { return map[string]any{}, nil }
+	s, err := Server(Device{Platform: network.Android, AppTools: []string{"tap", "tap_at", "swipe"}, RunOnApp: answer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, server := mcp.NewInMemoryTransports()
+	if _, err := s.Connect(t.Context(), server, nil); err != nil {
+		t.Fatal(err)
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), client, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"tap_at", map[string]any{"x": 1500, "y": 10}, "x is 0 to 1000."},
+		{"tap_at", map[string]any{"x": "left", "y": 10}, "x is 0 to 1000."},
+		{"swipe", map[string]any{"direction": "sideways"}, "direction is up, down, left or right."},
+		{"tap", map[string]any{}, "ref is missing."},
+		{"tap", map[string]any{"ref": "e1", "twice": true}, "There is no argument called twice."},
+	} {
+		res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: c.tool, Arguments: c.args})
+		if err != nil || !res.IsError || res.Content[0].(*mcp.TextContent).Text != c.want {
+			t.Errorf("%s %v gave %+v, %v; want %q", c.tool, c.args, res.Content, err, c.want)
+		}
 	}
 }

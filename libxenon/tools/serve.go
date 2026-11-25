@@ -98,6 +98,7 @@ func Server(d Device) (*mcp.Server, error) {
 		}
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "xenon"}, nil)
+	s.AddReceivingMiddleware(plainArguments)
 	for _, e := range catalogue {
 		if !slices.Contains(e.Platforms, d.Platform) {
 			continue

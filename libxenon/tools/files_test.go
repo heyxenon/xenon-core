@@ -69,9 +69,12 @@ func TestSendFilesChecksFirst(t *testing.T) {
 		Allow: func(context.Context, string) error { return errors.New("Xenon needs files") },
 	}
 	os.WriteFile(filepath.Join(d.Files, "notes.txt"), nil, 0o644)
-	for _, bad := range []string{filepath.Join(t.TempDir(), "notes.txt"), "missing.txt"} {
+	for bad, want := range map[string]string{
+		filepath.Join(t.TempDir(), "notes.txt"): "Xenon needs files",
+		"missing.txt":                           "There is no file called missing.txt in xenon's folder.",
+	} {
 		_, _, err := d.sendFiles(t.Context(), nil, sendFilesArgs{Files: []string{"notes.txt", bad}, To: "phone"})
-		if err == nil || sent != 0 {
+		if err == nil || err.Error() != want || sent != 0 {
 			t.Errorf("sending %s gave %v after %d files", bad, err, sent)
 		}
 	}

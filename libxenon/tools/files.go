@@ -62,7 +62,7 @@ func (d Device) listFiles(ctx context.Context, _ *mcp.CallToolRequest, in listFi
 	}
 	entries, err := os.ReadDir(folder)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, plainFileError(err, "folder", in.Path)
 	}
 	files := make([]file, 0, len(entries))
 	for _, e := range entries {
@@ -114,7 +114,7 @@ func (d Device) resolveFiles(ctx context.Context, files []string) ([]string, err
 			return nil, err
 		}
 		if _, err := os.Stat(path); err != nil {
-			return nil, err
+			return nil, plainFileError(err, "file", file)
 		}
 		paths[i] = path
 	}
@@ -149,6 +149,22 @@ func (d Device) resolve(ctx context.Context, path string) (string, error) {
 		return "", err
 	}
 	return path, nil
+}
+
+// plainFileError says in a sentence what went wrong with a path the model
+// gave, naming it as the model did rather than by its place on disk.
+func plainFileError(err error, kind, given string) error {
+	where := fmt.Sprintf("called %s in xenon's folder", given)
+	if filepath.IsAbs(given) {
+		where = "at " + given
+	}
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("There is no %s %s.", kind, where)
+	case errors.Is(err, fs.ErrPermission):
+		return fmt.Errorf("Xenon isn't allowed to read the %s %s.", kind, where)
+	}
+	return err
 }
 
 // Receive keeps a file another device sent in folder, under its own name or,
