@@ -30,8 +30,9 @@ type Host interface {
 	// Radio has this device's Bluetooth do op, a control.Op as JSON, and
 	// returns when it is done.
 	Radio(op string) error
-	// Press presses input, a control.Input as JSON, on this device, and
-	// returns when it is done.
+	// Press presses input, a control.Input as JSON, on this device, in the
+	// order given. It may return before the press is done: Android's queues
+	// it on its main thread.
 	Press(input string) error
 	// Frame shows the next frame of device's screen, which this device
 	// watches: H.264 in Annex B for the app to decode. It is called from one
