@@ -17,8 +17,6 @@ import (
 	_ "time/tzdata" // iOS has no tz database Go can read
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"google.golang.org/adk/v2/tool"
-	"google.golang.org/adk/v2/tool/mcptoolset"
 
 	"github.com/heyxenon/xenon/libxenon"
 	"github.com/heyxenon/xenon/libxenon/network"
@@ -108,12 +106,8 @@ func (x *Xenon) newAgent(c thinking.Config, d device) (*thinking.Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	own, err := mcptoolset.New(mcptoolset.Config{Transport: ownTools{x}})
-	if err != nil {
-		return nil, err
-	}
 	c.Dir, c.Zone, c.Model = d.Dir, zone, d.Model
-	c.Toolsets = []tool.Toolset{own}
+	c.Tools = ownTools{x}
 	c.EssentialTools = tools.Names(tools.Essential)
 	c.StandardTools = tools.Names(tools.Essential, tools.Standard)
 	return thinking.New(c)

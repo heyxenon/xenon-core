@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
@@ -40,7 +41,19 @@ func (f *fake) GenerateContent(_ context.Context, req *model.LLMRequest, _ bool)
 }
 
 func testConfig(t *testing.T) Config {
-	return Config{CompactTokens: 5000, CompactAt: 0.5, KeptEvents: 2, Steps: 5, SilenceSeconds: 60, Dir: t.TempDir(), Zone: time.UTC}
+	noTools := mcp.NewServer(&mcp.Implementation{Name: "none"}, nil)
+	return Config{CompactTokens: 5000, CompactAt: 0.5, KeptEvents: 2, Steps: 5, SilenceSeconds: 60, Dir: t.TempDir(), Zone: time.UTC, Tools: served{noTools}}
+}
+
+// served reaches a server's tools in memory, on a new connection each time.
+type served struct{ server *mcp.Server }
+
+func (s served) Connect(ctx context.Context) (mcp.Connection, error) {
+	client, server := mcp.NewInMemoryTransports()
+	if _, err := s.server.Connect(ctx, server, nil); err != nil {
+		return nil, err
+	}
+	return client.Connect(ctx)
 }
 
 func ask(t *testing.T, a *Agent, text string) (string, error) {
