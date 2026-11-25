@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"iter"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,10 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/session"
-	"google.golang.org/adk/v2/session/database"
 	"google.golang.org/genai"
-
-	"github.com/heyxenon/xenon/libxenon/internal/sqlite"
 )
 
 // fake streams "Hel", "lo", then the full "Hello", like a real model, or
@@ -44,9 +40,9 @@ func (f *fake) GenerateContent(_ context.Context, req *model.LLMRequest, _ bool)
 	}
 }
 
-func testConfig(t *testing.T) Config {
+func testConfig() Config {
 	noTools := mcp.NewServer(&mcp.Implementation{Name: "none"}, nil)
-	return Config{CompactTokens: 5000, CompactAt: 0.5, KeptEvents: 2, Steps: 5, SilenceSeconds: 60, Dir: t.TempDir(), Zone: time.UTC, Tools: served{noTools}}
+	return Config{CompactTokens: 5000, CompactAt: 0.5, KeptEvents: 2, Steps: 5, SilenceSeconds: 60, Chats: session.InMemoryService(), Zone: time.UTC, Tools: served{noTools}}
 }
 
 // served reaches a server's tools in memory, on a new connection each time.
@@ -72,7 +68,7 @@ func answer(t *testing.T, a *Agent, m Message) (string, error) {
 }
 
 func TestChatSurvivesRestart(t *testing.T) {
-	c := testConfig(t)
+	c := testConfig()
 	a, err := newAgent(c, &fake{}, nil, 10000, persona)
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +93,7 @@ func TestChatSurvivesRestart(t *testing.T) {
 // A failed turn tried again with the same message stores it once, and a
 // message already answered isn't answered again.
 func TestRetryGoesByMessageID(t *testing.T) {
-	c := testConfig(t)
+	c := testConfig()
 	llm := &fake{fail: true}
 	a, err := newAgent(c, llm, nil, 10000, persona)
 	if err != nil {
@@ -118,7 +114,7 @@ func TestRetryGoesByMessageID(t *testing.T) {
 		t.Fatalf("answering it again got %q, %v; want nothing", reply, err)
 	}
 
-	got, err := a.chats.Get(t.Context(), &session.GetRequest{AppName: appName, UserID: userID, SessionID: "c1"})
+	got, err := a.config.Chats.Get(t.Context(), &session.GetRequest{AppName: AppName, UserID: UserID, SessionID: "c1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,51 +126,6 @@ func TestRetryGoesByMessageID(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("chat has %d user messages, want 1", n)
-	}
-}
-
-// chats.db makes a second writer wait up to 5 seconds, and keeps events in the
-// order of their times within one second.
-func TestChatsDBSettings(t *testing.T) {
-	db, err := sqlite.Open(filepath.Join(t.TempDir(), "chats.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var wait int
-	if err := db.Raw("PRAGMA busy_timeout").Scan(&wait).Error; err != nil || wait != 5000 {
-		t.Errorf("busy_timeout is %d, %v", wait, err)
-	}
-
-	chats, err := database.NewSessionServiceFromDB(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := database.AutoMigrate(chats); err != nil {
-		t.Fatal(err)
-	}
-	made, err := chats.Create(t.Context(), &session.CreateRequest{AppName: appName, UserID: userID, SessionID: "c1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	second := time.Date(2026, 11, 25, 8, 44, 22, 0, time.UTC)
-	for _, ms := range []int{150, 0, 100} {
-		at := second.Add(time.Duration(ms) * time.Millisecond)
-		e := session.NewEvent(t.Context(), "")
-		e.Author, e.Timestamp, e.Content = appName, at, genai.NewContentFromText(at.Format(".000"), genai.RoleModel)
-		if err := chats.AppendEvent(t.Context(), made.Session, e); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got, err := chats.Get(t.Context(), &session.GetRequest{AppName: appName, UserID: userID, SessionID: "c1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var order []string
-	for e := range got.Session.Events().All() {
-		order = append(order, e.Content.Parts[0].Text)
-	}
-	if want := []string{".000", ".100", ".150"}; !slices.Equal(order, want) {
-		t.Errorf("the events come in the order %q, want %q", order, want)
 	}
 }
 
@@ -207,7 +158,7 @@ func TestOnlyTextStreams(t *testing.T) {
 		{"a reply in pieces", &fake{}, []string{"Hel", "lo"}},
 		{"a tool call in a piece", &teller{}, []string{"Let me look."}},
 	} {
-		c := testConfig(t)
+		c := testConfig()
 		c.Tools = served{phoneTools(t)}
 		a, err := newAgent(c, tc.llm, nil, 100000, persona)
 		if err != nil {
@@ -250,4 +201,36 @@ func (t *teller) GenerateContent(context.Context, *model.LLMRequest, bool) iter.
 			yield(&model.LLMResponse{Content: looking, TurnComplete: true}, nil)
 		}
 	}
+}
+
+// A reply is stored after the last of its pieces streamed, so whoever hears
+// of both shows the stored reply last.
+func TestRepliesAreStoredAfterTheyStream(t *testing.T) {
+	var log []string
+	c := testConfig()
+	c.Chats = logged{Service: c.Chats, log: &log}
+	a, err := newAgent(c, &fake{}, nil, 10000, persona)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = a.Answer(t.Context(), "c1", []Message{{"m1", "hi"}}, func(parts []*genai.Part) {
+		log = append(log, "streamed "+parts[0].Text)
+	})
+	want := []string{"streamed Hel", "streamed lo", "stored Hello"}
+	if err != nil || !slices.Equal(log, want) {
+		t.Errorf("got %q, %v; want %q", log, err, want)
+	}
+}
+
+// logged is a store of chats that notes in log each reply it stores.
+type logged struct {
+	session.Service
+	log *[]string
+}
+
+func (l logged) AppendEvent(ctx context.Context, s session.Session, e *session.Event) error {
+	if e.Author == AppName && !e.Partial {
+		*l.log = append(*l.log, "stored "+e.Content.Parts[0].Text)
+	}
+	return l.Service.AppendEvent(ctx, s, e)
 }

@@ -5,8 +5,6 @@ import (
 	"context"
 	_ "embed"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -19,17 +17,16 @@ import (
 	"google.golang.org/adk/v2/runner"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/session/compaction"
-	"google.golang.org/adk/v2/session/database"
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/adk/v2/tool/mcptoolset"
 	"google.golang.org/genai"
-
-	"github.com/heyxenon/xenon/libxenon/internal/sqlite"
 )
 
+// AppName and UserID are what ADK files the chats under, the app and the
+// one person whose network it is, and AppName also authors xenon's replies.
 const (
-	appName = "xenon"
-	userID  = "user"
+	AppName = "xenon"
+	UserID  = "user"
 )
 
 var (
@@ -41,10 +38,9 @@ var (
 
 var errIdle = errors.New("model stopped responding")
 
-// Agent answers messages with one model and keeps chats in <dir>/chats.db.
+// Agent answers messages with one model and keeps the chats in Config.Chats.
 type Agent struct {
 	config Config
-	chats  session.Service
 	runner *runner.Runner
 }
 
@@ -65,7 +61,7 @@ func New(c Config) (*Agent, error) {
 // picks the tools the model gets.
 func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window int, prompt string) (*Agent, error) {
 	kept := &pictures{}
-	client := mcp.NewClient(&mcp.Implementation{Name: appName}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: AppName}, nil)
 	client.AddSendingMiddleware(kept.keep)
 	tools, err := mcptoolset.New(mcptoolset.Config{Client: client, Transport: c.Tools})
 	if err != nil {
@@ -76,7 +72,7 @@ func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window 
 		tools = tool.FilterToolset(tools, tool.AllowedToolsPredicate(allowed))
 	}
 	xenon, err := llmagent.New(llmagent.Config{
-		Name:                  appName,
+		Name:                  AppName,
 		Model:                 llm,
 		GenerateContentConfig: gen,
 		Toolsets:              []tool.Toolset{tools},
@@ -87,24 +83,10 @@ func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window 
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(c.Dir, 0o700); err != nil {
-		return nil, err
-	}
-	db, err := sqlite.Open(filepath.Join(c.Dir, "chats.db"))
-	if err != nil {
-		return nil, err
-	}
-	chats, err := database.NewSessionServiceFromDB(db)
-	if err != nil {
-		return nil, err
-	}
-	if err := database.AutoMigrate(chats); err != nil {
-		return nil, err
-	}
 	r, err := runner.New(runner.Config{
-		AppName:           appName,
+		AppName:           AppName,
 		Agent:             xenon,
-		SessionService:    chats,
+		SessionService:    c.Chats,
 		AutoCreateSession: true,
 		Compaction: &compaction.Config{
 			// Every request resends the chat, so compact early even with a large window.
@@ -115,7 +97,7 @@ func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window 
 	if err != nil {
 		return nil, err
 	}
-	return &Agent{config: c, chats: chats, runner: r}, nil
+	return &Agent{config: c, runner: r}, nil
 }
 
 // Message is something the person said, whose ID keeps it from being stored
@@ -151,10 +133,10 @@ func (a *Agent) Answer(ctx context.Context, chat string, messages []Message, onP
 	// With nothing new to store, the turn answers what the chat holds.
 	var said *genai.Content
 	if len(fresh) > 0 {
-		said = content(time.Now().In(a.config.Zone), fresh)
+		said = Content(time.Now().In(a.config.Zone), fresh)
 	}
 	run := agent.RunConfig{StreamingMode: agent.StreamingModeSSE, MaxLLMCalls: a.config.Steps}
-	for e, err := range a.runner.Run(ctx, userID, chat, said, run) {
+	for e, err := range a.runner.Run(ctx, UserID, chat, said, run) {
 		idle.Reset(timeout)
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
@@ -165,7 +147,7 @@ func (a *Agent) Answer(ctx context.Context, chat string, messages []Message, onP
 		if failed(e) {
 			return errors.New(strings.TrimSpace(e.ErrorCode + " " + e.ErrorMessage))
 		}
-		if e.Partial && e.Author == appName && e.Content != nil {
+		if e.Partial && e.Author == AppName && e.Content != nil {
 			if pieces := textAndThoughts(e.Content.Parts); len(pieces) > 0 {
 				onParts(pieces)
 			}
@@ -182,7 +164,7 @@ func textAndThoughts(parts []*genai.Part) []*genai.Part {
 
 // events lists what chat holds; a chat not started yet holds nothing.
 func (a *Agent) events(ctx context.Context, chat string) ([]*session.Event, error) {
-	got, err := a.chats.Get(ctx, &session.GetRequest{AppName: appName, UserID: userID, SessionID: chat})
+	got, err := a.config.Chats.Get(ctx, &session.GetRequest{AppName: AppName, UserID: UserID, SessionID: chat})
 	if errors.Is(err, session.ErrNotFound) {
 		return nil, nil
 	}
@@ -192,9 +174,9 @@ func (a *Agent) events(ctx context.Context, chat string) ([]*session.Event, erro
 	return slices.Collect(got.Session.Events().All()), nil
 }
 
-// content is what the person tells the model in one turn: the time, then
+// Content is what the person tells the model in one turn: the time, then
 // each message in a part of its own that carries the message's ID.
-func content(now time.Time, messages []Message) *genai.Content {
+func Content(now time.Time, messages []Message) *genai.Content {
 	// Timestamp the turn, not the system prompt, so the prompt stays cacheable.
 	parts := []*genai.Part{genai.NewPartFromText(stamp(now))}
 	for _, m := range messages {
@@ -203,9 +185,9 @@ func content(now time.Time, messages []Message) *genai.Content {
 	return genai.NewContentFromParts(parts, genai.RoleUser)
 }
 
-// said lists the messages a stored event holds: none unless the person
+// Said lists the messages a stored event holds: none unless the person
 // said them.
-func said(e *session.Event) []Message {
+func Said(e *session.Event) []Message {
 	if e.Author != "user" || e.Content == nil {
 		return nil
 	}
@@ -222,7 +204,7 @@ func said(e *session.Event) []Message {
 func unstored(events []*session.Event, messages []Message) []Message {
 	stored := map[string]bool{}
 	for _, e := range events {
-		for _, m := range said(e) {
+		for _, m := range Said(e) {
 			stored[m.ID] = true
 		}
 	}
@@ -236,7 +218,7 @@ func answered(events []*session.Event) bool {
 		if e.Actions.Compaction != nil {
 			continue
 		}
-		return e.Author == appName && e.IsFinalResponse() && !failed(e)
+		return e.Author == AppName && e.IsFinalResponse() && !failed(e)
 	}
 	return true // nothing has been said
 }

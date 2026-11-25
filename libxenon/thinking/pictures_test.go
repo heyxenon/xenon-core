@@ -58,7 +58,7 @@ func (l *looker) GenerateContent(_ context.Context, req *model.LLMRequest, _ boo
 // image after the tool's result.
 func TestModelSeesToolPictures(t *testing.T) {
 	jpeg := []byte{0xff, 0xd8, 0xff}
-	c := testConfig(t)
+	c := testConfig()
 	c.Tools = served{phoneTools(t)}
 	llm := &looker{}
 	a, err := newAgent(c, llm, nil, 100000, persona)
