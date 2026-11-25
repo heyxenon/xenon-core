@@ -1,6 +1,10 @@
 package tools
 
 import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -46,6 +50,9 @@ func TestSkills(t *testing.T) {
 	}
 	if got := list(); len(got) != 0 {
 		t.Errorf("lists %q after the delete", got)
+	}
+	if _, err := os.Stat(filepath.Join(d.Skills, name.App)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the app's empty folder stays: %v", err)
 	}
 	want := "There is no skill called turn-on-wifi for settings."
 	if _, _, err := d.deleteSkill(t.Context(), nil, name); err == nil || err.Error() != want {
