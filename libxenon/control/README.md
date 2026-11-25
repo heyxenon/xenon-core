@@ -10,38 +10,72 @@ There are three roles:
 - **target**: the device being pressed on.
 - **buddy**: a device acting as the target's Bluetooth keyboard and mouse, for a target that can't press on itself (an iPhone).
 
+The four ways a press reaches the target:
+
 ```
-case 1:  controller ──Input──► buddy: hid.go → Radio ──Bluetooth──► target (just its OS)
-case 2:  controller ──Input──► target: its app presses on itself (Android accessibility, Mac CGEvent)
+controller ──socket──► target                      it presses on itself (Android Accessibility, Mac CGEvent)
+controller ──socket──► buddy ──Bluetooth──► target  it can't (iPhone)
+controller = buddy ───────────Bluetooth──► target  no socket
+controller = target                                 no socket: presses on itself
 ```
 
 - **`Input` (`input.go`)** is the one language between devices.
   - x and y are 0..1 of the target's real screen, and keys go by name.
   - It's sent as JSON over one open connection. There's no binary encoding.
 - **The controller** turns its own events into `Input`. It removes its own letterbox bars first, because only it knows where the picture sits in its window.
-- **The pressing device** takes the input, keeps one controller at a time, and sets `ControlledBy`. Then it presses on itself (case 2) or translates for Bluetooth (case 1). Which one is a single "is the target me?" check.
-- **Radio** is the app's Bluetooth code: `Radio.kt` on Android, `Radio.swift` on Mac. Go can't reach Bluetooth, so it gives the app small orders: pair, connect, send these bytes, disconnect, forget. The app decides nothing.
+- **The pressing device** keeps one controller at a time (`ControlledBy`), then presses on itself or translates for Bluetooth. Which one is a single "is the target me?" check.
+- **Radio** is the app's Bluetooth code: `Radio.kt` on Android, `Radio.swift` on Mac. Go can't reach Bluetooth, so it gives the app small orders: pair, link, send these bytes, unlink, forget. The app decides nothing.
 - **No rotation in State.** An iPhone maps the absolute pointer's 0..1 to its screen as the person sees it, upright or turned (tested). Pair iPhones with touch for that pointer. The mouse lands only roughly, because the iPhone speeds it up on fast moves and the screen's turn swaps its range, so it's a fallback.
 
 ## Who presses
 
 ```
 Controller.Control(target)
-  Route (network/control.go): to = [target, if it presses itself] + its buddies, the linked one first
-  target first? ── start([target]) ── fails ──► start(buddies)                     self press first
-start(to)
-  this device in to? ── local: no socket ── fails ──► the others in to             self press
-  else race(to): dial them all, the first to answer wins ──► socket ──► its serve
-serve (far end) or local (this device): the same steps
-  take ──► press = self (target is me) | Press (as its buddy) ──► press(Input{}) ──► each Input ──► letGo
+└─ route (route.go), from every device's state
+   ├─ someone presses on target now ──► "s26 is pressing on iphone now"
+   ├─ nothing can ────────────────────► "nothing can press on iphone now"
+   └─ tries, in order; the first that works wins
+      1. the target, if it presses on itself ── socket ──► its serve   (this device: local, no socket)
+      2. this device, as the target's buddy ──► local, no socket
+      3. its other buddies, the linked one first: race, the first to answer wins ── socket ──► its serve
+
+serve (far end) or local (this device)
+└─ serve only: not the target, nor paired with it ──► "This device isn't paired with iphone."
+   └─ open: take ── busy ──► "Another device is pressing here now."
+      └─ press(Input{}): links Bluetooth, or checks the Presser ── fails ──► refuses; the next try goes on
+         └─ each Input ──► press, until Release, the socket closes, 15 s without pongs, or 64 behind
+            └─ letGo: every key and finger up, unlink, ControlledBy = ""
 ```
 
-- **Self press** is the device that presses being this one: on itself (`self`, its Presser) or as the
-  target's buddy (`Press`, Bluetooth). `local` does it with no socket; `Press` and `Release` find it in `own`.
-- **`take`** claims the presser for one controller (`ControlledBy`); a second hears it is busy.
-- **`press(Input{})`** presses nothing: it links the Bluetooth keyboard, or fails when the Presser is
-  off, so a device that can't press refuses before control starts and the next one is tried.
-- **`letGo`** lets go of every key and finger, drops the link and frees `ControlledBy`.
+- **Self press**: the device that presses is this one, on itself (`self`, its Presser) or as the target's
+  buddy (`Press`, Bluetooth). `local` does it with no socket; `Press` and `Release` find it in `selfPresses`.
+- **Pings**: both ends of a socket ping every 5 s and close after 10 s without an answer. tsnet alone
+  notices a device that dropped off only after about two hours, and a buddy would hold keys down that long.
+- **Idle link**: a buddy unlinks after 2 minutes without a press, so the target has its own keyboard back;
+  the next press links again.
+- **Stop**: the app stopping releases every target, and the buddy unlinks and closes its pairings file.
+
+## Pairing
+
+```
+call("pair", {"device":"iphone","bluetooth":"iPhone","buddy":"s26"})   from any device
+└─ Buddy.Pair(device, bluetooth, via "s26")
+   ├─ via is this device, or none ──► pairs here
+   └─ via is another ──► POST /pair/iphone on s26, up to 3 min ──► pairs there
+pairs here: no Bluetooth name ──► "Enter the Bluetooth name of iphone to pair with it."
+            else Radio pair ──► the person accepts on both ──► control.db ──► BuddyFor in State
+call("forget", …): the same through POST /forget/iphone; the pairing goes even if Bluetooth won't let go
+```
+
+## Control view
+
+`ViewOf` (`view.go`) builds each device's two lists from everyone's State; the apps only draw them.
+
+- **Controls this device** (`controlling`): its paired buddies, with who is pressing through each now;
+  for an iPhone or iPad, also every online buddy it could pair with.
+- **This device controls** (`controlled`): the devices it is the buddy of; for a buddy, also every online
+  iPhone or iPad it could be the buddy of.
+- An iPhone or iPad with no paired buddy gets the hint "Pair at least one."
 
 ## hid.go
 
