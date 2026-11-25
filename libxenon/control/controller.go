@@ -37,19 +37,22 @@ func NewController(node *network.Node, buddy *Buddy, ended func(target string)) 
 	return &Controller{node: node, buddy: buddy, ended: ended, conns: map[string]*websocket.Conn{}, own: map[string]func(Input) error{}}
 }
 
-// Control starts pressing on target through whichever device Route names
+// Control starts pressing on target through whichever device route names
 // first answers.
 func (c *Controller) Control(ctx context.Context, target string) error {
-	to, by, err := c.node.Route(ctx, target)
-	switch {
-	case err != nil:
+	peers, err := c.node.Peers(ctx)
+	if err != nil {
 		return err
+	}
+	me := network.Peer{Name: c.node.Name, Online: true, State: c.node.StateOf(c.node.Name)}
+	to, by := route(target, append(peers, me))
+	switch {
 	case by != "":
 		return fmt.Errorf("%s is pressing on %s now", by, target)
 	case len(to) == 0:
 		return fmt.Errorf("nothing can press on %s now", target)
 	}
-	// Self press: Route lists a target that presses on itself first, and it
+	// Self press: route lists a target that presses on itself first, and it
 	// is tried alone; its buddies press for it only if it can't.
 	if to[0] == target {
 		err := c.start(ctx, target, []string{target})
