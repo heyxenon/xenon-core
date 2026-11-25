@@ -14,5 +14,7 @@
     "additionalProperties": false,
   },
   "whileLocked": true,
+  // The app stops a command after two minutes, so Go waits a little longer.
+  "waitSeconds": 150,
   "platforms": ["macos", "windows", "linux"],
 }

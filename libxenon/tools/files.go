@@ -60,7 +60,7 @@ func (d Device) listFiles(ctx context.Context, _ *mcp.CallToolRequest, in listFi
 	if err != nil {
 		return nil, nil, err
 	}
-	entries, err := os.ReadDir(folder)
+	entries, err := readWithinLimit(os.ReadDir, folder)
 	if err != nil {
 		return nil, nil, plainFileError(err, "folder", in.Path)
 	}
@@ -113,7 +113,7 @@ func (d Device) resolveFiles(ctx context.Context, files []string) ([]string, err
 		if err != nil {
 			return nil, err
 		}
-		if _, err := os.Stat(path); err != nil {
+		if _, err := readWithinLimit(os.Stat, path); err != nil {
 			return nil, plainFileError(err, "file", file)
 		}
 		paths[i] = path
