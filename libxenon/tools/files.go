@@ -80,28 +80,46 @@ func (d Device) listFiles(ctx context.Context, _ *mcp.CallToolRequest, in listFi
 	return nil, fileList{Files: files[:min(len(files), listed)], Total: len(files)}, nil
 }
 
-// sendFiles sends files, one by one, to another device's xenon folder.
+// sendFiles sends files to another device's xenon folder. It checks every
+// file first, so a bad one stops the send before any file goes.
 func (d Device) sendFiles(ctx context.Context, _ *mcp.CallToolRequest, in sendFilesArgs) (*mcp.CallToolResult, any, error) {
 	if err := d.online(ctx, in.To); err != nil {
 		return nil, nil, err
 	}
+	paths, err := d.resolveFiles(ctx, in.Files)
+	if err != nil {
+		return nil, nil, err
+	}
 	var list sentList
-	for _, path := range in.Files {
+	for i, path := range paths {
 		as, err := d.sendFile(ctx, in.To, path)
 		if err != nil {
 			return nil, nil, err
 		}
-		list.Sent = append(list.Sent, sentFile{File: path, As: as})
+		list.Sent = append(list.Sent, sentFile{File: in.Files[i], As: as})
 	}
 	return nil, list, nil
 }
 
+// resolveFiles resolves every path, asking the gate for any outside the xenon
+// folder, and checks that each file is there.
+func (d Device) resolveFiles(ctx context.Context, files []string) ([]string, error) {
+	paths := make([]string, len(files))
+	for i, file := range files {
+		path, err := d.resolve(ctx, file)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := os.Stat(path); err != nil {
+			return nil, err
+		}
+		paths[i] = path
+	}
+	return paths, nil
+}
+
 // sendFile sends one file and returns its name on the other device.
 func (d Device) sendFile(ctx context.Context, device, path string) (string, error) {
-	path, err := d.resolve(ctx, path)
-	if err != nil {
-		return "", err
-	}
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err
