@@ -50,12 +50,12 @@ func TestTwoDevices(t *testing.T) {
 		t.Fatalf("%s says its state is %+v", two.Name, state)
 	}
 
-	said := get(t, one.ts.HTTPClient(), "http://"+two.Name+":8790/")
+	said := get(t, one.HTTPClient(), "http://"+two.Name+":8790/")
 	if said != "hello "+one.Name {
 		t.Fatalf("%s answered %q", two.Name, said)
 	}
 	_, ip6 := two.ts.TailscaleIPs()
-	said = get(t, one.ts.HTTPClient(), "http://"+netip.AddrPortFrom(ip6, 8790).String()+"/")
+	said = get(t, one.HTTPClient(), "http://"+netip.AddrPortFrom(ip6, 8790).String()+"/")
 	if said != "hello "+one.Name {
 		t.Fatalf("%s answered %q on its IPv6 address", two.Name, said)
 	}
