@@ -100,6 +100,9 @@ func (s *Screen) count(pc *webrtc.PeerConnection) bool {
 		return false
 	}
 	s.watchers[pc] = true
+	if s.idle != nil {
+		s.idle.Stop()
+	}
 	if len(s.watchers) == 1 {
 		s.told("encode", map[string]bool{"on": true})
 	}
@@ -112,7 +115,11 @@ func (s *Screen) count(pc *webrtc.PeerConnection) bool {
 			delete(s.watchers, pc)
 			if len(s.watchers) == 0 {
 				s.told("encode", map[string]bool{"on": false})
-				time.AfterFunc(idleShare, s.unshare)
+				if s.idle == nil {
+					s.idle = time.AfterFunc(idleShare, s.unshare)
+				} else {
+					s.idle.Reset(idleShare)
+				}
 			}
 		}
 		s.mu.Unlock()
