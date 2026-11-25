@@ -10,21 +10,12 @@
         "type": "array",
         "description": "The actions in order, each an object with one of the step names above and its value.",
         "minItems": 1,
+        // The steps differ per platform, so only the descriptions name them.
         "items": {
           "type": "object",
-          "properties": {
-            "tap": {"type": "string"},
-            "type": {"type": "string"},
-            "press_key": {"type": "string"},
-            "swipe": {"type": "string"},
-            "scroll": {"type": "string"},
-            "open_app": {"type": "string"},
-            "focus_window": {"type": "string"},
-            "wait_for": {"type": "string"},
-          },
+          "additionalProperties": {"type": "string"},
           "minProperties": 1,
           "maxProperties": 1,
-          "additionalProperties": false,
         },
       },
     },
