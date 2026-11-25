@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/session"
+	"google.golang.org/adk/v2/session/database"
 	"google.golang.org/genai"
 )
 
@@ -119,6 +120,63 @@ func TestRetryDoesNotDuplicateMessage(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("chat has %d user messages, want 1", n)
+	}
+}
+
+// chats.db makes a second writer wait up to 5 seconds, and keeps events in the
+// order of their times within one second.
+func TestChatsDBSettings(t *testing.T) {
+	db, err := openChats(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wait int
+	if err := db.Raw("PRAGMA busy_timeout").Scan(&wait).Error; err != nil || wait != 5000 {
+		t.Errorf("busy_timeout is %d, %v", wait, err)
+	}
+
+	chats, err := database.NewSessionServiceFromDB(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.AutoMigrate(chats); err != nil {
+		t.Fatal(err)
+	}
+	made, err := chats.Create(t.Context(), &session.CreateRequest{AppName: appName, UserID: userID, SessionID: "c1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := time.Date(2026, 11, 25, 8, 44, 22, 0, time.UTC)
+	for _, ms := range []int{150, 0, 100} {
+		at := second.Add(time.Duration(ms) * time.Millisecond)
+		e := session.NewEvent(t.Context(), "")
+		e.Author, e.Timestamp, e.Content = appName, at, genai.NewContentFromText(at.Format(".000"), genai.RoleModel)
+		if err := chats.AppendEvent(t.Context(), made.Session, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := chats.Get(t.Context(), &session.GetRequest{AppName: appName, UserID: userID, SessionID: "c1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for e := range got.Session.Events().All() {
+		order = append(order, e.Content.Parts[0].Text)
+	}
+	if want := []string{".000", ".100", ".150"}; !slices.Equal(order, want) {
+		t.Errorf("the events come in the order %q, want %q", order, want)
+	}
+}
+
+func TestSQLiteURI(t *testing.T) {
+	for _, c := range []struct{ path, want string }{
+		{"/data/user/0/dev.xenon/files/chats.db", "file:/data/user/0/dev.xenon/files/chats.db"},
+		{"C:/Users/Foo/AppData/Roaming/xenon/chats.db", "file:C:/Users/Foo/AppData/Roaming/xenon/chats.db"}, // as filepath.ToSlash leaves it on Windows
+		{"/home/Foo Bar/xenon/chats.db", "file:/home/Foo%20Bar/xenon/chats.db"},
+	} {
+		if got, want := sqliteURI(c.path), c.want+"?"+sqliteSettings; got != want {
+			t.Errorf("sqliteURI(%q) = %q, want %q", c.path, got, want)
+		}
 	}
 }
 
