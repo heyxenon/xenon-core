@@ -48,26 +48,25 @@ func after(events session.Events, t time.Time) time.Time {
 	return last.Add(time.Microsecond)
 }
 
-// afterStore hears of each event the agent stores. The app hears of what
-// it shows, and a chat's first message titles the chat. A title that fails
-// to be kept doesn't fail the turn; the chat's next message titles it.
+// afterStore doesn't fail the turn when a title isn't kept: the chat's next
+// message titles it.
 func (c *Chats) afterStore(ctx context.Context, chat string, e *session.Event) {
+	c.noteStored(chat, e)
+	if said := thinking.Said(e); len(said) > 0 && c.titleByFirstMessage(ctx, chat, said[0].Text) {
+		c.tellList(ctx)
+	}
 	if entry, ok := shown(e); ok {
 		c.config.Tell("history", historyNews{Chat: chat, Entries: []Entry{entry}})
 	}
-	said := thinking.Said(e)
-	if len(said) == 0 {
-		return
-	}
-	if c.titleByFirstMessage(ctx, chat, said[0].Text) {
-		c.tellList(ctx)
-	}
+	c.tellPeers(chat)
 }
 
-// historyNews tells the app of entries just added to a chat's history.
+// historyNews tells the app of entries just added to a chat's history, or
+// of its whole history when the chat was rewritten.
 type historyNews struct {
 	Chat    string  `json:"chat"`
 	Entries []Entry `json:"entries"`
+	Whole   bool    `json:"whole,omitempty"`
 }
 
 func deviceOf(e *session.Event) string {

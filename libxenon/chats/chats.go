@@ -1,7 +1,5 @@
-// Package chats keeps the network's chats. Every device keeps its own copy
-// of every chat in chats.db: ADK's session tables hold each chat's events,
-// and tables beside them hold the chats' titles and the messages queued for
-// their next turns. A device runs one turn at a time.
+// Package chats keeps a copy of every chat on the network on each device,
+// and keeps the copies in sync.
 package chats
 
 import (
@@ -42,13 +40,22 @@ type Agent interface {
 
 // Chats is this device's copy of the network's chats.
 type Chats struct {
-	config Config
-	db     *gorm.DB
-	events session.Service // ADK's, which keeps each chat's events
-	queued chan struct{}   // rung when a message is queued; holds one ring
+	config    Config
+	db        *gorm.DB
+	events    session.Service // ADK's, which keeps each chat's events
+	queued    chan struct{}   // rung when a message is queued; holds one ring
+	ready     chan struct{}   // closed once Run may start answering
+	readyOnce sync.Once
+	chatLocks sync.Map // each chat's lock, held while it is caught up with a peer
 
-	mu      sync.Mutex
-	running *turn // the turn this device runs, or nil
+	mu          sync.Mutex
+	running     *turn                        // the turn this device runs, or nil
+	leaving     bool                         // the device is leaving the network: no new messages or turns
+	net         *peers                       // nil until Join
+	statuses    map[string]map[string]Status // what each peer says it runs of each chat
+	lastTurnIDs map[string]string            // the ID of this device's last turn of each chat
+	telling     map[string]bool              // chats whose news is on its way to the peers
+	retell      map[string]bool              // and those that changed again since
 }
 
 // Chat is a chat as the list of chats shows it.
@@ -58,10 +65,14 @@ type Chat struct {
 	Updated time.Time `json:"updated"`
 }
 
-// chatRow is what the chats table keeps of a chat beside its events.
+// chatRow is what the chats table keeps of a chat beside its events. A
+// deleted chat keeps its row, so a device that missed the deletion doesn't
+// bring the chat back.
 type chatRow struct {
-	ID    string `gorm:"primaryKey"`
-	Title string
+	ID       string `gorm:"primaryKey"`
+	Title    string
+	TitledAt time.Time // when someone renamed it; zero while its first message titles it
+	Deleted  bool
 }
 
 func (chatRow) TableName() string { return "chats" }
@@ -78,7 +89,16 @@ func Open(c Config) (*Chats, error) {
 	if err != nil {
 		return nil, err
 	}
-	chats := &Chats{config: c, db: db, queued: make(chan struct{}, 1)}
+	chats := &Chats{
+		config:      c,
+		db:          db,
+		queued:      make(chan struct{}, 1),
+		ready:       make(chan struct{}),
+		statuses:    map[string]map[string]Status{},
+		lastTurnIDs: map[string]string{},
+		telling:     map[string]bool{},
+		retell:      map[string]bool{},
+	}
 	if err := chats.migrate(); err != nil {
 		chats.Close()
 		return nil, err
@@ -148,17 +168,33 @@ func (c *Chats) Rename(ctx context.Context, chat, title string) error {
 	if _, err := c.get(ctx, chat, 1); err != nil {
 		return err
 	}
-	renamed := chatRow{ID: chat, Title: title}
-	if err := c.db.WithContext(ctx).Clauses(clause.OnConflict{UpdateAll: true}).Create(&renamed).Error; err != nil {
+	if err := c.setTitle(ctx, chat, title, time.Now()); err != nil {
 		return err
 	}
 	c.tellList(ctx)
+	c.tellPeers(chat)
 	return nil
 }
 
-// Delete deletes chat and everything in it, stopping its turn and
-// dropping its queue.
+func (c *Chats) setTitle(ctx context.Context, chat, title string, at time.Time) error {
+	named := chatRow{ID: chat, Title: title, TitledAt: at.UTC()}
+	keep := clause.OnConflict{DoUpdates: clause.AssignmentColumns([]string{"title", "titled_at"})}
+	return c.db.WithContext(ctx).Clauses(keep).Create(&named).Error
+}
+
+// Delete deletes chat and everything in it on every device.
 func (c *Chats) Delete(ctx context.Context, chat string) error {
+	if err := c.forget(ctx, chat); err != nil {
+		return err
+	}
+	c.tellList(ctx)
+	c.tellPeers(chat)
+	return nil
+}
+
+// forget deletes chat's events and queue on this device, stopping its
+// turn, and keeps that it was deleted.
+func (c *Chats) forget(ctx context.Context, chat string) error {
 	c.Stop(chat)
 	if err := c.db.WithContext(ctx).Delete(&Queued{}, "chat = ?", chat).Error; err != nil {
 		return err
@@ -167,11 +203,15 @@ func (c *Chats) Delete(ctx context.Context, chat string) error {
 	if err != nil {
 		return err
 	}
-	if err := c.db.WithContext(ctx).Delete(&chatRow{ID: chat}).Error; err != nil {
-		return err
-	}
-	c.tellList(ctx)
-	return nil
+	deleted := chatRow{ID: chat, Deleted: true}
+	keep := clause.OnConflict{DoUpdates: clause.AssignmentColumns([]string{"deleted"})}
+	return c.db.WithContext(ctx).Clauses(keep).Create(&deleted).Error
+}
+
+func (c *Chats) deleted(ctx context.Context, chat string) (bool, error) {
+	var rows []chatRow
+	err := c.db.WithContext(ctx).Where("id = ? AND deleted", chat).Limit(1).Find(&rows).Error
+	return len(rows) > 0, err
 }
 
 // get reads chat with its last events, or with all of them when last is 0.

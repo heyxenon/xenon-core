@@ -163,13 +163,18 @@ func (n *Node) Close() error {
 	return n.ts.Close()
 }
 
-// Leave takes this device off the network for good: it signs out, so the
-// server stops accepting its keys, then forgets them.
+// Leave takes this device off the network for good: it signs out, then
+// forgets its keys.
 func (n *Node) Leave(ctx context.Context, c Config) error {
-	if err := n.lc.Logout(ctx); err != nil {
+	if err := n.SignOut(ctx); err != nil {
 		return err
 	}
 	return n.Forget(c)
+}
+
+// SignOut signs this device out, so the server stops accepting its keys.
+func (n *Node) SignOut(ctx context.Context) error {
+	return n.lc.Logout(ctx)
 }
 
 // Forget closes the node and deletes its keys, so the device next joins as a

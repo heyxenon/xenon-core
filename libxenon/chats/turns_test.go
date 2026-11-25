@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,31 +13,57 @@ import (
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
-// parrot stands in for a model: it stores what it is told the way thinking
-// does, then waits for the test to let it reply "ok".
+// parrot stands in for thinking: it stores the messages its chat doesn't
+// hold yet, streams "ok", and stores "ok" as its reply; given only messages
+// the chat holds and has answered, it answers nothing. A parrot made by
+// newParrot waits for the test to let each turn reply; a bare one replies
+// at once.
 type parrot struct {
-	chats   *Chats
-	started chan []string // the texts each turn answers, as it starts
-	reply   chan struct{} // lets the running turn reply
-	replied chan struct{} // rung once it has
+	chats    *Chats
+	started  chan []string // the texts each turn answers, as it starts
+	reply    chan struct{} // lets the running turn reply
+	replied  chan struct{} // rung once it has
+	answered atomic.Int32  // the turns it answered
 }
 
-func (p *parrot) Answer(ctx context.Context, chat string, messages []thinking.Message, _ func([]*genai.Part)) error {
+func (p *parrot) Answer(ctx context.Context, chat string, messages []thinking.Message, onParts func([]*genai.Part)) error {
+	held, err := p.chats.eventsSince(ctx, chat, time.Time{})
+	if err != nil {
+		return err
+	}
+	stored := map[string]bool{}
+	for _, e := range held {
+		for _, m := range thinking.Said(e) {
+			stored[m.ID] = true
+		}
+	}
+	fresh := slices.DeleteFunc(slices.Clone(messages), func(m thinking.Message) bool { return stored[m.ID] })
+	if len(fresh) == 0 && len(held) > 0 && held[len(held)-1].Author == thinking.AppName {
+		return nil
+	}
+	p.answered.Add(1)
 	var texts []string
 	for _, m := range messages {
 		texts = append(texts, m.Text)
 	}
-	if err := storeIn(ctx, p.chats.Service(), chat, asked(time.Now(), messages...)); err != nil {
-		return err
+	if len(fresh) > 0 {
+		if err := storeIn(ctx, p.chats.Service(), chat, asked(time.Now(), fresh...)); err != nil {
+			return err
+		}
 	}
-	p.started <- texts
-	select {
-	case <-p.reply:
-	case <-ctx.Done():
-		return context.Cause(ctx)
+	onParts([]*genai.Part{genai.NewPartFromText("ok")})
+	if p.reply != nil {
+		p.started <- texts
+		select {
+		case <-p.reply:
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		}
 	}
-	err := storeIn(ctx, p.chats.Service(), chat, replied(time.Now(), genai.NewPartFromText("ok")))
-	p.replied <- struct{}{}
+	err = storeIn(ctx, p.chats.Service(), chat, replied(time.Now(), genai.NewPartFromText("ok")))
+	if p.reply != nil {
+		p.replied <- struct{}{}
+	}
 	return err
 }
 
@@ -51,6 +78,7 @@ func answering(t *testing.T) (*Chats, *parrot) {
 	c.config.Agent = func() (Agent, error) { return p, nil }
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
+	c.Ready()
 	go c.Run(ctx)
 	return c, p
 }
@@ -128,6 +156,7 @@ func TestQueueSurvivesClosing(t *testing.T) {
 	p := newParrot(c)
 	c.config.Agent = func() (Agent, error) { return p, nil }
 	ctx, closing := context.WithCancel(t.Context())
+	c.Ready()
 	ran := make(chan struct{})
 	go func() {
 		defer close(ran)
@@ -148,6 +177,7 @@ func TestQueueSurvivesClosing(t *testing.T) {
 	}
 	p = newParrot(again)
 	again.config.Agent = func() (Agent, error) { return p, nil }
+	again.Ready()
 	go again.Run(t.Context())
 	if got := p.turnStarts(t); got != "hi" {
 		t.Fatalf("reopened, the turn answers %q", got)
