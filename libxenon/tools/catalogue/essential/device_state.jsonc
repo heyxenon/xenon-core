@@ -6,6 +6,8 @@
     "ios": "This phone: model, iOS version, battery level and Low Power Mode.",
     "wearos": "Whether the watch screen is on, its battery and whether it is charging.",
     "macos": "The window in front and its app and version, whether the Mac is locked, the screensaver, the battery, and whether xenon can operate what is in front at all.",
+    "windows": "The window in front and its app, whether the PC is locked, and the battery and whether it is charging.",
+    "linux": "Whether the computer is locked, and the battery and whether it is charging.",
   },
   "platforms": ["android", "ios", "macos", "windows", "linux", "wearos"],
 }
