@@ -98,7 +98,7 @@ func (p *parrot) turnStarts(t *testing.T) string {
 func TestQueue(t *testing.T) {
 	c, p := answering(t)
 	ctx := t.Context()
-	first, err := c.Send(ctx, "", "turn on the lights")
+	first, err := c.Send(ctx, "", "turn on the lights", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,9 +106,9 @@ func TestQueue(t *testing.T) {
 		t.Fatalf("the first turn answers %q", got)
 	}
 	chat := first.Chat
-	c.Send(ctx, chat, "in the hall")
-	never, _ := c.Send(ctx, chat, "and the porch")
-	c.Send(ctx, chat, "and the kitchen")
+	c.Send(ctx, chat, "in the hall", "")
+	never, _ := c.Send(ctx, chat, "and the porch", "")
+	c.Send(ctx, chat, "and the kitchen", "")
 	if err := c.Unqueue(ctx, chat, never.Message); err != nil {
 		t.Fatal(err)
 	}
@@ -124,8 +124,8 @@ func TestQueue(t *testing.T) {
 	if got := p.turnStarts(t); got != "in the hall+and the kitchen" {
 		t.Fatalf("the second turn answers %q", got)
 	}
-	c.Send(ctx, chat, "thanks")
-	c.Stop(chat)
+	c.Send(ctx, chat, "thanks", "")
+	c.Stop(ctx, chat)
 	if got := p.turnStarts(t); got != "thanks" {
 		t.Fatalf("after the stop, the next turn answers %q", got)
 	}
@@ -162,7 +162,7 @@ func TestQueueSurvivesClosing(t *testing.T) {
 		defer close(ran)
 		c.Run(ctx)
 	}()
-	sent, err := c.Send(ctx, "", "hi")
+	sent, err := c.Send(ctx, "", "hi", "")
 	if err != nil {
 		t.Fatal(err)
 	}

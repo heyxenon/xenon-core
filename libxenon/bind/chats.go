@@ -31,25 +31,26 @@ func (x *Xenon) queue(args string) (string, error) {
 	return reply(x.chats.Queue(x.ctx, in.Chat))
 }
 
-// sendMessage takes {"chat":"…","text":"…"} and answers with where it went,
-// {"chat":"…","message":"…"}; with no chat, it starts one. The turn that
-// answers it is told as "turn", "step" and "history" events.
+// sendMessage takes {"chat":"…","text":"…","message":"…"} and answers
+// with where it went, {"chat":"…","message":"…"}; with no chat, it starts
+// one, and with no message, Go names the message. The turn that answers it
+// is told as "turn", "step" and "history" events.
 func (x *Xenon) sendMessage(args string) (string, error) {
-	var in struct{ Chat, Text string }
+	var in struct{ Chat, Text, Message string }
 	if err := json.Unmarshal([]byte(args), &in); err != nil {
 		return "", err
 	}
-	return reply(x.chats.Send(x.ctx, in.Chat, in.Text))
+	return reply(x.chats.Send(x.ctx, in.Chat, in.Text, in.Message))
 }
 
-// stop takes {"chat":"…"} and stops its turn; its queue stays.
+// stop takes {"chat":"…"} and stops its turn, on whichever device it
+// runs; its queue stays.
 func (x *Xenon) stop(args string) (string, error) {
 	var in struct{ Chat string }
 	if err := json.Unmarshal([]byte(args), &in); err != nil {
 		return "", err
 	}
-	x.chats.Stop(in.Chat)
-	return "{}", nil
+	return "{}", x.chats.Stop(x.ctx, in.Chat)
 }
 
 // unqueue takes {"chat":"…","message":"…"} off the chat's queue.

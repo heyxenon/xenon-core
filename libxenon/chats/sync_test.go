@@ -29,30 +29,42 @@ type device struct {
 	name   string
 	app    *app
 	parrot *parrot
+	node   *network.Node // nil until it joins
 }
 
 // app keeps what a device's chats told it. When holdSteps is set, the next
 // step told closes heldStep and waits until the test closes holdSteps.
 type app struct {
 	mu        sync.Mutex
-	steps     map[string]int // the steps told of each chat
+	steps     map[string]int    // the steps told of each chat
+	turns     map[string]string // the last turn told of each chat, as "device state"
 	holdSteps chan struct{}
 	heldStep  chan struct{}
 }
 
 func (a *app) tell(topic string, v any) {
-	if topic != "step" {
-		return
-	}
 	a.mu.Lock()
-	hold, held := a.holdSteps, a.heldStep
-	a.holdSteps, a.heldStep = nil, nil
-	a.steps[v.(step).Chat]++
+	var hold, held chan struct{}
+	switch topic {
+	case "step":
+		a.steps[v.(step).Chat]++
+		hold, held = a.holdSteps, a.heldStep
+		a.holdSteps, a.heldStep = nil, nil
+	case "turn":
+		t := v.(turnNews)
+		a.turns[t.Chat] = t.Device + " " + string(t.State)
+	}
 	a.mu.Unlock()
 	if hold != nil {
 		close(held)
 		<-hold
 	}
+}
+
+func (a *app) turnOf(chat string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.turns[chat]
 }
 
 func (a *app) stepsOf(chat string) int {
@@ -74,7 +86,7 @@ func newWaitingDevice(t *testing.T, name string) *device {
 }
 
 func openDevice(t *testing.T, name string, p *parrot) *device {
-	d := &device{name: name, app: &app{steps: map[string]int{}}, parrot: p}
+	d := &device{name: name, app: &app{steps: map[string]int{}, turns: map[string]string{}}, parrot: p}
 	c, err := Open(Config{
 		Dir:    t.TempDir(),
 		Device: func() string { return d.name },
@@ -117,6 +129,7 @@ func (d *device) join(t *testing.T, control *testcontrol.Server) {
 	if node.Name != d.name {
 		t.Fatalf("%s joined as %s", d.name, node.Name)
 	}
+	d.node = node
 	routes := http.NewServeMux()
 	d.Routes(routes)
 	if err := node.Serve(routes); err != nil {
@@ -172,7 +185,7 @@ func TestChatsReachEveryDevice(t *testing.T) {
 		return len(online) == 2
 	})
 
-	sent, err := mac.Send(t.Context(), "", "turn on the lights")
+	sent, err := mac.Send(t.Context(), "", "turn on the lights", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +214,7 @@ func TestChatsReachEveryDevice(t *testing.T) {
 	for _, d := range []*device{mac, phone} {
 		eventually(t, d.name+" deletes the chat", func() bool { return d.said(chat) == nil })
 	}
-	if _, err := mac.Send(t.Context(), chat, "again"); err == nil {
+	if _, err := mac.Send(t.Context(), chat, "again", ""); err == nil {
 		t.Error("mac sent to the deleted chat")
 	}
 }
@@ -215,7 +228,7 @@ func TestForkSettlesTheSameEverywhere(t *testing.T) {
 	mac.join(t, control)
 	pc.Ready() // it answers off the network
 
-	sent, err := mac.Send(t.Context(), "", "hi")
+	sent, err := mac.Send(t.Context(), "", "hi", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,9 +236,9 @@ func TestForkSettlesTheSameEverywhere(t *testing.T) {
 	eventually(t, "mac answers", func() bool { return len(mac.said(chat)) == 2 })
 	copyChat(t, mac, pc, chat) // as if pc had caught up before it went away
 
-	mac.Send(t.Context(), chat, "from the mac")
+	mac.Send(t.Context(), chat, "from the mac", "")
 	eventually(t, "mac answers again", func() bool { return len(mac.said(chat)) == 4 })
-	pc.Send(t.Context(), chat, "from the pc")
+	pc.Send(t.Context(), chat, "from the pc", "")
 	eventually(t, "pc answers, off the network", func() bool { return len(pc.said(chat)) == 4 })
 
 	split := forkID(chat, eventAt(t, pc, chat, 2)) // the pc's way starts there
@@ -298,7 +311,7 @@ func TestNoAnswerTwiceAfterComingBack(t *testing.T) {
 	mac, phone := newDevice(t, "mac"), newDevice(t, "phone")
 	mac.join(t, control)
 	ctx := t.Context()
-	sent, err := mac.Send(ctx, "", "hi")
+	sent, err := mac.Send(ctx, "", "hi", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +356,7 @@ func TestLeavingKeepsTheChats(t *testing.T) {
 	mac, pc := newWaitingDevice(t, "mac"), newDevice(t, "pc")
 	mac.join(t, control)
 	pc.join(t, control)
-	sent, err := mac.Send(ctx, "", "hi")
+	sent, err := mac.Send(ctx, "", "hi", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,13 +373,13 @@ func TestLeavingKeepsTheChats(t *testing.T) {
 	if err := pc.Leave(ctx, true, func() error { return errors.New("no server") }); err == nil {
 		t.Error("the pc left though it couldn't sign out")
 	}
-	if _, err := pc.Send(ctx, "", "still here"); err != nil {
+	if _, err := pc.Send(ctx, "", "still here", ""); err != nil {
 		t.Errorf("after not leaving, the pc can't send: %v", err)
 	}
 	mac.parrot.reply <- struct{}{}
 
 	pc.setLeaving(true) // as while it hands its chats over
-	if _, err := pc.Send(ctx, "", "too late"); !errors.Is(err, errLeaving) {
+	if _, err := pc.Send(ctx, "", "too late", ""); !errors.Is(err, errLeaving) {
 		t.Errorf("sending while leaving gave %v", err)
 	}
 	if err := pc.Leave(ctx, true, signedOut); err != nil {
@@ -437,7 +450,7 @@ func TestAStepWaitsForACatchUp(t *testing.T) {
 func TestStepsOfAnEndedTurnAreDropped(t *testing.T) {
 	pc := newDevice(t, "pc")
 	ctx := t.Context()
-	pc.setStatus(ctx, "c1", "mac", Status{Running: false, TurnID: "t1"})
+	pc.setStatus(ctx, "c1", "mac", Status{Turn: Stopped, TurnID: "t1"})
 	step := func(turn string) relayedStep {
 		return relayedStep{Parts: []*genai.Part{genai.NewPartFromText("o")}, Turn: turn}
 	}
@@ -464,7 +477,7 @@ func TestATurnStartsAfterAStep(t *testing.T) {
 	go mac.takeStep(ctx, "c1", "phone", relayedStep{Parts: []*genai.Part{genai.NewPartFromText("o")}, Turn: "t1"})
 	<-held // the step holds c1 while the app takes it
 
-	if _, err := mac.Send(ctx, "c1", "hi"); err != nil {
+	if _, err := mac.Send(ctx, "c1", "hi", ""); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(100 * time.Millisecond) // the turn tries c1 and waits

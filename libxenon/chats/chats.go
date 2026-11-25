@@ -46,16 +46,18 @@ type Chats struct {
 	queued    chan struct{}   // rung when a message is queued; holds one ring
 	ready     chan struct{}   // closed once Run may start answering
 	readyOnce sync.Once
-	chatLocks sync.Map // each chat's lock, held while it is caught up with a peer
+	chatLocks sync.Map   // each chat's lock, held while it is caught up with a peer
+	handing   sync.Mutex // held while this device settles who runs a chat's next turn
 
-	mu          sync.Mutex
-	running     *turn                        // the turn this device runs, or nil
-	leaving     bool                         // the device is leaving the network: no new messages or turns
-	net         *peers                       // nil until Join
-	statuses    map[string]map[string]Status // what each peer says it runs of each chat
-	lastTurnIDs map[string]string            // the ID of this device's last turn of each chat
-	telling     map[string]bool              // chats whose news is on its way to the peers
-	retell      map[string]bool              // and those that changed again since
+	mu        sync.Mutex
+	running   *turn                        // the turn this device runs, or nil
+	leaving   bool                         // the device is leaving the network: no new messages or turns
+	net       *peers                       // nil until Join
+	statuses  map[string]map[string]Status // what each peer says it runs of each chat
+	lastTurns map[string]turnNews          // how this device's last turn of each chat is
+	handed    map[string]handedOff         // the chats this device handed to a peer
+	telling   map[string]bool              // chats whose news is on its way to the peers
+	retell    map[string]bool              // and those that changed again since
 }
 
 // Chat is a chat as the list of chats shows it.
@@ -63,6 +65,7 @@ type Chat struct {
 	ID      string    `json:"id"`
 	Title   string    `json:"title"`
 	Updated time.Time `json:"updated"`
+	Turn    *turnNews `json:"turn,omitempty"` // its last turn known since this device opened
 }
 
 // chatRow is what the chats table keeps of a chat beside its events. A
@@ -90,14 +93,15 @@ func Open(c Config) (*Chats, error) {
 		return nil, err
 	}
 	chats := &Chats{
-		config:      c,
-		db:          db,
-		queued:      make(chan struct{}, 1),
-		ready:       make(chan struct{}),
-		statuses:    map[string]map[string]Status{},
-		lastTurnIDs: map[string]string{},
-		telling:     map[string]bool{},
-		retell:      map[string]bool{},
+		config:    c,
+		db:        db,
+		queued:    make(chan struct{}, 1),
+		ready:     make(chan struct{}),
+		statuses:  map[string]map[string]Status{},
+		lastTurns: map[string]turnNews{},
+		handed:    map[string]handedOff{},
+		telling:   map[string]bool{},
+		retell:    map[string]bool{},
 	}
 	if err := chats.migrate(); err != nil {
 		chats.Close()
@@ -146,7 +150,7 @@ func (c *Chats) List(ctx context.Context) ([]Chat, error) {
 	chats := []Chat{}
 	// ADK lists the chat updated last at the end.
 	for _, s := range slices.Backward(listed.Sessions) {
-		chats = append(chats, Chat{ID: s.ID(), Title: titles[s.ID()], Updated: s.LastUpdateTime()})
+		chats = append(chats, Chat{ID: s.ID(), Title: titles[s.ID()], Updated: s.LastUpdateTime(), Turn: c.turnOf(s.ID())})
 	}
 	return chats, nil
 }
@@ -195,7 +199,7 @@ func (c *Chats) Delete(ctx context.Context, chat string) error {
 // forget deletes chat's events and queue on this device, stopping its
 // turn, and keeps that it was deleted.
 func (c *Chats) forget(ctx context.Context, chat string) error {
-	c.Stop(chat)
+	c.stopHere(chat)
 	if err := c.db.WithContext(ctx).Delete(&Queued{}, "chat = ?", chat).Error; err != nil {
 		return err
 	}

@@ -2,6 +2,7 @@ package chats
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"google.golang.org/adk/v2/session"
@@ -24,13 +25,17 @@ type Entry struct {
 	Stopped bool `json:"stopped,omitempty"`
 }
 
-// History lists what chat holds, as the apps show it.
+// History lists what chat holds, as the apps show it: nothing yet for a
+// chat whose first message waits for its turn.
 func (c *Chats) History(ctx context.Context, chat string) ([]Entry, error) {
+	entries := []Entry{}
 	s, err := c.get(ctx, chat, 0)
+	if errors.Is(err, session.ErrNotFound) {
+		return entries, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	entries := []Entry{}
 	for e := range s.Events().All() {
 		if entry, ok := shown(e); ok {
 			entries = append(entries, entry)

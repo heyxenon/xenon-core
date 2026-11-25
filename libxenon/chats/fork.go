@@ -79,9 +79,37 @@ func (c *Chats) splitOff(ctx context.Context, forked, title string, titledAt tim
 	}
 	i := slices.IndexFunc(events, func(e *session.Event) bool { return e.ID == has.Last })
 	if i < 0 {
-		return nil // it holds more than events: the normal catch-up keeps it
+		return c.appendMissing(ctx, forked, events)
 	}
 	return c.add(ctx, forked, events[i+1:])
+}
+
+// appendMissing adds at the end of chat, as new events of its own, those
+// of events it doesn't hold: when the chat was written to since it split
+// off, they would otherwise sort among its later ones, by time, or be
+// lost. Compaction's summaries stay out; they summarize where they were.
+func (c *Chats) appendMissing(ctx context.Context, chat string, events []*session.Event) error {
+	held, err := c.eventsSince(ctx, chat, time.Time{})
+	if err != nil {
+		return err
+	}
+	have := map[string]bool{}
+	for _, e := range held {
+		have[e.ID] = true
+	}
+	last := held[len(held)-1].Timestamp
+	var missing []*session.Event
+	for _, e := range events {
+		copied := hashedID(chat + "/" + e.ID) // the same copy on every device
+		if have[e.ID] || have[copied] || e.Actions.Compaction != nil {
+			continue
+		}
+		again := *e
+		last = last.Add(time.Microsecond)
+		again.ID, again.Timestamp = copied, last
+		missing = append(missing, &again)
+	}
+	return c.add(ctx, chat, missing)
 }
 
 // sharedStart counts the events two copies of a chat start with alike.
@@ -102,7 +130,13 @@ func first(a, b *session.Event) bool {
 // forkID names the chat a fork splits off, the same on every device: from
 // the chat and the first event of the way that splits off.
 func forkID(chat, event string) string {
-	sum := sha256.Sum256([]byte(chat + "/" + event))
+	return hashedID(chat + "/" + event)
+}
+
+// hashedID is an ID made from seed, the same on every device, and looking
+// like the random ones.
+func hashedID(seed string) string {
+	sum := sha256.Sum256([]byte(seed))
 	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(sum[:16])
 }
 

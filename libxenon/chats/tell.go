@@ -16,12 +16,13 @@ type News struct {
 	Status  Status  `json:"status"`
 }
 
-// Status is what a device runs of a chat: whether a turn of it runs there,
-// which turn it ran last, and the messages waiting there for its next turn.
+// Status is what a device runs of a chat: how its last turn of it is,
+// running or ended, and the messages waiting there for the next.
 type Status struct {
-	Running bool     `json:"running"`
-	TurnID  string   `json:"turnId"` // its last turn's, running or not
-	Queue   []Queued `json:"queue"`
+	Turn   TurnState `json:"turn"`   // "" when it ran none since it opened
+	TurnID string    `json:"turnId"` // that turn's
+	Error  string    `json:"error,omitempty"`
+	Queue  []Queued  `json:"queue"`
 }
 
 // tellPeers tells each peer online that chat changed. Changes that come
@@ -77,8 +78,8 @@ func (c *Chats) news(ctx context.Context, chat string) (News, error) {
 	if err != nil {
 		return News{}, err
 	}
-	running, turn := c.lastTurn(chat)
-	status := Status{Running: running, TurnID: turn, Queue: queue}
+	last := c.lastTurn(chat)
+	status := Status{Turn: last.State, TurnID: last.id, Error: last.Error, Queue: queue}
 	return News{Summary: s, Status: status}, nil
 }
 
@@ -106,27 +107,45 @@ func (c *Chats) setStatus(ctx context.Context, chat, peer string, status Status)
 	c.tellChange(ctx, chat, peer, was, status)
 }
 
-// forgetStatuses forgets what a peer that went away said it runs, and
-// tells the app.
+// forgetStatuses forgets what a peer that went away said it runs, and the
+// chats this device handed it, and tells the app. A turn it was running is
+// away, until the peer tells of it again.
 func (c *Chats) forgetStatuses(peer string) {
 	c.mu.Lock()
 	gone := map[string]Status{}
 	for chat, of := range c.statuses {
-		if status, ok := of[peer]; ok {
-			gone[chat] = status
-			delete(of, peer)
+		if was, ok := of[peer]; ok {
+			gone[chat] = was
+			of[peer] = Status{Turn: awayIfRunning(was.Turn)}
+		}
+	}
+	for chat, handed := range c.handed {
+		if handed.to == peer {
+			delete(c.handed, chat)
 		}
 	}
 	c.mu.Unlock()
 	for chat, was := range gone {
-		c.tellChange(context.Background(), chat, peer, was, Status{})
+		c.tellChange(context.Background(), chat, peer, was, Status{Turn: awayIfRunning(was.Turn)})
 	}
 }
 
-// tellChange tells the app what changed of what peer runs of chat.
+func awayIfRunning(turn TurnState) TurnState {
+	if turn == Running {
+		return Away
+	}
+	return turn
+}
+
+// tellChange tells the app what changed of what peer runs of chat. A peer
+// back from away that tells of no turn has lost the one it was running.
 func (c *Chats) tellChange(ctx context.Context, chat, peer string, was, now Status) {
-	if was.Running != now.Running {
-		c.config.Tell("turn", turnNews{Chat: chat, Device: peer, Running: now.Running})
+	turn := now.Turn
+	if was.Turn == Away && turn == "" {
+		turn = Stopped
+	}
+	if turn != "" && turn != was.Turn {
+		c.config.Tell("turn", turnNews{Chat: chat, Device: peer, State: turn, Error: now.Error})
 	}
 	if !slices.EqualFunc(was.Queue, now.Queue, func(a, b Queued) bool { return a.ID == b.ID }) {
 		if queue, err := c.Queue(ctx, chat); err == nil {
@@ -236,17 +255,7 @@ func (c *Chats) ended(chat, peer, turn string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	status, ok := c.statuses[chat][peer]
-	return ok && status.TurnID == turn && !status.Running
-}
-
-// lastTurn is the ID of this device's last turn of chat, or "", and
-// whether it still runs: read together, so news never pairs one turn's ID
-// with another's state.
-func (c *Chats) lastTurn(chat string) (running bool, turn string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	turn = c.lastTurnIDs[chat]
-	return c.running != nil && c.running.id == turn, turn
+	return ok && status.TurnID == turn && status.Turn != Running
 }
 
 // late reports whether a step relayed for chat comes too late: this device

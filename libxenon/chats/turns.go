@@ -70,6 +70,16 @@ func (c *Chats) take(ctx context.Context, skip map[string]bool) (*turn, []Queued
 		return nil, nil
 	}
 	chat := oldest[0].Chat
+	gone, err := c.deleted(ctx, chat)
+	if err != nil {
+		return nil, nil
+	}
+	if gone {
+		// Answering it would bring a deleted chat back; its messages go too.
+		c.db.WithContext(ctx).Delete(&Queued{}, "chat = ?", chat)
+		c.ring()
+		return nil, nil
+	}
 	// A chat being caught up with a peer waits until catchUp rings, and
 	// holding its lock here means a catch-up that starts later sees the turn.
 	lock := c.chatLock(chat)
@@ -98,7 +108,7 @@ func (c *Chats) take(ctx context.Context, skip map[string]bool) (*turn, []Queued
 func (c *Chats) answer(ctx context.Context, t *turn, messages []Queued) bool {
 	defer close(t.ended)
 	defer t.stop(nil)
-	c.tellTurn(t, true, nil)
+	c.tellTurn(t, Running, nil)
 	c.tellQueue(ctx, t.chat)
 
 	err := c.runTurn(t, messages)
@@ -107,15 +117,21 @@ func (c *Chats) answer(ctx context.Context, t *turn, messages []Queued) bool {
 		c.setRunning(nil)
 		return false
 	}
-	if err == thinking.ErrStopped {
-		err = nil // stopped, keeping what it wrote; any other error is told
+	state := Done
+	switch {
+	case err == thinking.ErrStopped:
+		state, err = Stopped, nil // and what it wrote is kept
+	case errors.Is(err, thinking.ErrStopped):
+		state = Stopped // and err tells why what it wrote wasn't kept
+	case err != nil:
+		state = Failed
 	}
 	taken, unqueueErr := c.unqueueStored(ctx, t.chat, messages)
-	if err == nil {
-		err = unqueueErr
+	if err == nil && unqueueErr != nil {
+		state, err = Failed, unqueueErr
 	}
 	c.setRunning(nil)
-	c.tellTurn(t, false, err)
+	c.tellTurn(t, state, err)
 	c.tellQueue(ctx, t.chat)
 	c.tellList(ctx)
 	return taken
@@ -176,13 +192,41 @@ func (c *Chats) unqueueStored(ctx context.Context, chat string, messages []Queue
 	return true, nil
 }
 
-// Stop stops chat's turn if this device runs it, and leaves its queue.
-func (c *Chats) Stop(chat string) {
+// Stop stops chat's turn on whichever device runs it, and leaves its queue.
+func (c *Chats) Stop(ctx context.Context, chat string) error {
+	if c.stopHere(chat) {
+		return nil
+	}
+	net, peer := c.runningOn(chat)
+	if peer == "" {
+		return nil // no turn of it runs
+	}
+	return net.call(ctx, peer, "POST", "/chats/"+chat+"/stop", nil, nil)
+}
+
+// stopHere stops chat's turn if this device runs it, and reports whether it
+// did.
+func (c *Chats) stopHere(chat string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.running != nil && c.running.chat == chat {
-		c.running.stop(thinking.ErrStopped)
+	if c.running == nil || c.running.chat != chat {
+		return false
 	}
+	c.running.stop(thinking.ErrStopped)
+	return true
+}
+
+// runningOn names the peer that runs a turn of chat, as the peers last
+// told, or "".
+func (c *Chats) runningOn(chat string) (*peers, string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for peer, status := range c.statuses[chat] {
+		if status.Turn == Running {
+			return c.net, peer
+		}
+	}
+	return nil, ""
 }
 
 // Ready lets Run start answering; call it once this device has caught up
@@ -240,24 +284,68 @@ type step struct {
 	Parts []*genai.Part `json:"parts"`
 }
 
-// turnNews tells the app that a turn started or ended, with why it failed.
+// TurnState is where a turn is: running, or how it ended.
+type TurnState string
+
+const (
+	Running TurnState = "running"
+	Done    TurnState = "done"
+	Stopped TurnState = "stopped" // someone stopped it
+	Failed  TurnState = "failed"  // with the error that ended it
+	Away    TurnState = "away"    // the device running it went off the network
+)
+
+// turnNews tells the app that a turn started or ended, and on which device.
 type turnNews struct {
-	Chat    string `json:"chat"`
-	Device  string `json:"device"` // the device that runs it
-	Running bool   `json:"running"`
-	Error   string `json:"error,omitempty"`
+	Chat   string    `json:"chat"`
+	Device string    `json:"device"`
+	State  TurnState `json:"state"`
+	Error  string    `json:"error,omitempty"`
+	id     string    // the turn's, which the peers hear in its status
 }
 
 // tellTurn tells the app and the peers that this device's turn of chat
-// started or ended.
-func (c *Chats) tellTurn(t *turn, running bool, err error) {
-	c.mu.Lock()
-	c.lastTurnIDs[t.chat] = t.id
-	c.mu.Unlock()
-	news := turnNews{Chat: t.chat, Device: c.config.Device(), Running: running}
+// started or ended, and keeps how it is for the peers that ask later.
+func (c *Chats) tellTurn(t *turn, state TurnState, err error) {
+	news := turnNews{Chat: t.chat, Device: c.config.Device(), State: state, id: t.id}
 	if err != nil {
 		news.Error = err.Error()
 	}
+	c.mu.Lock()
+	c.lastTurns[t.chat] = news
+	c.mu.Unlock()
 	c.config.Tell("turn", news)
 	c.tellPeers(t.chat)
+}
+
+// lastTurn is how this device's last turn of chat is: running, or how it
+// ended. Its state is "" when this device hasn't run one since it opened.
+func (c *Chats) lastTurn(chat string) turnNews {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.lastTurns[chat]
+}
+
+// turnOf is the turn of chat the list of chats shows: one running on any
+// device, or else this device's last, or else a peer's. It is nil when no
+// turn is known since this device opened.
+func (c *Chats) turnOf(chat string) *turnNews {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var known []turnNews
+	if mine, ok := c.lastTurns[chat]; ok {
+		known = append(known, mine)
+	}
+	for peer, status := range c.statuses[chat] {
+		if status.Turn != "" {
+			known = append(known, turnNews{Chat: chat, Device: peer, State: status.Turn, Error: status.Error})
+		}
+	}
+	if i := slices.IndexFunc(known, func(t turnNews) bool { return t.State == Running }); i >= 0 {
+		return &known[i]
+	}
+	if len(known) > 0 {
+		return &known[0]
+	}
+	return nil
 }

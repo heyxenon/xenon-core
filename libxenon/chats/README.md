@@ -1,0 +1,147 @@
+# Chats, for the apps
+
+Chats belong to the network. Every device keeps a copy of every chat, and any
+device can send to any chat. A turn of a chat runs on one device at a time:
+- **The chat's turn is running, or messages wait for it:** the message waits
+  on that device, for that device's next turn.
+- **The chat is idle:** the device the message was sent from runs it.
+- **The running device can't be reached within 10 seconds:** the sender
+  takes the chat on.
+
+A device that joins catches up with the others before it answers anything,
+so a message still queued on it that another device answered meanwhile isn't
+answered twice.
+
+The apps reach this through `bind`. Each call is `Call(name, args)`: it
+takes JSON and answers JSON, or an error. Events come to `Host.Event(topic,
+body)`, with a JSON body, on a background thread. Times are RFC 3339 strings.
+Fields marked `?` are left out when empty.
+
+## Calls
+
+| Call | Takes | Answers |
+|---|---|---|
+| `chats` | `{}` | `[Chat]`, the one updated last first |
+| `history` | `{"chat"}` | `[Entry]`, oldest first; `[]` for a chat this device doesn't hold yet |
+| `queue` | `{"chat"}` | `[Queued]`: what waits for the chat's next turn, on any device, oldest first |
+| `send` | `{"chat","text","message"?}` | `{"chat","message"}`; with `"chat":""` it starts a chat |
+| `stop` | `{"chat"}` | `{}`; stops the chat's turn, on whichever device it runs; the queue stays |
+| `unqueue` | `{"chat","message"}` | `{}`; takes a waiting message off the queue, on whichever device it waits |
+| `rename` | `{"chat","title"}` | `{}` |
+| `delete` | `{"chat"}` | `{}`; deletes the chat on every device |
+| `leave` | `{"anyway"?}` | `{}`; see Leaving |
+
+`message` is the message's ID. An app that makes its own, e.g. a UUID, and
+sends again with the same one after an error, doesn't get it answered
+twice, even for a new chat: a new chat is named after its first message.
+Without one, Go makes one.
+
+`send` can take up to about 20 seconds while it reaches the device that runs
+the chat, so call it off the UI thread. It fails when:
+- the text is blank, or over 64 KB;
+- the chat was deleted;
+- the device is leaving the network;
+- this device has no model and the message needs one here: a new chat, an
+  idle chat, or a chat whose device is away;
+- the device that runs the chat refuses it, e.g. because it is leaving;
+- the device that runs the chat handed it on and the next one can't say who
+  runs it, a short race. Sending again works.
+
+A new chat shows up in `chats` and `history` once its first turn has stored
+its first message. Until then, show it from `send`'s answer and the `queue`
+event.
+
+`unqueue` fails once the message's turn has started.
+
+## Shapes
+
+```
+Chat    {"id", "title", "updated", "turn"?}
+Entry   {"id", "author", "at", "device", "parts", "stopped"?}
+Queued  {"id", "chat", "text", "from", "arrived"}
+Turn    {"chat", "device", "state", "error"?}
+```
+
+- **`Chat.title`**: the start of its first message until someone renames it.
+  It may be `""` for a moment while a chat starts.
+- **`Chat.turn`**: the chat's last turn this device knows of since it
+  opened: one running on any device, else this device's last, else another
+  device's. Use it for a screen that opens mid-turn.
+- **`Entry`**: one step of the chat.
+  - `author` is `"user"` or `"xenon"`.
+  - `device` is the device that stored it, or `""` if that device hadn't
+    joined the network yet.
+  - `parts` are genai parts:
+    - `{"text"}`: what was said or written;
+    - `{"text","thought":true}`: xenon's thinking;
+    - `{"functionCall":{"name","args"}}`: a tool call.
+  - A user entry has one text part per message, because messages that waited
+    together are answered together.
+  - `stopped` is true on xenon's entry that holds what a reply had written
+    when its turn was stopped: text only, no thoughts. Show it as a reply
+    marked as stopped.
+- **`Queued`**: a message waiting for its chat's next turn.
+  - `id` is the message's ID, as `send` answered.
+  - `from` is the device it was sent from.
+  - `arrived` is when it reached the device that will answer it.
+- **`Turn`**: a turn, which runs on `device`. `device` is `""` for a turn on
+  this device before it joined the network. See Turn states.
+
+## Events
+
+| Topic | Body | When |
+|---|---|---|
+| `chats` | `[Chat]`, the whole list | A chat starts, arrives from another device, is renamed or deleted, or a turn ends |
+| `history` | `{"chat","entries":[Entry],"whole"?}` | Entries join a chat's history, here or copied from another device. With `"whole":true`, `entries` is the whole history: replace what is shown |
+| `step` | `{"chat","parts"}` | A piece of a reply's text or thoughts as the model writes it, on this device or another |
+| `turn` | `Turn` | A turn starts or ends |
+| `queue` | `{"chat","queue":[Queued]}` | What waits for the chat's next turn changes, on any device |
+
+- **Steps show a reply as it is written.** A step's parts are `{"text"}`
+  and `{"text","thought":true}` only, and each adds to the text before it.
+  Tool calls never come as steps. One rule for an app:
+  - Append each step to a live reply, text to text and thoughts to
+    thoughts.
+  - When a `history` event brings an entry from xenon, clear the live reply:
+    the entry holds all of it, tool calls too. Clear it too when the turn
+    ends.
+
+  On every device, a reply's entry comes after its last step: Go drops a
+  step relayed from another device that would come after the entry, or
+  after its turn ended.
+- **Turn events can skip.** Another device's quick turn may arrive as `done`
+  with no `running` before it.
+- **`whole:true` comes after a fork.** Two devices that wrote a chat while
+  out of reach of each other settle it the same way. The chat keeps the way
+  that came first. The other way becomes a new chat titled `"<title>
+  (<device>)"`, or `"<title> (copy)"` when the device isn't known, which
+  arrives in `chats`.
+- **`queue` lists each message once**, on whichever device it waits.
+
+## Turn states
+
+`turn.state` is one of:
+
+| State | Meaning |
+|---|---|
+| `running` | The turn is answering. |
+| `done` | It answered. |
+| `stopped` | Someone stopped it, or its device lost it while away. What it stored stays, and the reply it was writing, if any, comes first as an entry with `"stopped":true` (with `error` set if that couldn't be kept); when the chat's last entry is that one, it already says the turn stopped. |
+| `failed` | It ended with `error`. When the model refused or failed, its messages stay in the history, and the next message's turn answers them too. When there was no model, they stay in the queue. |
+| `away` | The device running it went off the network. When it comes back, the next state is how that turn is, or `stopped` if the device lost it. Meanwhile another device may take the chat on. |
+
+## Leaving
+
+`leave` takes the device off the network for good, and the device keeps
+none of the chats. Before it goes, every other device online copies what
+this one has. Unless `{"anyway":true}` is passed, `leave` fails, and the
+device goes on as before:
+- while a turn runs here or messages wait here;
+- when no other device is online to keep the chats;
+- when a device online couldn't copy them, e.g. because it is answering one
+  of them.
+
+With `anyway`, a turn running here stops, messages waiting here are lost,
+and so is anything no device online copied. When the app's `peers` list is
+empty, this is the only device, and leaving deletes the chats for good:
+warn the person before sending `anyway`.

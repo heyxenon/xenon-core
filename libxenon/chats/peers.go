@@ -248,13 +248,20 @@ func (p *peers) call(ctx context.Context, peer, method, path string, in, out any
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		why, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("%s: %s", peer, strings.TrimSpace(string(why)))
+		return &refusal{peer: peer, why: strings.TrimSpace(string(why))}
 	}
 	if out == nil {
 		return nil
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
 }
+
+// refusal is a peer's answer that it couldn't do what a call asked.
+type refusal struct {
+	peer, why string
+}
+
+func (r *refusal) Error() string { return r.peer + ": " + r.why }
 
 // each calls do for every peer at once, and waits for them all.
 func each(peers []string, do func(peer string)) {

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"gorm.io/gorm/clause"
 )
 
 // Queued is a message waiting for its chat's next turn.
@@ -21,46 +23,66 @@ type Queued struct {
 
 func (Queued) TableName() string { return "queue" }
 
+// maxText bounds a message's text: far more than anyone types, and little
+// enough that news of a queue of them stays well under what a device takes.
+const maxText = 64 << 10
+
 // Sent names the chat a message went to, and the message.
 type Sent struct {
 	Chat    string `json:"chat"`
 	Message string `json:"message"`
 }
 
-// Send queues text for the next turn of chat, or of a new chat when chat
-// is "".
-func (c *Chats) Send(ctx context.Context, chat, text string) (Sent, error) {
+// Send queues text on the device that runs chat's turns, or here when the
+// chat is idle or new (chat ""), keyed by message, or a new ID, so that
+// sending it again after an error doesn't get it answered twice.
+func (c *Chats) Send(ctx context.Context, chat, text, message string) (Sent, error) {
 	if strings.TrimSpace(text) == "" {
 		return Sent{}, errors.New("there is nothing to send")
 	}
-	if _, err := c.config.Agent(); err != nil {
-		return Sent{}, err
+	if len(text) > maxText {
+		return Sent{}, errors.New("that message is too long; keep it under 64 KB")
+	}
+	if message == "" {
+		message = rand.Text()
 	}
 	if chat == "" {
-		chat = rand.Text()
+		// Named after its first message, so sending that message again
+		// doesn't start a second chat.
+		chat = hashedID("chat/" + message)
 	}
 	if gone, err := c.deleted(ctx, chat); err != nil || gone {
 		return Sent{}, cmp.Or(err, errors.New("that chat was deleted"))
 	}
-	m := Queued{ID: rand.Text(), Chat: chat, Text: text, From: c.config.Device(), Arrived: time.Now().UTC()}
-	if err := c.enqueue(ctx, m); err != nil {
+	m := Queued{ID: message, Chat: chat, Text: text, From: c.config.Device(), Arrived: time.Now().UTC()}
+	if err := c.deliver(ctx, m); err != nil {
 		return Sent{}, err
 	}
-	c.tellQueue(ctx, chat)
-	c.ring()
 	return Sent{Chat: chat, Message: m.ID}, nil
 }
 
-// enqueue adds m to the queue, unless the device is leaving: under the lock
-// that marks it leaving, so no message slips in while it hands its chats
-// over.
+// queueHere queues m for its chat's next turn on this device, unless it is
+// queued already, as when a peer sent it again.
+func (c *Chats) queueHere(ctx context.Context, m Queued) error {
+	m.Arrived = time.Now().UTC()
+	if err := c.enqueue(ctx, m); err != nil {
+		return err
+	}
+	c.tellQueue(ctx, m.Chat)
+	c.ring()
+	return nil
+}
+
+// enqueue adds m to the queue, unless it is there already or the device is
+// leaving: under the lock that marks it leaving, so no message slips in
+// while it hands its chats over.
 func (c *Chats) enqueue(ctx context.Context, m Queued) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.leaving {
 		return errLeaving
 	}
-	return c.db.WithContext(ctx).Create(&m).Error
+	return c.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&m).Error
 }
 
 // ring wakes Run to look at the queue again.
@@ -84,7 +106,13 @@ func (c *Chats) Queue(ctx context.Context, chat string) ([]Queued, error) {
 	}
 	c.mu.Unlock()
 	slices.SortFunc(queue, func(a, b Queued) int { return a.Arrived.Compare(b.Arrived) })
-	return queue, nil
+	// A device that took a chat on may hold a message the runner holds too.
+	seen := map[string]bool{}
+	return slices.DeleteFunc(queue, func(m Queued) bool {
+		was := seen[m.ID]
+		seen[m.ID] = true
+		return was
+	}), nil
 }
 
 // localQueue lists the messages waiting here for chat's next turn, oldest
@@ -105,16 +133,31 @@ func (c *Chats) localQueue(ctx context.Context, chat string) ([]Queued, error) {
 	return waiting, nil
 }
 
-// Unqueue takes a message off chat's queue, unless its turn has started.
+// Unqueue takes a message off chat's queue, on whichever device it waits,
+// unless its turn has started.
 func (c *Chats) Unqueue(ctx context.Context, chat, message string) error {
-	if err := c.unqueue(ctx, chat, message); err != nil {
+	err := c.unqueueHere(ctx, chat, message)
+	if !errors.Is(err, errNotWaiting) {
+		return err
+	}
+	net, peer := c.queuedOn(chat, message)
+	if peer == "" {
+		return err
+	}
+	return net.call(ctx, peer, "DELETE", "/chats/"+chat+"/queue/"+message, nil, nil)
+}
+
+var errNotWaiting = errors.New("that message isn't waiting")
+
+func (c *Chats) unqueueHere(ctx context.Context, chat, message string) error {
+	if err := c.dropQueued(ctx, chat, message); err != nil {
 		return err
 	}
 	c.tellQueue(ctx, chat)
 	return nil
 }
 
-func (c *Chats) unqueue(ctx context.Context, chat, message string) error {
+func (c *Chats) dropQueued(ctx context.Context, chat, message string) error {
 	// Held, so no turn takes the message while it goes.
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -126,9 +169,22 @@ func (c *Chats) unqueue(ctx context.Context, chat, message string) error {
 		return removed.Error
 	}
 	if removed.RowsAffected == 0 {
-		return errors.New("that message isn't waiting")
+		return errNotWaiting
 	}
 	return nil
+}
+
+// queuedOn names the peer where message waits for chat's next turn, as the
+// peers last told, or "".
+func (c *Chats) queuedOn(chat, message string) (*peers, string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for peer, status := range c.statuses[chat] {
+		if slices.ContainsFunc(status.Queue, func(m Queued) bool { return m.ID == message }) {
+			return c.net, peer
+		}
+	}
+	return nil, ""
 }
 
 // queueNews tells the app the messages waiting for a chat's next turn.
