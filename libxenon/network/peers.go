@@ -50,8 +50,8 @@ func (n *Node) Peers(ctx context.Context) ([]Peer, error) {
 }
 
 // OnPeers calls changed with the peers now and on every change, also when
-// one tells us its state or this device's own state changes. Call it once. It returns at once; changed is
-// called from a background goroutine.
+// one tells us its state or this device's own state changes. Call it once.
+// It returns at once; changed is called from a background goroutine.
 func (n *Node) OnPeers(changed func([]Peer)) {
 	go n.watchPeers(changed)
 }
@@ -91,7 +91,7 @@ func (n *Node) watchPeers(changed func([]Peer)) error {
 	for {
 		select {
 		case <-tsnetChanged: // tsnet: a peer came, went or changed
-		case <-n.table.stateArrived: // a peer told us its state
+		case <-n.table.stateArrived: // a peer told us its state, or ours changed
 		case <-n.life.Done():
 			return nil // the node was closed
 		}

@@ -49,7 +49,8 @@ the devices: who is watching, WebRTC, the network.
 | Name | File | Who calls it | What it does |
 |---|---|---|---|
 | `New(node, told, shown)` | screen.go | bind, at Start | opens a UDP port on the tailnet address for WebRTC; one H.264 track for this screen |
-| `Routes()` | serve.go | bind, at Start | `POST /screen` for the other devices |
+| `Routes(mux)` | serve.go | bind, at Start | adds `POST /screen` for the other devices |
+| `Close()` | share.go | bind, at Stop | ends every watch of this screen and every screen this device watches |
 | `Share(on)` | share.go | sharer app, `call("share")` | sets `Sharing`; off closes every watcher |
 | `Frame(frame, micros)` | share.go | sharer app, `ShareFrame` | one encoded frame to the track, so to every watcher |
 | `serve` | serve.go | a watcher's Go, `POST /screen` | `ask` when not sharing, then `count` + `answer` |
@@ -69,16 +70,16 @@ the devices: who is watching, WebRTC, the network.
 
 | Event or call | Direction | Android | Mac |
 |---|---|---|---|
-| `call("share", {"on":…})` | app → Go | `XenonService.share` / `unshared`, after Android's capture dialog | `XenonApp.share`, after Screen Recording is allowed and capture started |
+| `call("share", {"on":…})` | app → Go | `XenonService.share` / `unshared`, after Android's capture dialog | `Device.share`, after Screen Recording is allowed and capture started |
 | `ShareFrame(frame, micros)` | app → Go | `Encoder.share` (MediaCodec) | `Sharing.compress` (VideoToolbox) |
-| `"asked"` `{"device":…}` | Go → app | `XenonService.ask`: Android's capture question at once while xenon is in front, else a notification that opens it; Cancel → `refuse` | `XenonApp.share(true)`: shares once Screen Recording is allowed, else asks for it and answers no |
+| `"asked"` `{"device":…}` | Go → app | `XenonService.ask`: Android's capture question at once while xenon is in front, else a notification that opens it; Cancel → `refuse` | `Device.share(true)`: shares once Screen Recording is allowed, else asks for it and answers no |
 | `"unasked"` | Go → app | `XenonService.event`: cancels the ask's notification and forgets the ask | nothing: the Mac answers at once |
-| `"unshare"` | Go → app | `XenonService.unshare` | `XenonApp.share(false)` |
-| `"encode"` `{"on":…}` | Go → app | `Share.encode` | `Sharing.encode` |
-| `"keyframe"` | Go → app | `Share.keyFrame` | `Sharing.keyFrame` |
+| `"unshare"` | Go → app | `XenonService.unshare` | `Device.share(false)` |
+| `"encode"` `{"on":…}` | Go → app | `Shared.encode`: `Share` (the capture) or `Shots` (screenshots) | `Sharing.encode` |
+| `"keyframe"` | Go → app | `Shared.keyFrame` | `Sharing.keyFrame` |
 | `call("watch")` / `call("unwatch")` | app → Go | `Picture.kt`, `Control.kt` | `Control.swift` |
 | `Host.Frame(device, frame)` | Go → app | `XenonService.frame` → `Player` (MediaCodec) | `Device.frame` → `Player` (AVSampleBufferDisplayLayer) |
-| `"unwatched"` `{"device":…}` | Go → app | `XenonService` drops `watching` | `XenonApp` drops `watched` |
+| `"unwatched"` `{"device":…}` | Go → app | `XenonService` drops `watching` | `Device` drops `watched` |
 
 The iPhone watches but can't share yet.
 
@@ -91,27 +92,27 @@ The iPhone watches but can't share yet.
 Watch shows on every Android and Mac, sharing or not. One that isn't sharing is asked:
 
 ```
- WATCHER Go                  SHARER Go                                  SHARER app
- offer ── POST /screen ────► serve → ask: not sharing
-                              told("asked", {"device":"mac"}) ────────► Android: capture question (or a notification)
-                              waits up to 20 s                           Mac: starts capturing, if allowed
-                              Share(true) ◄──────────────────────────── call("share", on)    or  call("share", off): no
- (waits up to 20 s) ◄──────── count + answer   or   403 "It didn't share its screen."
-                              no answer, no watcher still waiting:
-                              told("unasked") ─────────────────────────► takes the question down
-                              ...
-                              last watcher gone, 10 s, nobody back:
-                              told("unshare") ─────────────────────────► stops capturing → call("share", off)
+Watch("s26") ──► POST /screen on s26
+├─ s26 can't be reached in 20 s ──────────► error
+├─ s26 shares already ────────────────────► count + answer ──► picture
+└─ s26 isn't sharing: ask ──► "asked" to its app, up to 20 s
+   ├─ Android, xenon in front ──► Android's capture question
+   │  ├─ Presser on ──► taps Share screen itself
+   │  │  └─ not found in 5 s ──► Shots: its own screenshots, about 3 a second
+   │  └─ else the person: Share screen, or Cancel
+   ├─ Android, xenon behind ──► a notification that opens the question
+   ├─ Mac ──► shares if Screen Recording is allowed, else answers no
+   ├─ shares ─────────────────────────────► count + answer ──► picture
+   ├─ no ─────────────────────────────────► 403 "It didn't share its screen."
+   └─ 20 s, or the watcher left ──────────► 403, and "unasked" once nobody waits: the question comes down
+last watcher gone ──► 10 s, nobody back ──► "unshare" ──► the app stops ──► call("share", off)
 ```
 
 - A share ends 10 s after its last watcher leaves, however it began. The wait keeps a watcher that
   comes straight back, as one whose window turned, from being asked again.
 - Android asks before every capture (Android 14), and only over an app in front: hence the notification.
-- With xenon's Accessibility on (Presser), Android's question is answered by Presser itself: xenon comes
-  up, Share screen is tapped, xenon goes back, and nobody needs to be at the phone.
-- When Presser can't find Share screen within 5 s, it closes the question and shares from its own
-  screenshots instead (`Shots`): Android allows one every 333 ms, so about 3 pictures a second, drawn
-  into the same encoder. Nothing changes in Go or for the watcher.
+- With Presser, nobody needs to be at the phone: xenon comes up, Share screen is tapped, xenon goes back.
+  Shots draw into the same encoder, so nothing changes in Go or for the watcher.
 
 ## A lost packet
 
