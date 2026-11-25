@@ -10,5 +10,6 @@
     },
     "additionalProperties": false,
   },
+  "whileLocked": true,
   "platforms": ["wearos"],
 }

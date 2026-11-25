@@ -9,5 +9,6 @@
     "windows": "The window in front and its app, whether the PC is locked, and the battery and whether it is charging.",
     "linux": "Whether the computer is locked, and the battery and whether it is charging.",
   },
+  "whileLocked": true,
   "platforms": ["android", "ios", "macos", "windows", "linux", "wearos"],
 }

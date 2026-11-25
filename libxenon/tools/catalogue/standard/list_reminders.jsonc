@@ -8,5 +8,6 @@
     },
     "additionalProperties": false,
   },
+  "whileLocked": true,
   "platforms": ["android", "ios"],
 }

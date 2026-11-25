@@ -13,5 +13,6 @@
     "required": ["command"],
     "additionalProperties": false,
   },
+  "whileLocked": true,
   "platforms": ["macos", "windows", "linux"],
 }

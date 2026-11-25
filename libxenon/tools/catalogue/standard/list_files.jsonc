@@ -4,5 +4,6 @@
   "descriptions": {
     "ios": "List the files in this device's xenon folder, where files sent here arrive, newest first; works while locked.",
   },
+  "whileLocked": true,
   "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux"],
 }

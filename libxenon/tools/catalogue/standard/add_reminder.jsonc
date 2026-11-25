@@ -10,5 +10,6 @@
     "required": ["title", "start"],
     "additionalProperties": false,
   },
+  "whileLocked": true,
   "platforms": ["android", "ios"],
 }

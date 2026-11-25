@@ -10,5 +10,6 @@
     "required": ["app", "skill"],
     "additionalProperties": false,
   },
+  "whileLocked": true,
   "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux"],
 }

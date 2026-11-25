@@ -12,5 +12,6 @@
     "required": ["key", "do"],
     "additionalProperties": false,
   },
+  "whileLocked": true,
   "platforms": ["android"],
 }
