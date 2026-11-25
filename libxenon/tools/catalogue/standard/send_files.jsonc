@@ -1,8 +1,17 @@
-// Runs in Go. Its schemas come from the Go types in files.go.
+// Runs in Go, in files.go.
 {
   "description": "Send files from this device to another device's xenon folder; files sent here, photos and shared files are in this device's xenon folder. Sending from outside it may need the person to allow file access.",
   "descriptions": {
     "ios": "Send files from this device's xenon folder to another device's xenon folder; files sent here, photos and shared files are in it.",
+  },
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "files": {"type": "array", "items": {"type": "string"}, "description": "Full paths, or paths in the xenon folder such as report.pdf."},
+      "to": {"type": "string", "description": "The device to send them to, as devices lists it."},
+    },
+    "required": ["files", "to"],
+    "additionalProperties": false,
   },
   "whileLocked": true,
   "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux"],

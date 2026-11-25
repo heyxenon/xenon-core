@@ -1,6 +1,16 @@
-// Runs in Go. Its schemas come from the Go types in use_device.go.
+// Runs in Go, in use_device.go.
 {
   "description": "Run a tool on another device, named as devices lists it: without tool, list its tools; with tool, run it there.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "device": {"type": "string", "description": "The device's name, as devices lists it."},
+      "tool": {"type": "string", "description": "One of its tools; leave it out to list them."},
+      "arguments": {"type": "object", "description": "That tool's arguments."},
+    },
+    "required": ["device"],
+    "additionalProperties": false,
+  },
   "whileLocked": true,
   "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux", "wearos"],
 }

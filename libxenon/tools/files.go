@@ -19,8 +19,9 @@ import (
 // doesn't flood the model.
 const listed = 100
 
+// The schema is in catalogue/standard/list_files.jsonc.
 type listFilesArgs struct {
-	Path string `json:"path,omitempty" jsonschema:"A folder, as a full path or a path in the xenon folder; leave it out for the xenon folder."`
+	Path string `json:"path,omitempty"`
 }
 
 type fileList struct {
@@ -35,9 +36,10 @@ type file struct {
 	Modified time.Time `json:"modified"`
 }
 
+// The schema is in catalogue/standard/send_files.jsonc.
 type sendFilesArgs struct {
-	Files []string `json:"files" jsonschema:"Full paths, or paths in the xenon folder such as report.pdf."`
-	To    string   `json:"to" jsonschema:"The device to send them to, as devices lists it."`
+	Files []string `json:"files"`
+	To    string   `json:"to"`
 }
 
 type sentList struct {
