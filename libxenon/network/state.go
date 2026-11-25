@@ -67,7 +67,7 @@ func (n *Node) tellAll(ctx context.Context) {
 
 func (n *Node) fetchState(ctx context.Context, device string) error {
 	req, _ := http.NewRequestWithContext(ctx, "GET", n.stateURL(device), nil)
-	resp, err := n.ts.HTTPClient().Do(req)
+	resp, err := n.HTTPClient().Do(req)
 	if err != nil {
 		return err
 	}
@@ -83,7 +83,7 @@ func (n *Node) fetchState(ctx context.Context, device string) error {
 func (n *Node) tellState(ctx context.Context, device string) error {
 	body, _ := json.Marshal(n.StateOf(n.Name))
 	req, _ := http.NewRequestWithContext(ctx, "PUT", n.stateURL(device), bytes.NewReader(body))
-	resp, err := n.ts.HTTPClient().Do(req)
+	resp, err := n.HTTPClient().Do(req)
 	if err != nil {
 		return err
 	}
