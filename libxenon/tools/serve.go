@@ -77,8 +77,9 @@ type Device struct {
 	Platform network.Platform
 	AppTools []string // the tools its app runs
 	RunOnApp func(ctx context.Context, name string, args map[string]any) (map[string]any, error)
+	SelfName func() (string, error)                        // its name in the network, once it has joined
 	Peers    func(context.Context) ([]network.Peer, error) // the other devices in the network
-	Reach    func(device string) mcp.Transport             // connects to another device's tools
+	Reach    func(device string) mcp.Transport             // connects to a device's tools, this one's too
 	Files    string                                        // its xenon folder, where files sent to it arrive
 	Skills   string                                        // keeps <app>/<skill>/SKILL.md, what xenon learned about apps
 

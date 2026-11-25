@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -15,7 +16,7 @@ import (
 
 // The Mac uses the phone's tools over a network run inside the test: it
 // lists them, then runs one in Go and two the phone's app answers, one with
-// a picture.
+// a picture. Named by its own name, the Mac uses its own tools.
 func TestToolsOnAnotherDevice(t *testing.T) {
 	control := nettest.Control(t)
 	phone := join(t, control, device{Hostname: "phone", State: network.State{Platform: network.Android}, Tools: []string{"device_state", "screen"}})
@@ -76,6 +77,11 @@ func TestToolsOnAnotherDevice(t *testing.T) {
 	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "use_device", Arguments: map[string]any{"device": "nowhere"}})
 	if err != nil || !res.IsError || res.Content[0].(*mcp.TextContent).Text != `no device named "nowhere"` {
 		t.Errorf("an unknown device gave %+v, %v", res, err)
+	}
+
+	res, err = session.CallTool(t.Context(), &mcp.CallToolParams{Name: "use_device", Arguments: map[string]any{"device": mac.net.Name, "tool": "devices"}})
+	if err != nil || res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, phone.net.Name) {
+		t.Errorf("the Mac using its own tools got %+v, %v", res, err)
 	}
 }
 

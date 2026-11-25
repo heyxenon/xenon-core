@@ -19,12 +19,16 @@ const largestFile = 512 << 20
 // answers fails the tool in seconds, not at the end of the turn.
 const allowWait = 10 * time.Second
 
-// sendFile puts a file in another device's xenon folder, through its
-// PUT /files/{name}, and returns the name it was kept under there.
+// sendFile puts a file in a device's xenon folder and returns the name it
+// was kept under there. Another device takes it through its
+// PUT /files/{name}; this device keeps a copy itself.
 func (x *Xenon) sendFile(ctx context.Context, device, name string, file io.Reader) (string, error) {
 	node, err := x.node()
 	if err != nil {
 		return "", err
+	}
+	if device == node.Name {
+		return tools.Receive(x.files, name, file)
 	}
 	address := fmt.Sprintf("http://%s:%d/files/%s", device, x.config.PeerPort, url.PathEscape(name))
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, address, file)

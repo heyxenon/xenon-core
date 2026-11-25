@@ -83,6 +83,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		Platform: d.Platform,
 		AppTools: d.Tools,
 		RunOnApp: x.runOnApp,
+		SelfName: x.selfName,
 		Peers:    x.peers,
 		Reach:    func(device string) mcp.Transport { return toolsOn{x, device} },
 		Files:    x.files,
