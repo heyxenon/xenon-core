@@ -39,3 +39,22 @@ func (s *Screen) Frame(frame []byte, micros int64) {
 	s.last = micros
 	s.track.WriteSample(media.Sample{Data: frame, Duration: took})
 }
+
+// Close ends every watch of this screen and every screen this device watches.
+func (s *Screen) Close() {
+	s.mu.Lock()
+	if s.idle != nil {
+		s.idle.Stop()
+	}
+	var pcs []*webrtc.PeerConnection
+	for pc := range s.watchers {
+		pcs = append(pcs, pc)
+	}
+	for _, pc := range s.watching {
+		pcs = append(pcs, pc)
+	}
+	s.mu.Unlock()
+	for _, pc := range pcs {
+		pc.Close()
+	}
+}

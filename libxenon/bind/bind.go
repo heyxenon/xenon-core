@@ -195,14 +195,19 @@ func (x *Xenon) Start() error {
 }
 
 // Stop takes the device off the network, also while Start is still
-// joining. Its keys stay for the next Start.
+// joining, and lets go of whatever it controls, watches or shares. Its keys
+// stay for the next Start.
 func (x *Xenon) Stop() {
 	x.cancel()
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if x.net != nil {
-		x.net.Close()
+	if x.net == nil {
+		return
 	}
+	x.controller.Close()
+	x.screen.Close()
+	x.net.Close()
+	x.buddy.Close()
 }
 
 // Call runs one named call with JSON in and JSON out.

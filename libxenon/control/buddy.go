@@ -222,6 +222,25 @@ func (b *Buddy) Forget(ctx context.Context, device, via string) error {
 	return errors.Join(b.unpaired(device), err)
 }
 
+// Close lets go of the device this one is linked to, stops the idle wait and
+// closes what it remembers.
+func (b *Buddy) Close() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.idle != nil {
+		b.idle.Stop()
+	}
+	var unlinked error
+	if linked := b.node.StateOf(b.node.Name).LinkedTo; linked != "" {
+		unlinked = b.unlink(linked)
+	}
+	db, err := b.db.DB()
+	if err != nil {
+		return errors.Join(unlinked, err)
+	}
+	return errors.Join(unlinked, db.Close())
+}
+
 // bluetoothOf is the Bluetooth name device was paired by.
 func (b *Buddy) bluetoothOf(device string) (string, error) {
 	var p pairing
