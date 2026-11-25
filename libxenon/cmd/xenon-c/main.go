@@ -1,7 +1,7 @@
 // Command xenon-c builds package bind as a C library, for the apps that
 // can't use gomobile (Windows and Linux, from C#):
 //
-//	go build -buildmode=c-shared -o libxenon.so ./cmd/xenon-c
+//	./build.sh desktop
 //
 // Every function returns an error string, or NULL when it worked. Strings
 // Go hands out, errors included, are freed with xenon_free.
