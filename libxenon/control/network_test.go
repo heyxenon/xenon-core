@@ -136,7 +136,11 @@ func TestControlFallsBackToBuddy(t *testing.T) {
 	if err := helper.Serve(buddy.Routes()); err != nil {
 		t.Fatal(err)
 	}
-	helper.SetState(func(s *network.State) { s.Buddy, s.BuddyFor = true, []string{"target"} })
+	helper.SetState(func(s *network.State) { s.Buddy = true })
+	if err := buddy.Pair("target", "Target"); err != nil {
+		t.Fatal(err)
+	}
+	<-radioed // the pairing
 	first := controller(t, networktest.Join(t, control, "first"), func(string) {})
 	for deadline := time.Now().Add(20 * time.Second); len(first.node.StateOf("helper").BuddyFor) == 0; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
@@ -245,6 +249,9 @@ func TestAskBuddy(t *testing.T) {
 	}
 	phone := networktest.Join(t, control, "phone")
 
+	if err := Ask(context.Background(), phone, "helper", "/pair/phone", ""); err == nil {
+		t.Fatal("the buddy paired with no Bluetooth name")
+	}
 	if err := Ask(context.Background(), phone, "helper", "/pair/phone", "Phone"); err != nil {
 		t.Fatal(err)
 	}
@@ -259,6 +266,9 @@ func TestAskBuddy(t *testing.T) {
 	}
 	if got := helper.StateOf("helper").BuddyFor; got != nil {
 		t.Fatalf("the buddy still says it is the buddy of %v", got)
+	}
+	if err := Ask(context.Background(), phone, "helper", "/forget/phone", ""); err == nil {
+		t.Fatal("the buddy forgot a device it isn't paired with")
 	}
 }
 
