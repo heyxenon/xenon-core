@@ -26,7 +26,9 @@ func (x *Xenon) runOnApp(ctx context.Context, name string, args map[string]any) 
 		x.mu.Unlock()
 	}()
 
-	x.send("tool", map[string]any{"id": id, "name": name, "arguments": args})
+	// An app can run the tool before Event returns, as Android's does, so
+	// the event goes from its own goroutine and ctx can end the wait.
+	go x.send("tool", map[string]any{"id": id, "name": name, "arguments": args})
 	select {
 	case r := <-done:
 		if r.Error != "" {
