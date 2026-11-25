@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -57,7 +58,7 @@ func TestServer(t *testing.T) {
 // what the argument takes.
 func TestPlainArguments(t *testing.T) {
 	answer := func(context.Context, string, map[string]any) (map[string]any, error) { return map[string]any{}, nil }
-	s, err := Server(Device{Platform: network.Android, AppTools: []string{"tap", "tap_at", "swipe"}, RunOnApp: answer})
+	s, err := Server(Device{Platform: network.Android, AppTools: []string{"tap", "tap_at", "swipe", "do"}, RunOnApp: answer})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,10 +80,20 @@ func TestPlainArguments(t *testing.T) {
 		{"swipe", map[string]any{"direction": "sideways"}, "direction is up, down, left or right."},
 		{"tap", map[string]any{}, "ref is missing."},
 		{"tap", map[string]any{"ref": "e1", "twice": true}, "There is no argument called twice."},
+		{"do", map[string]any{"steps": []any{map[string]any{"swipe": "up", "tap": "x"}}}, "Step 1 has swipe and tap; give each step just one."},
+		{"do", map[string]any{"steps": []any{map[string]any{"tap": "OK"}, map[string]any{}}}, "Step 2 is empty."},
+		{"do", map[string]any{"steps": []any{map[string]any{"tap": 5}}}, "Step 1's tap takes text."},
+		{"do", map[string]any{"steps": []any{}}, "Give at least one step."},
 	} {
 		res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: c.tool, Arguments: c.args})
 		if err != nil || !res.IsError || res.Content[0].(*mcp.TextContent).Text != c.want {
 			t.Errorf("%s %v gave %+v, %v; want %q", c.tool, c.args, res.Content, err, c.want)
 		}
+	}
+
+	// The watch's vibrate takes a list whose name isn't a plural.
+	want := "Item 2 of pattern is 0 to 5000."
+	if got := argumentProblem(schemaOf("vibrate"), json.RawMessage(`{"pattern":[100,99999]}`)); got != want {
+		t.Errorf("vibrate's pattern gave %q; want %q", got, want)
 	}
 }
