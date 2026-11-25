@@ -24,13 +24,11 @@ const (
 	forgetPath = "/forget/"
 )
 
-// Routes is what the other devices call on this one for control.
-func (b *Buddy) Routes() http.Handler {
-	routes := http.NewServeMux()
+// Routes adds to routes what the other devices call on this one for control.
+func (b *Buddy) Routes(routes *http.ServeMux) {
 	routes.HandleFunc("GET "+pressPath+"{target}", b.serve)
 	routes.HandleFunc("POST "+pairPath+"{target}", b.pair)
 	routes.HandleFunc("POST "+forgetPath+"{target}", b.forget)
-	return routes
 }
 
 // pair is the peers' POST /pair/{target}: a device asks this one to become

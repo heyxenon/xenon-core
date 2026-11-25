@@ -12,11 +12,10 @@ import (
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
-// Routes is what the other devices call on this one for its screen.
-func (s *Screen) Routes() http.Handler {
-	routes := http.NewServeMux()
+// Routes adds to routes what the other devices call on this one for its
+// screen.
+func (s *Screen) Routes(routes *http.ServeMux) {
 	routes.HandleFunc("POST /screen", s.serve)
-	return routes
 }
 
 // serve is the peers' POST /screen: a watcher sends its WebRTC offer and gets

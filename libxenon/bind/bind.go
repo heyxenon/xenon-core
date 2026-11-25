@@ -161,10 +161,8 @@ func (x *Xenon) Start() error {
 		return err
 	}
 	routes := http.NewServeMux()
-	routes.Handle("/press/", buddy.Routes())
-	routes.Handle("/pair/", buddy.Routes())
-	routes.Handle("/forget/", buddy.Routes())
-	routes.Handle("/screen", screen.Routes())
+	buddy.Routes(routes)
+	screen.Routes(routes)
 	if err := node.Serve(routes); err != nil {
 		node.Close()
 		return err

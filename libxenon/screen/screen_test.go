@@ -3,6 +3,7 @@ package screen
 import (
 	"bytes"
 	"context"
+	"net/http"
 	"testing"
 	"time"
 
@@ -118,7 +119,9 @@ func start(t *testing.T, control *testcontrol.Server, hostname string, told func
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := node.Serve(s.Routes()); err != nil {
+	routes := http.NewServeMux()
+	s.Routes(routes)
+	if err := node.Serve(routes); err != nil {
 		t.Fatal(err)
 	}
 	return s

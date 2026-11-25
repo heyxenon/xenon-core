@@ -29,9 +29,7 @@ func TestControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := target.Serve(buddy.Routes()); err != nil {
-		t.Fatal(err)
-	}
+	serveOn(t, target, buddy)
 	target.SetState(func(s *network.State) { s.Presses = true })
 	ended := make(chan string, 1)
 	firstNode := networktest.Join(t, control, "first")
@@ -123,9 +121,7 @@ func TestControlFallsBackToBuddy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := target.Serve(off.Routes()); err != nil {
-		t.Fatal(err)
-	}
+	serveOn(t, target, off)
 	target.SetState(func(s *network.State) { s.Presses = true })
 	helper := networktest.Join(t, control, "helper")
 	radioed := make(chan string, 100)
@@ -133,9 +129,7 @@ func TestControlFallsBackToBuddy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := helper.Serve(buddy.Routes()); err != nil {
-		t.Fatal(err)
-	}
+	serveOn(t, helper, buddy)
 	helper.SetState(func(s *network.State) { s.Buddy = true })
 	if err := buddy.Pair(context.Background(), "target", "Target", ""); err != nil {
 		t.Fatal(err)
@@ -244,9 +238,7 @@ func TestAskBuddy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := helper.Serve(buddy.Routes()); err != nil {
-		t.Fatal(err)
-	}
+	serveOn(t, helper, buddy)
 	phone := networktest.Join(t, control, "phone")
 
 	if err := ask(context.Background(), phone, "helper", "/pair/phone", ""); err == nil {
@@ -296,5 +288,14 @@ func take(t *testing.T, pressed chan Input, what string) Input {
 	case <-time.After(20 * time.Second):
 		t.Fatalf("timed out waiting for %s", what)
 		return Input{}
+	}
+}
+
+// serveOn has node answer the other devices with b's routes.
+func serveOn(t *testing.T, node *network.Node, b *Buddy) {
+	routes := http.NewServeMux()
+	b.Routes(routes)
+	if err := node.Serve(routes); err != nil {
+		t.Fatal(err)
 	}
 }
