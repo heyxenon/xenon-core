@@ -1,8 +1,15 @@
-// Runs in Go. Its schemas come from the Go types in files.go.
+// Runs in Go, in files.go.
 {
   "description": "List the files in a folder, newest first; without path, this device's xenon folder, where files sent here arrive. Works while locked; a folder outside the xenon folder may need the person to allow file access.",
   "descriptions": {
     "ios": "List the files in this device's xenon folder, where files sent here arrive, newest first; works while locked.",
+  },
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {"type": "string", "description": "A folder, as a full path or a path in the xenon folder; leave it out for the xenon folder."},
+    },
+    "additionalProperties": false,
   },
   "whileLocked": true,
   "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux"],

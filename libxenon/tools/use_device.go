@@ -10,10 +10,11 @@ import (
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
+// The schema is in catalogue/essential/use_device.jsonc.
 type useDeviceArgs struct {
-	Device    string         `json:"device" jsonschema:"The device's name, as devices lists it."`
-	Tool      string         `json:"tool,omitempty" jsonschema:"One of its tools; leave it out to list them."`
-	Arguments map[string]any `json:"arguments,omitempty" jsonschema:"That tool's arguments."`
+	Device    string         `json:"device"`
+	Tool      string         `json:"tool,omitempty"`
+	Arguments map[string]any `json:"arguments,omitempty"`
 }
 
 type toolList struct {
