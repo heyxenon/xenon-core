@@ -34,7 +34,8 @@ func TestControl(t *testing.T) {
 	}
 	target.SetState(func(s *network.State) { s.Presses = true })
 	ended := make(chan string, 1)
-	first := controller(t, networktest.Join(t, control, "first"), func(device string) { ended <- device })
+	firstNode := networktest.Join(t, control, "first")
+	first := controller(t, firstNode, func(device string) { ended <- device })
 	second := controller(t, networktest.Join(t, control, "second"), func(string) {})
 
 	if err := first.Control(context.Background(), "target"); err != nil {
@@ -52,6 +53,14 @@ func TestControl(t *testing.T) {
 	// Refused by the target, or already by what it told: either way it waits.
 	if err := second.Control(context.Background(), "target"); err == nil {
 		t.Fatal("a second controller got control while the first held it")
+	}
+	resp, err := firstNode.HTTPClient().Get(firstNode.URL("target", "/press/stranger"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("pressing on a device the target isn't paired with got %s", resp.Status)
 	}
 
 	first.Release("target")

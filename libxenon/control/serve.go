@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -65,6 +66,10 @@ func Ask(ctx context.Context, node *network.Node, device, path, body string) err
 // it closes the socket or stops answering.
 func (b *Buddy) serve(w http.ResponseWriter, r *http.Request) {
 	target, controller := r.PathValue("target"), network.Caller(r)
+	if target != b.node.Name && !slices.Contains(b.node.StateOf(b.node.Name).BuddyFor, target) {
+		http.Error(w, "This device isn't paired with "+target+".", http.StatusNotFound)
+		return
+	}
 	if !b.take(controller) {
 		http.Error(w, "Another device is pressing here now.", http.StatusConflict)
 		return
