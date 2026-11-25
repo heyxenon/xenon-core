@@ -2,8 +2,10 @@ package bind
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -36,6 +38,12 @@ func (x *Xenon) sendFile(ctx context.Context, device, name string, file io.Reade
 		return "", err
 	}
 	res, err := node.HTTPClient().Do(req)
+	// A device with nothing listening refuses the connection. tsnet names
+	// that step "connect"; the system's dialer names it "dial".
+	var op *net.OpError
+	if errors.As(err, &op) && (op.Op == "connect" || op.Op == "dial") {
+		return "", fmt.Errorf("%s can't take files; xenon may not be running there.", device)
+	}
 	if err != nil {
 		return "", err
 	}

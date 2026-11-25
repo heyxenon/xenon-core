@@ -7,7 +7,7 @@
   "inputSchema": {
     "type": "object",
     "properties": {
-      "files": {"type": "array", "items": {"type": "string"}, "description": "Full paths, or paths in the xenon folder such as report.pdf."},
+      "files": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "Full paths, or paths in the xenon folder such as report.pdf."},
       "to": {"type": "string", "description": "The device to send them to, as devices lists it."},
     },
     "required": ["files", "to"],

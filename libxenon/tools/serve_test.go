@@ -76,7 +76,8 @@ func TestPlainArguments(t *testing.T) {
 		want string
 	}{
 		{"tap_at", map[string]any{"x": 1500, "y": 10}, "x is 0 to 1000."},
-		{"tap_at", map[string]any{"x": "left", "y": 10}, "x is 0 to 1000."},
+		{"tap_at", map[string]any{"x": "left", "y": 10}, "x is a whole number."},
+		{"send_files", map[string]any{"files": []any{}, "to": "phone"}, "Give at least one file."},
 		{"swipe", map[string]any{"direction": "sideways"}, "direction is up, down, left or right."},
 		{"tap", map[string]any{}, "ref is missing."},
 		{"tap", map[string]any{"ref": "e1", "twice": true}, "There is no argument called twice."},

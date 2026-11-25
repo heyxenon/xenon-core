@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -65,5 +66,20 @@ func TestSendFiles(t *testing.T) {
 	copied, _ := os.ReadFile(filepath.Join(mac.files, "notes (2).txt"))
 	if err != nil || res.IsError || string(copied) != "from xenon" {
 		t.Errorf("sending to the Mac itself gave %+v, %v", res, err)
+	}
+}
+
+// A device with nothing listening for files refuses them, and the sender
+// says so in a sentence.
+func TestSendFileRefused(t *testing.T) {
+	control := nettest.Control(t)
+	phone := join(t, control, device{Hostname: "phone", State: network.State{Platform: network.Android}})
+	mac := join(t, control, device{Hostname: "mac", State: network.State{Platform: network.MacOS}})
+	mac.config.PeerPort = 1 // nothing listens there on the phone
+
+	_, err := mac.sendFile(t.Context(), phone.net.Name, "notes.txt", strings.NewReader("hi"))
+	want := phone.net.Name + " can't take files; xenon may not be running there."
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v; want %q", err, want)
 	}
 }
