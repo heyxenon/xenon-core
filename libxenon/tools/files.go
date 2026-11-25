@@ -82,8 +82,9 @@ func (d Device) listFiles(ctx context.Context, _ *mcp.CallToolRequest, in listFi
 	return nil, fileList{Files: files[:min(len(files), listed)], Total: len(files)}, nil
 }
 
-// sendFiles sends files to another device's xenon folder. It checks every
-// file first, so a bad one stops the send before any file goes.
+// sendFiles sends files to a device's xenon folder; sent to this device, they
+// are copied into its own. It checks every file first, so a bad one stops
+// the send before any file goes.
 func (d Device) sendFiles(ctx context.Context, _ *mcp.CallToolRequest, in sendFilesArgs) (*mcp.CallToolResult, any, error) {
 	if err := d.online(ctx, in.To); err != nil {
 		return nil, nil, err
@@ -120,7 +121,7 @@ func (d Device) resolveFiles(ctx context.Context, files []string) ([]string, err
 	return paths, nil
 }
 
-// sendFile sends one file and returns its name on the other device.
+// sendFile sends one file and returns its name on the device it went to.
 func (d Device) sendFile(ctx context.Context, device, path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {

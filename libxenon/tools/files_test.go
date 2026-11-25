@@ -57,7 +57,8 @@ func TestResolve(t *testing.T) {
 func TestSendFilesChecksFirst(t *testing.T) {
 	sent := 0
 	d := Device{
-		Files: t.TempDir(),
+		Files:    t.TempDir(),
+		SelfName: func() (string, error) { return "mac", nil },
 		Peers: func(context.Context) ([]network.Peer, error) {
 			return []network.Peer{{Name: "phone", Online: true}}, nil
 		},

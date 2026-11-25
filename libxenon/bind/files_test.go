@@ -14,6 +14,7 @@ import (
 
 // The Mac sends the phone a file from its xenon folder and one by its full
 // path, which its app's gate allows; both land in the phone's xenon folder.
+// Sent to the Mac itself, a file is copied into its own folder.
 func TestSendFiles(t *testing.T) {
 	control := nettest.Control(t)
 	phone := join(t, control, device{Hostname: "phone", State: network.State{Platform: network.Android}})
@@ -54,5 +55,15 @@ func TestSendFiles(t *testing.T) {
 	}
 	if _, asked := mac.host.(*member).asked.Load("allow"); !asked {
 		t.Error("the full path was sent without asking the Mac's app")
+	}
+
+	res, err = session.CallTool(t.Context(), &mcp.CallToolParams{Name: "send_files", Arguments: map[string]any{
+		"files": []string{"notes.txt"},
+		"to":    mac.net.Name,
+	}})
+	// notes.txt is the file sent, so its copy is kept as notes (2).txt.
+	copied, _ := os.ReadFile(filepath.Join(mac.files, "notes (2).txt"))
+	if err != nil || res.IsError || string(copied) != "from xenon" {
+		t.Errorf("sending to the Mac itself gave %+v, %v", res, err)
 	}
 }

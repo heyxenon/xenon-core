@@ -21,8 +21,8 @@ type toolList struct {
 	Tools []*mcp.Tool `json:"tools"`
 }
 
-// useDevice lists another device's tools, or runs one, through that device's
-// own server.
+// useDevice lists a device's tools, or runs one, through that device's own
+// server; this device's own tools too.
 func (d Device) useDevice(ctx context.Context, _ *mcp.CallToolRequest, in useDeviceArgs) (*mcp.CallToolResult, any, error) {
 	session, err := d.open(ctx, in.Device)
 	if err != nil {
@@ -37,7 +37,7 @@ func (d Device) useDevice(ctx context.Context, _ *mcp.CallToolRequest, in useDev
 	return result, nil, err
 }
 
-// open connects to another device's tools.
+// open connects to a device's tools.
 func (d Device) open(ctx context.Context, name string) (*mcp.ClientSession, error) {
 	if err := d.online(ctx, name); err != nil {
 		return nil, err
@@ -45,9 +45,16 @@ func (d Device) open(ctx context.Context, name string) (*mcp.ClientSession, erro
 	return mcp.NewClient(&mcp.Implementation{Name: "xenon"}, nil).Connect(ctx, d.Reach(name), nil)
 }
 
-// online checks that another device is on the network now, so a device
-// that's away fails at once, not when the connection times out.
+// online checks that a device is on the network now, so a device that's away
+// fails at once, not when the connection times out. This device always is.
 func (d Device) online(ctx context.Context, name string) error {
+	self, err := d.SelfName()
+	if err != nil {
+		return err
+	}
+	if name == self {
+		return nil
+	}
 	peers, err := d.Peers(ctx)
 	if err != nil {
 		return err
