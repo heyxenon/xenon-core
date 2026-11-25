@@ -63,6 +63,9 @@ func (d Device) readSkill(ctx context.Context, _ *mcp.CallToolRequest, in skillN
 	}
 	skills := d.skillsOf(in.App)
 	about, err := skills.LoadFrontmatter(ctx, in.Skill)
+	if errors.Is(err, skill.ErrSkillNotFound) {
+		return nil, nil, noSkill(in)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -99,12 +102,16 @@ func (d Device) deleteSkill(_ context.Context, _ *mcp.CallToolRequest, in skillN
 	}
 	folder := filepath.Join(d.Skills, in.App, in.Skill)
 	if _, err := os.Stat(folder); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, fmt.Errorf("%w: %q", skill.ErrSkillNotFound, in.Skill) // as read_skill says it
+		return nil, nil, noSkill(in)
 	}
 	if err := os.RemoveAll(folder); err != nil {
 		return nil, nil, err
 	}
 	return said("Deleted the skill %s for %s.", in.Skill, in.App), nil, nil
+}
+
+func noSkill(n skillName) error {
+	return fmt.Errorf("There is no skill called %s for %s.", n.Skill, n.App)
 }
 
 // skillsOf reads one app's skills.

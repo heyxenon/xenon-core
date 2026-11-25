@@ -75,8 +75,13 @@ func TestToolsOnAnotherDevice(t *testing.T) {
 	}
 
 	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "use_device", Arguments: map[string]any{"device": "nowhere"}})
-	if err != nil || !res.IsError || res.Content[0].(*mcp.TextContent).Text != `no device named "nowhere"` {
+	if err != nil || !res.IsError || res.Content[0].(*mcp.TextContent).Text != "There is no device called nowhere." {
 		t.Errorf("an unknown device gave %+v, %v", res, err)
+	}
+
+	res, err = session.CallTool(t.Context(), &mcp.CallToolParams{Name: "use_device", Arguments: map[string]any{"device": phone.net.Name, "tool": "fly"}})
+	if err != nil || !res.IsError || res.Content[0].(*mcp.TextContent).Text != phone.net.Name+" has no tool called fly." {
+		t.Errorf("an unknown tool gave %+v, %v", res, err)
 	}
 
 	res, err = session.CallTool(t.Context(), &mcp.CallToolParams{Name: "use_device", Arguments: map[string]any{"device": mac.net.Name, "tool": "devices"}})
