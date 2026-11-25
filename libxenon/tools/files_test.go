@@ -35,7 +35,7 @@ func TestResolve(t *testing.T) {
 	asked := 0
 	d := Device{Files: t.TempDir(), Allow: func(context.Context, string) error {
 		asked++
-		return errors.New("Xenon needs files")
+		return errors.New("xenon needs files")
 	}}
 	for _, path := range []string{"", "report.pdf", "photos/cat.jpg", filepath.Join(d.Files, "report.pdf")} {
 		if _, err := d.resolve(t.Context(), path); err != nil {
@@ -66,11 +66,11 @@ func TestSendFilesChecksFirst(t *testing.T) {
 			sent++
 			return "", nil
 		},
-		Allow: func(context.Context, string) error { return errors.New("Xenon needs files") },
+		Allow: func(context.Context, string) error { return errors.New("xenon needs files") },
 	}
 	os.WriteFile(filepath.Join(d.Files, "notes.txt"), nil, 0o644)
 	for bad, want := range map[string]string{
-		filepath.Join(t.TempDir(), "notes.txt"): "Xenon needs files",
+		filepath.Join(t.TempDir(), "notes.txt"): "xenon needs files",
 		"missing.txt":                           "There is no file called missing.txt in xenon's folder.",
 	} {
 		_, _, err := d.sendFiles(t.Context(), nil, sendFilesArgs{Files: []string{"notes.txt", bad}, To: "phone"})
