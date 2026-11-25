@@ -5,6 +5,7 @@ package screen
 
 import (
 	"sync"
+	"time"
 
 	"github.com/pion/ice/v4"
 	"github.com/pion/webrtc/v4"
@@ -37,6 +38,7 @@ type Screen struct {
 	watching map[string]*webrtc.PeerConnection // this device watching others, by name
 	answered chan struct{}                     // closed when the app answers an ask; nil while none waits
 	asking   int                               // watchers waiting on answered
+	idle     *time.Timer                       // unshares after idleShare with nobody watching; nil until one leaves
 }
 
 // New is node's screen; told and shown are how it reaches the app (see
