@@ -37,51 +37,34 @@ func NewController(node *network.Node, buddy *Buddy, ended func(target string)) 
 	return &Controller{node: node, buddy: buddy, ended: ended, conns: map[string]*websocket.Conn{}, own: map[string]func(Input) error{}}
 }
 
-// Control starts pressing on target through whichever device route names
-// first answers.
+// Control starts pressing on target through the first of route's tries
+// that works.
 func (c *Controller) Control(ctx context.Context, target string) error {
 	peers, err := c.node.Peers(ctx)
 	if err != nil {
 		return err
 	}
 	me := network.Peer{Name: c.node.Name, Online: true, State: c.node.StateOf(c.node.Name)}
-	to, by := route(target, append(peers, me))
+	tries, by := route(me.Name, target, append(peers, me))
 	switch {
 	case by != "":
 		return fmt.Errorf("%s is pressing on %s now", by, target)
-	case len(to) == 0:
+	case len(tries) == 0:
 		return fmt.Errorf("nothing can press on %s now", target)
 	}
-	// Self press: route lists a target that presses on itself first, and it
-	// is tried alone; its buddies press for it only if it can't.
-	if to[0] == target {
-		err := c.start(ctx, target, []string{target})
-		buddies := to[1:]
-		if err == nil || len(buddies) == 0 {
-			return err
+	for _, to := range tries {
+		if err = c.start(ctx, target, to); err == nil {
+			return nil
 		}
-		to = buddies
 	}
-	return c.start(ctx, target, to)
+	return err
 }
 
-// start presses on target through to: on this device when it is in to, else
-// through whichever device answers first.
+// start presses on target through to: on this device when to is only it (a
+// self press, with no socket), else through whichever device answers first.
 func (c *Controller) start(ctx context.Context, target string, to []string) error {
-	// Self press: this device presses, on itself or as the target's buddy,
-	// with no socket; the other devices are dialled only if it can't.
-	if slices.Contains(to, c.node.Name) {
-		err := c.local(target)
-		var others []string
-		for _, d := range to {
-			if d != c.node.Name {
-				others = append(others, d)
-			}
-		}
-		if err == nil || len(others) == 0 {
-			return err
-		}
-		to = others
+	if slices.Equal(to, []string{c.node.Name}) {
+		return c.local(target)
 	}
 	conn, err := c.race(ctx, target, to)
 	if err != nil {

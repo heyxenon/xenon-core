@@ -14,14 +14,18 @@ func TestRoute(t *testing.T) {
 	for _, c := range []struct {
 		name, target string
 		devices      []network.Peer
-		to           []string
+		tries        [][]string
 		by           string
 	}{
 		{"itself first, then its buddies, the linked one first", "phone", []network.Peer{
 			on("phone", network.State{Presses: true}),
 			on("mac", network.State{BuddyFor: []string{"phone"}}),
 			on("s26", network.State{BuddyFor: []string{"phone"}, LinkedTo: "phone"}),
-		}, []string{"phone", "s26", "mac"}, ""},
+		}, [][]string{{"phone"}, {"s26", "mac"}}, ""},
+		{"me as its buddy before the others", "iphone", []network.Peer{
+			on("me", network.State{BuddyFor: []string{"iphone"}}),
+			on("s26", network.State{BuddyFor: []string{"iphone"}}),
+		}, [][]string{{"me"}, {"s26"}}, ""},
 		{"busy itself", "phone", []network.Peer{
 			on("phone", network.State{Presses: true, ControlledBy: "mac"}),
 		}, nil, "mac"},
@@ -31,13 +35,14 @@ func TestRoute(t *testing.T) {
 		{"a busy buddy that isn't linked is skipped", "iphone", []network.Peer{
 			on("s26", network.State{BuddyFor: []string{"iphone"}, ControlledBy: "mac"}),
 			on("pixel", network.State{BuddyFor: []string{"iphone"}}),
-		}, []string{"pixel"}, ""},
+		}, [][]string{{"pixel"}}, ""},
 		{"an offline buddy doesn't count", "iphone", []network.Peer{
 			{Name: "s26", State: network.State{BuddyFor: []string{"iphone"}}},
 		}, nil, ""},
 	} {
-		if to, by := route(c.target, c.devices); !slices.Equal(to, c.to) || by != c.by {
-			t.Errorf("%s: got %v by %q, want %v by %q", c.name, to, by, c.to, c.by)
+		tries, by := route("me", c.target, c.devices)
+		if !slices.EqualFunc(tries, c.tries, slices.Equal) || by != c.by {
+			t.Errorf("%s: got %v by %q, want %v by %q", c.name, tries, by, c.tries, c.by)
 		}
 	}
 }
