@@ -3,6 +3,7 @@ package thinking
 import (
 	"context"
 	"errors"
+	"fmt"
 	"iter"
 	"slices"
 	"strings"
@@ -233,4 +234,103 @@ func (l logged) AppendEvent(ctx context.Context, s session.Session, e *session.E
 		*l.log = append(*l.log, "stored "+e.Content.Parts[0].Text)
 	}
 	return l.Service.AppendEvent(ctx, s, e)
+}
+
+// A reply stopped as it is written keeps its text so far, marked as
+// stopped, without its thoughts; a turn cut short otherwise, as when the
+// app closes, keeps nothing more.
+func TestAStoppedReplyKeepsItsText(t *testing.T) {
+	for _, tc := range []struct {
+		cause error
+		want  string // the text kept, "" for none
+	}{
+		{ErrStopped, "Hello"},
+		{context.Canceled, ""},
+	} {
+		c := testConfig()
+		a, err := newAgent(c, writer{}, nil, 10000, persona)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, stop := context.WithCancelCause(t.Context())
+		err = a.Answer(ctx, "c1", []Message{{"m1", "hi"}}, func(parts []*genai.Part) {
+			if parts[0].Text == "lo" {
+				stop(tc.cause)
+			}
+		})
+		if !errors.Is(err, tc.cause) {
+			t.Errorf("stopped with %v, Answer gave %v", tc.cause, err)
+		}
+		events, _ := a.events(t.Context(), "c1")
+		last := events[len(events)-1]
+		kept := ""
+		if last.Author == AppName {
+			kept = last.Content.Parts[0].Text
+		}
+		if kept != tc.want || Stopped(last) != (tc.want != "") {
+			t.Errorf("stopped with %v, the chat ends with %q, stopped %v; want %q", tc.cause, kept, Stopped(last), tc.want)
+		}
+	}
+}
+
+// writer thinks, writes "Hel", "lo", and then is still writing when it is
+// stopped.
+type writer struct{}
+
+func (writer) Name() string { return "writer" }
+
+func (writer) GenerateContent(ctx context.Context, _ *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
+	return func(yield func(*model.LLMResponse, error) bool) {
+		thought := &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{{Text: "Hm.", Thought: true}}}
+		if !yield(&model.LLMResponse{Content: thought, Partial: true}, nil) {
+			return
+		}
+		for _, piece := range []string{"Hel", "lo"} {
+			if !yield(&model.LLMResponse{Content: genai.NewContentFromText(piece, genai.RoleModel), Partial: true}, nil) {
+				return
+			}
+		}
+		<-ctx.Done()
+		yield(nil, context.Cause(ctx))
+	}
+}
+
+// A stop that comes just as a reply is stored, before Answer hears of it,
+// finds the turn answered: the reply is stored once, not again as stopped.
+func TestAStopAsTheReplyIsStored(t *testing.T) {
+	ctx, stop := context.WithCancelCause(t.Context())
+	c := testConfig()
+	c.Chats = stopOnReply{Service: c.Chats, stop: stop}
+	a, err := newAgent(c, &fake{}, nil, 10000, persona)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Answer(ctx, "c1", []Message{{"m1", "hi"}}, func([]*genai.Part) {}); err != nil {
+		t.Errorf("Answer gave %v for a turn that answered", err)
+	}
+	events, _ := a.events(t.Context(), "c1")
+	var replies []string
+	for _, e := range events {
+		if e.Author == AppName {
+			replies = append(replies, fmt.Sprintf("%s stopped=%v", e.Content.Parts[0].Text, Stopped(e)))
+		}
+	}
+	if want := []string{"Hello stopped=false"}; !slices.Equal(replies, want) {
+		t.Errorf("the chat holds the replies %q, want %q", replies, want)
+	}
+}
+
+// stopOnReply is a store of chats that stops the turn right after it
+// stores a reply, before the reply reaches Answer.
+type stopOnReply struct {
+	session.Service
+	stop context.CancelCauseFunc
+}
+
+func (s stopOnReply) AppendEvent(ctx context.Context, chat session.Session, e *session.Event) error {
+	err := s.Service.AppendEvent(ctx, chat, e)
+	if e.Author == AppName && !e.Partial {
+		s.stop(ErrStopped)
+	}
+	return err
 }

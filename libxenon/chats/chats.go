@@ -1,6 +1,7 @@
 // Package chats keeps the network's chats. Every device keeps its own copy
 // of every chat in chats.db: ADK's session tables hold each chat's events,
-// and a table beside them holds the chats' titles.
+// and tables beside them hold the chats' titles and the messages queued for
+// their next turns. A device runs one turn at a time.
 package chats
 
 import (
@@ -11,10 +12,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/session/database"
+	"google.golang.org/genai"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -22,11 +25,19 @@ import (
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
-// Config says where the chats are kept and whom to tell about them.
+// Config says where the chats are kept, who answers them and whom to tell
+// about them.
 type Config struct {
 	Dir    string                    // chats.db is kept here
 	Device func() string             // this device's name on the network
+	Agent  func() (Agent, error)     // this device's agent, or why it has none
 	Tell   func(topic string, v any) // tells the app what changed
+}
+
+// Agent answers a chat's messages: a *thinking.Agent, or a stand-in in
+// tests.
+type Agent interface {
+	Answer(ctx context.Context, chat string, messages []thinking.Message, onParts func([]*genai.Part)) error
 }
 
 // Chats is this device's copy of the network's chats.
@@ -34,6 +45,10 @@ type Chats struct {
 	config Config
 	db     *gorm.DB
 	events session.Service // ADK's, which keeps each chat's events
+	queued chan struct{}   // rung when a message is queued; holds one ring
+
+	mu      sync.Mutex
+	running *turn // the turn this device runs, or nil
 }
 
 // Chat is a chat as the list of chats shows it.
@@ -63,7 +78,7 @@ func Open(c Config) (*Chats, error) {
 	if err != nil {
 		return nil, err
 	}
-	chats := &Chats{config: c, db: db}
+	chats := &Chats{config: c, db: db, queued: make(chan struct{}, 1)}
 	if err := chats.migrate(); err != nil {
 		chats.Close()
 		return nil, err
@@ -81,7 +96,7 @@ func (c *Chats) migrate() error {
 		return err
 	}
 	c.events = events
-	return c.db.AutoMigrate(&chatRow{})
+	return c.db.AutoMigrate(&chatRow{}, &Queued{})
 }
 
 // Close closes chats.db.
@@ -141,8 +156,13 @@ func (c *Chats) Rename(ctx context.Context, chat, title string) error {
 	return nil
 }
 
-// Delete deletes chat and everything in it.
+// Delete deletes chat and everything in it, stopping its turn and
+// dropping its queue.
 func (c *Chats) Delete(ctx context.Context, chat string) error {
+	c.Stop(chat)
+	if err := c.db.WithContext(ctx).Delete(&Queued{}, "chat = ?", chat).Error; err != nil {
+		return err
+	}
 	err := c.events.Delete(ctx, &session.DeleteRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat})
 	if err != nil {
 		return err

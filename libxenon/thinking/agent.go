@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -37,6 +38,11 @@ var (
 )
 
 var errIdle = errors.New("model stopped responding")
+
+// ErrStopped is the cause to cancel a turn's context with when a person
+// stops it: unlike any other cause, it keeps the reply's text so far as a
+// stopped reply, and Answer returns it, wrapped if that text wasn't kept.
+var ErrStopped = errors.New("stopped")
 
 // Agent answers messages with one model and keeps the chats in Config.Chats.
 type Agent struct {
@@ -136,10 +142,12 @@ func (a *Agent) Answer(ctx context.Context, chat string, messages []Message, onP
 		said = Content(time.Now().In(a.config.Zone), fresh)
 	}
 	run := agent.RunConfig{StreamingMode: agent.StreamingModeSSE, MaxLLMCalls: a.config.Steps}
+	var writing strings.Builder // the text of the reply being written, until it is stored
+	invocation := ""
 	for e, err := range a.runner.Run(ctx, UserID, chat, said, run) {
 		idle.Reset(timeout)
 		if ctx.Err() != nil {
-			return context.Cause(ctx)
+			break
 		}
 		if err != nil {
 			return err
@@ -147,13 +155,93 @@ func (a *Agent) Answer(ctx context.Context, chat string, messages []Message, onP
 		if failed(e) {
 			return errors.New(strings.TrimSpace(e.ErrorCode + " " + e.ErrorMessage))
 		}
-		if e.Partial && e.Author == AppName && e.Content != nil {
-			if pieces := textAndThoughts(e.Content.Parts); len(pieces) > 0 {
-				onParts(pieces)
+		if e.Author != AppName || e.Content == nil {
+			continue
+		}
+		invocation = e.InvocationID
+		if !e.Partial {
+			writing.Reset() // the reply is stored, whole
+			continue
+		}
+		pieces := textAndThoughts(e.Content.Parts)
+		if len(pieces) > 0 {
+			onParts(pieces)
+		}
+		for _, p := range pieces {
+			if !p.Thought {
+				writing.WriteString(p.Text)
 			}
 		}
 	}
+	if errors.Is(context.Cause(ctx), ErrStopped) {
+		return a.stopped(context.WithoutCancel(ctx), chat, invocation, writing.String())
+	}
 	return context.Cause(ctx) // nil unless cancelled
+}
+
+// stopped ends a turn a person stopped, which was writing text: it returns
+// ErrStopped, or nil if the turn had answered anyway by the time the stop
+// came. The text is kept unless the chat stored it already, as when the
+// stop came as its reply was stored.
+func (a *Agent) stopped(ctx context.Context, chat, invocation, text string) error {
+	events, err := a.events(ctx, chat)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%w, and what it wrote wasn't kept: %w", ErrStopped, err)
+	case answered(events):
+		return nil
+	case strings.TrimSpace(text) == "" || wroteLast(events):
+		return ErrStopped
+	}
+	if err := a.keepStopped(ctx, chat, invocation, text); err != nil {
+		return fmt.Errorf("%w, and what it wrote wasn't kept: %w", ErrStopped, err)
+	}
+	return ErrStopped
+}
+
+// wroteLast reports whether the last of events, leaving out compaction's
+// bookkeeping, is a reply xenon wrote rather than a tool's result.
+func wroteLast(events []*session.Event) bool {
+	for _, e := range slices.Backward(events) {
+		if e.Actions.Compaction != nil {
+			continue
+		}
+		return e.Author == AppName && e.Content != nil &&
+			!slices.ContainsFunc(e.Content.Parts, func(p *genai.Part) bool { return p.FunctionResponse != nil })
+	}
+	return false
+}
+
+// keepStopped stores text, what a reply had written when it was stopped,
+// as a reply of its own marked as stopped.
+func (a *Agent) keepStopped(ctx context.Context, chat, invocation, text string) error {
+	got, err := a.config.Chats.Get(ctx, &session.GetRequest{AppName: AppName, UserID: UserID, SessionID: chat})
+	if err != nil {
+		return err
+	}
+	e := session.NewEvent(ctx, invocation)
+	e.Author, e.Content = AppName, genai.NewContentFromText(text, genai.RoleModel)
+	MarkStopped(e)
+	return a.config.Chats.AppendEvent(ctx, got.Session, e)
+}
+
+// stoppedKey marks, in a stored reply's custom metadata, one that was
+// stopped.
+const stoppedKey = "stopped"
+
+// MarkStopped marks e as a reply that was stopped, which holds what it had
+// written by then.
+func MarkStopped(e *session.Event) {
+	if e.CustomMetadata == nil {
+		e.CustomMetadata = map[string]any{}
+	}
+	e.CustomMetadata[stoppedKey] = true
+}
+
+// Stopped reports whether e is a reply that was stopped.
+func Stopped(e *session.Event) bool {
+	stopped, _ := e.CustomMetadata[stoppedKey].(bool)
+	return stopped
 }
 
 // textAndThoughts keeps the parts of a reply that hold text or thoughts:

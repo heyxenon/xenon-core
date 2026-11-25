@@ -2,7 +2,9 @@ package chats
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,14 +15,24 @@ import (
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
-// open opens chats in a new folder, as the device "mac", and keeps what
-// they tell the app in told.
+// open opens chats in a new folder, as the device "mac" with no model, and
+// keeps the topics they tell the app in told.
 func open(t *testing.T) (*Chats, *[]string) {
+	return openIn(t, t.TempDir())
+}
+
+func openIn(t *testing.T, dir string) (*Chats, *[]string) {
+	var mu sync.Mutex
 	var told []string
 	c, err := Open(Config{
-		Dir:    t.TempDir(),
+		Dir:    dir,
 		Device: func() string { return "mac" },
-		Tell:   func(topic string, _ any) { told = append(told, topic) },
+		Agent:  func() (Agent, error) { return nil, errors.New("no model") },
+		Tell: func(topic string, _ any) {
+			mu.Lock()
+			defer mu.Unlock()
+			told = append(told, topic)
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -31,22 +43,29 @@ func open(t *testing.T) (*Chats, *[]string) {
 
 // store stores events in chat through s, as the agent does.
 func store(t *testing.T, s session.Service, chat string, events ...*session.Event) {
-	got, err := s.Get(t.Context(), &session.GetRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat})
+	if err := storeIn(t.Context(), s, chat, events...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func storeIn(ctx context.Context, s session.Service, chat string, events ...*session.Event) error {
+	got, err := s.Get(ctx, &session.GetRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat})
 	var held session.Session
 	if err == nil {
 		held = got.Session
 	} else {
-		made, err := s.Create(t.Context(), &session.CreateRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat})
+		made, err := s.Create(ctx, &session.CreateRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat})
 		if err != nil {
-			t.Fatal(err)
+			return err
 		}
 		held = made.Session
 	}
 	for _, e := range events {
-		if err := s.AppendEvent(t.Context(), held, e); err != nil {
-			t.Fatal(err)
+		if err := s.AppendEvent(ctx, held, e); err != nil {
+			return err
 		}
 	}
+	return nil
 }
 
 func asked(at time.Time, messages ...thinking.Message) *session.Event {
@@ -104,8 +123,14 @@ func TestListHistoryRenameDelete(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].Title != "Turn on the lights" {
 		t.Fatalf("listed %+v, %v", list, err)
 	}
-	if !slices.Equal(*told, []string{"chats"}) {
-		t.Errorf("the app was told %v, want the new chat once", *told)
+	lists := 0
+	for _, topic := range *told {
+		if topic == "chats" {
+			lists++
+		}
+	}
+	if lists != 1 {
+		t.Errorf("the app was told %v, the new chat %d times, not once", *told, lists)
 	}
 
 	history, err := c.History(t.Context(), "c1")
@@ -197,5 +222,24 @@ func TestChatsDBSettings(t *testing.T) {
 	}
 	if want := []string{".000", ".100", ".150"}; !slices.Equal(order, want) {
 		t.Errorf("the events come in the order %q, want %q", order, want)
+	}
+}
+
+// A reply that was stopped shows as stopped, with what it had written.
+func TestAStoppedReplyShowsAsStopped(t *testing.T) {
+	c, _ := open(t)
+	now := time.Now()
+	cut := replied(now, genai.NewPartFromText("Hel"))
+	thinking.MarkStopped(cut)
+	store(t, c.Service(), "c1", asked(now, thinking.Message{ID: "m1", Text: "hi"}), cut)
+	history, err := c.History(t.Context(), "c1")
+	if err != nil || len(history) != 2 {
+		t.Fatalf("history is %+v, %v", history, err)
+	}
+	if said := history[0]; said.Stopped {
+		t.Errorf("what the person said shows as stopped")
+	}
+	if reply := history[1]; !reply.Stopped || reply.Parts[0].Text != "Hel" {
+		t.Errorf("the stopped reply shows as %+v", reply)
 	}
 }

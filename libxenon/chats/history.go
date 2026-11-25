@@ -19,6 +19,9 @@ type Entry struct {
 	At     time.Time     `json:"at"`
 	Device string        `json:"device"` // the device that stored it
 	Parts  []*genai.Part `json:"parts"`  // its text, thoughts and tool calls
+	// Stopped is set on a reply that was stopped: it holds what the reply
+	// had written by then.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // History lists what chat holds, as the apps show it.
@@ -52,7 +55,7 @@ func shown(e *session.Event) (Entry, bool) {
 	if len(parts) == 0 {
 		return Entry{}, false
 	}
-	return Entry{ID: e.ID, Author: e.Author, At: e.Timestamp, Device: deviceOf(e), Parts: parts}, true
+	return Entry{ID: e.ID, Author: e.Author, At: e.Timestamp, Device: deviceOf(e), Parts: parts, Stopped: thinking.Stopped(e)}, true
 }
 
 // written keeps the parts of xenon's content that the apps show, without
