@@ -89,7 +89,7 @@ type Device struct {
 }
 
 // Server serves the tools that run on d's platform: Go's own, and those its
-// app runs.
+// app runs. Go tools return any, so go-sdk derives no output schema for them.
 func Server(d Device) (*mcp.Server, error) {
 	for _, name := range d.AppTools {
 		if !slices.ContainsFunc(catalogue, func(e entry) bool { return e.Name == name }) {
