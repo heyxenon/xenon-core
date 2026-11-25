@@ -1,1 +1,1 @@
-{"description": "This phone's location now: place name and coordinates.", "platforms": ["ios"]}
+{"description": "This phone's location now: place name and coordinates.", "whileLocked": true, "platforms": ["ios"]}

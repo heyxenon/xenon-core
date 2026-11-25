@@ -8,5 +8,6 @@
     "required": ["steps"],
     "additionalProperties": false,
   },
+  "whileLocked": true,
   "platforms": ["androidtv"],
 }

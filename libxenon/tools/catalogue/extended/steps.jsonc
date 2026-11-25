@@ -1,1 +1,1 @@
-{"description": "Read the step count since the watch started.", "platforms": ["wearos"]}
+{"description": "Read the step count since the watch started.", "whileLocked": true, "platforms": ["wearos"]}

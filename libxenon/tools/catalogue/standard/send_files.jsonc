@@ -4,5 +4,6 @@
   "descriptions": {
     "ios": "Send files from this device's xenon folder to another device's xenon folder; files sent here, photos and shared files are in it.",
   },
+  "whileLocked": true,
   "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux"],
 }

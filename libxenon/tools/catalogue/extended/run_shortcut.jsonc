@@ -9,5 +9,6 @@
     "required": ["name"],
     "additionalProperties": false,
   },
+  "whileLocked": true,
   "platforms": ["ios", "macos"],
 }
