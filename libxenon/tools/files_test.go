@@ -3,10 +3,13 @@ package tools
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/heyxenon/xenon/libxenon/network"
 )
 
 func TestReceive(t *testing.T) {
@@ -46,5 +49,29 @@ func TestResolve(t *testing.T) {
 	}
 	if asked != 2 {
 		t.Errorf("the gate was asked %d times, want 2", asked)
+	}
+}
+
+// A file the gate refuses, or one that isn't there, stops the send before
+// any file goes.
+func TestSendFilesChecksFirst(t *testing.T) {
+	sent := 0
+	d := Device{
+		Files: t.TempDir(),
+		Peers: func(context.Context) ([]network.Peer, error) {
+			return []network.Peer{{Name: "phone", Online: true}}, nil
+		},
+		Send: func(context.Context, string, string, io.Reader) (string, error) {
+			sent++
+			return "", nil
+		},
+		Allow: func(context.Context, string) error { return errors.New("Xenon needs files") },
+	}
+	os.WriteFile(filepath.Join(d.Files, "notes.txt"), nil, 0o644)
+	for _, bad := range []string{filepath.Join(t.TempDir(), "notes.txt"), "missing.txt"} {
+		_, _, err := d.sendFiles(t.Context(), nil, sendFilesArgs{Files: []string{"notes.txt", bad}, To: "phone"})
+		if err == nil || sent != 0 {
+			t.Errorf("sending %s gave %v after %d files", bad, err, sent)
+		}
 	}
 }

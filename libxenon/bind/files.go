@@ -7,12 +7,17 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/heyxenon/xenon/libxenon/tools"
 )
 
 // largestFile is the biggest file this device takes from another.
 const largestFile = 512 << 20
+
+// allowWait is how long the app's gate gets to answer, so an app that never
+// answers fails the tool in seconds, not at the end of the turn.
+const allowWait = 10 * time.Second
 
 // sendFile puts a file in another device's xenon folder, through its
 // PUT /files/{name}, and returns the name it was kept under there.
@@ -55,6 +60,8 @@ func (x *Xenon) receive(w http.ResponseWriter, r *http.Request) {
 // allow asks the app's gate for an access, e.g. "files". It goes to the app
 // as the tool "allow", which answers with an error until the person allows it.
 func (x *Xenon) allow(ctx context.Context, access string) error {
+	ctx, cancel := context.WithTimeout(ctx, allowWait)
+	defer cancel()
 	_, err := x.runOnApp(ctx, "allow", map[string]any{"access": access})
 	return err
 }
