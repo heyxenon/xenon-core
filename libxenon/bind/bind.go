@@ -245,19 +245,13 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		if err := json.Unmarshal([]byte(args), &a); err != nil {
 			return "", err
 		}
-		if a.Buddy != "" && a.Buddy != node.Name {
-			return "{}", control.Ask(x.ctx, node, a.Buddy, "/pair/"+a.Device, a.Bluetooth)
-		}
-		return "{}", buddy.Pair(a.Device, a.Bluetooth)
+		return "{}", buddy.Pair(x.ctx, a.Device, a.Bluetooth, a.Buddy)
 	case "forget": // e.g. {"device":"iphone"}; with "buddy":"s26", that device forgets it instead
 		var a struct{ Device, Buddy string }
 		if err := json.Unmarshal([]byte(args), &a); err != nil {
 			return "", err
 		}
-		if a.Buddy != "" && a.Buddy != node.Name {
-			return "{}", control.Ask(x.ctx, node, a.Buddy, "/forget/"+a.Device, "")
-		}
-		return "{}", buddy.Forget(a.Device)
+		return "{}", buddy.Forget(x.ctx, a.Device, a.Buddy)
 	case "control": // e.g. {"target":"iphone"}; the event "released" says when it ends
 		var a struct{ Target string }
 		if err := json.Unmarshal([]byte(args), &a); err != nil {

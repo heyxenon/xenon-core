@@ -137,7 +137,7 @@ func TestControlFallsBackToBuddy(t *testing.T) {
 		t.Fatal(err)
 	}
 	helper.SetState(func(s *network.State) { s.Buddy = true })
-	if err := buddy.Pair("target", "Target"); err != nil {
+	if err := buddy.Pair(context.Background(), "target", "Target", ""); err != nil {
 		t.Fatal(err)
 	}
 	<-radioed // the pairing
@@ -249,10 +249,10 @@ func TestAskBuddy(t *testing.T) {
 	}
 	phone := networktest.Join(t, control, "phone")
 
-	if err := Ask(context.Background(), phone, "helper", "/pair/phone", ""); err == nil {
+	if err := ask(context.Background(), phone, "helper", "/pair/phone", ""); err == nil {
 		t.Fatal("the buddy paired with no Bluetooth name")
 	}
-	if err := Ask(context.Background(), phone, "helper", "/pair/phone", "Phone"); err != nil {
+	if err := ask(context.Background(), phone, "helper", "/pair/phone", "Phone"); err != nil {
 		t.Fatal(err)
 	}
 	if op := <-radioed; op.Do != "pair" || op.Name != "Phone" {
@@ -261,13 +261,13 @@ func TestAskBuddy(t *testing.T) {
 	if got := helper.StateOf("helper").BuddyFor; len(got) != 1 || got[0] != "phone" {
 		t.Fatalf("the buddy says it is the buddy of %v", got)
 	}
-	if err := Ask(context.Background(), phone, "helper", "/forget/phone", ""); err != nil {
+	if err := ask(context.Background(), phone, "helper", "/forget/phone", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := helper.StateOf("helper").BuddyFor; got != nil {
 		t.Fatalf("the buddy still says it is the buddy of %v", got)
 	}
-	if err := Ask(context.Background(), phone, "helper", "/forget/phone", ""); err == nil {
+	if err := ask(context.Background(), phone, "helper", "/forget/phone", ""); err == nil {
 		t.Fatal("the buddy forgot a device it isn't paired with")
 	}
 }

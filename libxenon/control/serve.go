@@ -30,7 +30,7 @@ func (b *Buddy) Routes() http.Handler {
 // person accepted on both, or why not in plain words.
 func (b *Buddy) pair(w http.ResponseWriter, r *http.Request) {
 	name, _ := io.ReadAll(r.Body)
-	if err := b.Pair(r.PathValue("target"), string(name)); err != nil {
+	if err := b.Pair(r.Context(), r.PathValue("target"), string(name), ""); err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 	}
 }
@@ -38,14 +38,14 @@ func (b *Buddy) pair(w http.ResponseWriter, r *http.Request) {
 // forget is the peers' POST /forget/{target}: a device asks this one to stop
 // being target's buddy.
 func (b *Buddy) forget(w http.ResponseWriter, r *http.Request) {
-	if err := b.Forget(r.PathValue("target")); err != nil {
+	if err := b.Forget(r.Context(), r.PathValue("target"), ""); err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 	}
 }
 
-// Ask has device do path for this one, e.g. "/pair/iphone" with body
+// ask has device do path for this one, e.g. "/pair/iphone" with body
 // "iPhone", and returns its error in its own words, waiting up to pairWait.
-func Ask(ctx context.Context, node *network.Node, device, path, body string) error {
+func ask(ctx context.Context, node *network.Node, device, path, body string) error {
 	ctx, cancel := context.WithTimeout(ctx, pairWait)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "POST", node.URL(device, path), strings.NewReader(body))

@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -179,9 +180,13 @@ func (b *Buddy) send(target string, s stroke) error {
 	return nil
 }
 
-// Pair pairs this device with device, found by its Bluetooth name, as its
-// keyboard and mouse. It returns once the person accepted on both.
-func (b *Buddy) Pair(device, bluetooth string) error {
+// Pair pairs a buddy with device, found by its Bluetooth name, as its
+// keyboard and mouse: this device, or via when it names another. It returns
+// once the person accepted on both.
+func (b *Buddy) Pair(ctx context.Context, device, bluetooth, via string) error {
+	if via != "" && via != b.node.Name {
+		return ask(ctx, b.node, via, "/pair/"+device, bluetooth)
+	}
 	if strings.TrimSpace(bluetooth) == "" {
 		return fmt.Errorf("Enter the Bluetooth name of %s to pair with it.", device)
 	}
@@ -194,10 +199,14 @@ func (b *Buddy) Pair(device, bluetooth string) error {
 	return b.paired(device, bluetooth)
 }
 
-// Forget removes the pairing with device on this side; its person forgets
-// this device in their own Bluetooth settings. This device stops being its
-// buddy even when its Bluetooth won't let go, which the error then says.
-func (b *Buddy) Forget(device string) error {
+// Forget removes a buddy's pairing with device on the buddy's side: this
+// device, or via when it names another; its person forgets the buddy in their
+// own Bluetooth settings. The buddy stops being its buddy even when its
+// Bluetooth won't let go, which the error then says.
+func (b *Buddy) Forget(ctx context.Context, device, via string) error {
+	if via != "" && via != b.node.Name {
+		return ask(ctx, b.node, via, "/forget/"+device, "")
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	name, err := b.bluetoothOf(device)
