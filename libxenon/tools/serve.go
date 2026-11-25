@@ -96,16 +96,6 @@ func Server(d Device) (*mcp.Server, error) {
 			return nil, fmt.Errorf("no tool named %q", name)
 		}
 	}
-	inGo := map[string]func(*mcp.Server, *mcp.Tool){
-		"devices":      func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.devices) },
-		"use_device":   func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.useDevice) },
-		"list_files":   func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.listFiles) },
-		"send_files":   func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.sendFiles) },
-		"list_skills":  func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.listSkills) },
-		"read_skill":   func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.readSkill) },
-		"write_skill":  func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.writeSkill) },
-		"delete_skill": func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, d.deleteSkill) },
-	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "xenon"}, nil)
 	for _, e := range catalogue {
 		if !slices.Contains(e.Platforms, d.Platform) {
@@ -113,12 +103,29 @@ func Server(d Device) (*mcp.Server, error) {
 		}
 		t := e.Tool
 		t.Description = cmp.Or(e.Descriptions[d.Platform], t.Description)
-		if add, ok := inGo[t.Name]; ok {
-			add(s, &t)
-		} else if slices.Contains(d.AppTools, t.Name) {
-			mcp.AddTool(s, &t, func(ctx context.Context, _ *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, any, error) {
-				return d.appToolResult(ctx, t.Name, args)
-			})
+		switch t.Name {
+		case "devices":
+			mcp.AddTool(s, &t, d.devices)
+		case "use_device":
+			mcp.AddTool(s, &t, d.useDevice)
+		case "list_files":
+			mcp.AddTool(s, &t, d.listFiles)
+		case "send_files":
+			mcp.AddTool(s, &t, d.sendFiles)
+		case "list_skills":
+			mcp.AddTool(s, &t, d.listSkills)
+		case "read_skill":
+			mcp.AddTool(s, &t, d.readSkill)
+		case "write_skill":
+			mcp.AddTool(s, &t, d.writeSkill)
+		case "delete_skill":
+			mcp.AddTool(s, &t, d.deleteSkill)
+		default:
+			if slices.Contains(d.AppTools, t.Name) {
+				mcp.AddTool(s, &t, func(ctx context.Context, _ *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, any, error) {
+					return d.appToolResult(ctx, t.Name, args)
+				})
+			}
 		}
 	}
 	return s, nil

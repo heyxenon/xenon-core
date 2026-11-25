@@ -56,7 +56,8 @@ func New(c Config) (*Agent, error) {
 	return newAgent(c, llm, gen, int(m.ContextWindow))
 }
 
-// newAgent takes the model's context window, which sizes compaction.
+// newAgent takes the model's context window, which sizes compaction and
+// picks the tools the model gets.
 func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window int) (*Agent, error) {
 	toolsets := c.Toolsets
 	if allowed := c.toolsFor(window); allowed != nil {

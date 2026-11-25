@@ -47,4 +47,7 @@ func TestServer(t *testing.T) {
 			t.Errorf("%s with %v gets %v, want %v", c.platform, c.app, got, c.want)
 		}
 	}
+	if _, err := Server(Device{Platform: network.Android, AppTools: []string{"device_state", "fly"}}); err == nil {
+		t.Error("an app tool not in the catalogue was accepted")
+	}
 }
