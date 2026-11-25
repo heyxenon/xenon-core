@@ -3,9 +3,21 @@ package network
 // State is what a device tells the others about itself. A feature that has
 // more to tell adds a field here.
 type State struct {
-	Label    string   `json:"label"` // what people see, e.g. "Gokul's Mac"
+	Label    string   `json:"label"` // what people see, e.g. "My Mac"
 	Kind     Kind     `json:"kind"`
 	Platform Platform `json:"platform"`
+
+	// Control: who can press on whom, and who is pressing now.
+	Presses      bool   `json:"presses"`      // it can press on itself now, e.g. its accessibility is on
+	ControlledBy string `json:"controlledBy"` // the device pressing through it now, or ""; set by whoever presses
+
+	// Buddy: it poses as a Bluetooth keyboard and mouse for devices that can't press on themselves.
+	Buddy    bool     `json:"buddy"`    // it can be one (Android, Mac; never an iPhone)
+	BuddyFor []string `json:"buddyFor"` // the devices it is paired with, e.g. ["iphone"]
+	LinkedTo string   `json:"linkedTo"` // the one it is connected to now, or ""
+	Touch    bool     `json:"touch"`    // it also poses as a touchscreen
+
+	Sharing bool `json:"sharing"` // its screen can be watched now
 }
 
 // Kind is the shape of a device: what it can be used for.

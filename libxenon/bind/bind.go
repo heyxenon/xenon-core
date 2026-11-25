@@ -16,7 +16,9 @@ import (
 	_ "time/tzdata" // iOS has no tz database Go can read
 
 	"github.com/heyxenon/xenon/libxenon"
+	"github.com/heyxenon/xenon/libxenon/control"
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/screen"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
@@ -25,6 +27,17 @@ type Host interface {
 	// Event tells the app something happened. It is called from a
 	// background goroutine, so the app hops to its UI thread itself.
 	Event(topic, body string)
+	// Radio has this device's Bluetooth do op, a control.Op as JSON, and
+	// returns when it is done.
+	Radio(op string) error
+	// Press presses input, a control.Input as JSON, on this device, in the
+	// order given. It may return before the press is done: Android's queues
+	// it on its main thread.
+	Press(input string) error
+	// Frame shows the next frame of device's screen, which this device
+	// watches: H.264 in Annex B for the app to decode. It is called from one
+	// goroutine per watched device.
+	Frame(device string, frame []byte)
 }
 
 // Xenon is the Go side of the app.
@@ -37,9 +50,13 @@ type Xenon struct {
 	agent    *thinking.Agent // nil if no model is set or it failed to load
 	agentErr error
 
-	mu        sync.Mutex
-	net       *network.Node      // nil until Start joins
-	cancelAsk context.CancelFunc // nil when no ask is running
+	mu    sync.Mutex
+	net   *network.Node // nil until Start joins
+	buddy *control.Buddy
+
+	controller *control.Controller
+	screen     *screen.Screen
+	cancelAsk  context.CancelFunc // nil when no ask is running
 }
 
 // device is the part of the settings that differs per device.
@@ -87,19 +104,46 @@ func newAgent(c thinking.Config, d device) (*thinking.Agent, error) {
 	return thinking.New(c)
 }
 
+// SetBuddy says whether this device can be another device's Bluetooth
+// keyboard and mouse: Android 9 and later and Macs can, iPhones can't. A
+// buddy is a touchscreen too, the only exact pointer on an iPhone.
+func (x *Xenon) SetBuddy(can bool) {
+	x.setState(func(s *network.State) { s.Buddy, s.Touch = can, can })
+}
+
+// SetPresses says whether this device can press on itself now, e.g. while
+// its accessibility service is on.
+func (x *Xenon) SetPresses(can bool) {
+	x.setState(func(s *network.State) { s.Presses = can })
+}
+
+// setState changes this device's state: the one it joins with, and the one
+// the others see once it is on the network.
+func (x *Xenon) setState(change func(*network.State)) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	change(&x.config.State)
+	if x.net != nil {
+		x.net.SetState(change)
+	}
+}
+
 // Start joins the network and returns once the device is on it. A device
 // that has not signed in yet gets the event "link" to show; it can take
 // minutes, so the app calls Start off its UI thread.
 func (x *Xenon) Start() error {
-	node, err := network.Up(x.ctx, x.config)
+	x.mu.Lock()
+	config := x.config
+	x.mu.Unlock()
+	node, err := network.Up(x.ctx, config)
 	// No internet or no server yet: Up gave up waiting, so try again.
 	for err != nil && !errors.Is(err, network.ErrSignIn) && x.ctx.Err() == nil {
 		time.Sleep(time.Second)
-		node, err = network.Up(x.ctx, x.config)
+		node, err = network.Up(x.ctx, config)
 	}
 	if errors.Is(err, network.ErrSignIn) {
 		shown := func(link string) { x.send("link", map[string]string{"link": link}) }
-		node, err = network.Ask(x.ctx, x.config, shown)
+		node, err = network.Ask(x.ctx, config, shown)
 	}
 	if err != nil {
 		if x.ctx.Err() != nil {
@@ -107,7 +151,20 @@ func (x *Xenon) Start() error {
 		}
 		return err
 	}
-	if err := node.Serve(http.NotFoundHandler()); err != nil {
+	buddy, err := control.NewBuddy(node, x.config.Dir, x.radio, x.press)
+	if err != nil {
+		node.Close()
+		return err
+	}
+	screen, err := screen.New(node, x.send, x.host.Frame)
+	if err != nil {
+		node.Close()
+		return err
+	}
+	routes := http.NewServeMux()
+	buddy.Routes(routes)
+	screen.Routes(routes)
+	if err := node.Serve(routes); err != nil {
 		node.Close()
 		return err
 	}
@@ -117,11 +174,19 @@ func (x *Xenon) Start() error {
 		node.Close()
 		return nil
 	}
-	x.net = node
+	x.net, x.buddy, x.screen = node, buddy, screen
+	x.controller = control.NewController(node, buddy, func(target string) { x.send("released", map[string]string{"target": target}) })
+	app := x.config.State // what the app set while joining, not the buddy's own fields
+	node.SetState(func(s *network.State) { s.Buddy, s.Presses = app.Buddy, app.Presses })
 	x.mu.Unlock()
 
 	x.send("up", node)
-	node.OnPeers(func(peers []network.Peer) { x.send("peers", peers) })
+	node.OnPeers(func(peers []network.Peer) {
+		own := node.StateOf(node.Name)
+		x.send("peers", peers)
+		x.send("state", own)
+		x.send("control", control.ViewOf(node.Name, own, peers))
+	})
 	node.OnRemoved(func() {
 		node.Forget(x.config)
 		x.send("removed", nil)
@@ -130,14 +195,19 @@ func (x *Xenon) Start() error {
 }
 
 // Stop takes the device off the network, also while Start is still
-// joining. Its keys stay for the next Start.
+// joining, and lets go of whatever it controls, watches or shares. Its keys
+// stay for the next Start.
 func (x *Xenon) Stop() {
 	x.cancel()
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if x.net != nil {
-		x.net.Close()
+	if x.net == nil {
+		return
 	}
+	x.controller.Close()
+	x.screen.Close()
+	x.net.Close()
+	x.buddy.Close()
 }
 
 // Call runs one named call with JSON in and JSON out.
@@ -157,13 +227,13 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return "{}", nil
 	}
 	x.mu.Lock()
-	node := x.net
+	node, buddy, controller, screen := x.net, x.buddy, x.controller, x.screen
 	x.mu.Unlock()
 	if node == nil {
 		return "", errors.New("not on the network yet")
 	}
 	switch name {
-	case "set": // changes only the fields given, e.g. {"label":"Gokul's Mac"}
+	case "set": // changes only the fields given, e.g. {"label":"My Mac"}
 		var err error
 		node.SetState(func(s *network.State) {
 			next := *s
@@ -175,7 +245,45 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	case "leave":
 		return "{}", node.Leave(x.ctx, x.config)
 	}
+	if do := controlCall(x.ctx, name, buddy, controller); do != nil {
+		return do(args)
+	}
+	if do := screenCall(x.ctx, name, screen); do != nil {
+		return do(args)
+	}
 	return "", fmt.Errorf("no call named %q", name)
+}
+
+// with is a call whose JSON args fill an A for do, answering {} or do's error.
+func with[A any](do func(A) error) func(args string) (string, error) {
+	return func(args string) (string, error) {
+		var a A
+		if err := json.Unmarshal([]byte(args), &a); err != nil {
+			return "", err
+		}
+		return "{}", do(a)
+	}
+}
+
+// ShareFrame sends one encoded frame of this device's screen to every
+// watcher: H.264 in Annex B, with SPS and PPS before each key frame. micros
+// is when it was captured. The app calls it from one thread, once "share" is
+// on and the event "encode" asked for frames.
+func (x *Xenon) ShareFrame(frame []byte, micros int64) {
+	x.mu.Lock()
+	screen := x.screen
+	x.mu.Unlock()
+	screen.Frame(frame, micros)
+}
+
+func (x *Xenon) radio(op control.Op) error {
+	body, _ := json.Marshal(op)
+	return x.host.Radio(string(body))
+}
+
+func (x *Xenon) press(in control.Input) error {
+	body, _ := json.Marshal(in)
+	return x.host.Press(string(body))
 }
 
 func (x *Xenon) send(topic string, v any) {

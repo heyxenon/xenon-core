@@ -3,6 +3,7 @@ package network
 import (
 	"context"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -49,8 +50,8 @@ func (n *Node) Peers(ctx context.Context) ([]Peer, error) {
 }
 
 // OnPeers calls changed with the peers now and on every change, also when
-// one tells us its state. Call it once. It returns at once; changed is
-// called from a background goroutine.
+// one tells us its state or this device's own state changes. Call it once.
+// It returns at once; changed is called from a background goroutine.
 func (n *Node) OnPeers(changed func([]Peer)) {
 	go n.watchPeers(changed)
 }
@@ -84,12 +85,13 @@ func (n *Node) watchPeers(changed func([]Peer)) error {
 	if err != nil {
 		return err
 	}
+	own := n.StateOf(n.Name)
 	changed(peers)
 
 	for {
 		select {
 		case <-tsnetChanged: // tsnet: a peer came, went or changed
-		case <-n.table.stateArrived: // a peer told us its state
+		case <-n.table.stateArrived: // a peer told us its state, or ours changed
 		case <-n.life.Done():
 			return nil // the node was closed
 		}
@@ -99,8 +101,8 @@ func (n *Node) watchPeers(changed func([]Peer)) error {
 		}
 		n.dropGone(peers, now)
 		// A peer can change in ways Peer doesn't show, like its keys.
-		if !slices.Equal(now, peers) {
-			peers = now
+		if self := n.StateOf(n.Name); !reflect.DeepEqual(now, peers) || !reflect.DeepEqual(self, own) {
+			peers, own = now, self
 			changed(peers)
 		}
 	}
