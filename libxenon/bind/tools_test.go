@@ -1,6 +1,7 @@
 package bind
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"testing"
@@ -13,10 +14,11 @@ import (
 )
 
 // The Mac uses the phone's tools over a network run inside the test: it
-// lists them, then runs one in Go and one the phone's app answers.
+// lists them, then runs one in Go and two the phone's app answers, one with
+// a picture.
 func TestToolsOnAnotherDevice(t *testing.T) {
 	control := nettest.Control(t)
-	phone := join(t, control, device{Hostname: "phone", State: network.State{Platform: network.Android}, Tools: []string{"device_state"}})
+	phone := join(t, control, device{Hostname: "phone", State: network.State{Platform: network.Android}, Tools: []string{"device_state", "screen"}})
 	mac := join(t, control, device{Hostname: "mac", State: network.State{Platform: network.MacOS}})
 
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), ownTools{mac}, nil)
@@ -24,7 +26,7 @@ func TestToolsOnAnotherDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer session.Close()
-	use := func(args map[string]any, v any) {
+	use := func(args map[string]any, v any) *mcp.CallToolResult {
 		args["device"] = phone.net.Name
 		res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "use_device", Arguments: args})
 		if err != nil {
@@ -34,6 +36,7 @@ func TestToolsOnAnotherDevice(t *testing.T) {
 		if err := json.Unmarshal([]byte(text), v); err != nil || res.IsError {
 			t.Fatalf("%v gave %s", args, text)
 		}
+		return res
 	}
 
 	var listed struct{ Tools []mcp.Tool }
@@ -42,7 +45,7 @@ func TestToolsOnAnotherDevice(t *testing.T) {
 	for i, tl := range listed.Tools {
 		names[i] = tl.Name
 	}
-	if !slices.Equal(names, []string{"delete_skill", "device_state", "devices", "list_files", "list_skills", "read_skill", "send_files", "use_device", "write_skill"}) {
+	if !slices.Equal(names, []string{"delete_skill", "device_state", "devices", "list_files", "list_skills", "read_skill", "screen", "send_files", "use_device", "write_skill"}) {
 		t.Errorf("the phone lists %v", names)
 	}
 	if tl := listed.Tools[0]; tl.Description == "" || tl.InputSchema == nil {
@@ -61,10 +64,28 @@ func TestToolsOnAnotherDevice(t *testing.T) {
 		t.Errorf("the phone's app said %v", state)
 	}
 
+	var screen map[string]any
+	shown := use(map[string]any{"tool": "screen"}, &screen)
+	if len(shown.Content) != 2 || screen["app"] != "Clock" || screen["picture"] != nil {
+		t.Fatalf("the phone's screen came as %+v", shown.Content)
+	}
+	if picture, ok := shown.Content[1].(*mcp.ImageContent); !ok || picture.MIMEType != "image/jpeg" || !bytes.Equal(picture.Data, []byte{0xff, 0xd8, 0xff}) {
+		t.Errorf("the phone's picture came as %+v", shown.Content[1])
+	}
+
 	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "use_device", Arguments: map[string]any{"device": "nowhere"}})
 	if err != nil || !res.IsError || res.Content[0].(*mcp.TextContent).Text != `no device named "nowhere"` {
 		t.Errorf("an unknown device gave %+v, %v", res, err)
 	}
+}
+
+// phoneApp answers screen with a picture, and every other tool with its
+// battery. "/9j/" is base64 for FF D8 FF, the start of a JPEG.
+func phoneApp(name string) string {
+	if name == "screen" {
+		return `"result":{"app":"Clock","picture":{"type":"image/jpeg","data":"/9j/"}}`
+	}
+	return `"result":{"battery":81}`
 }
 
 // member signs in on control as soon as it shows a link, and answers its
@@ -86,7 +107,7 @@ func (m *member) Event(topic, body string) {
 func join(t *testing.T, control *testcontrol.Server, d device) *Xenon {
 	d.Dir = t.TempDir()
 	settings, _ := json.Marshal(d)
-	m := &member{app: app{reply: func(string) string { return `"result":{"battery":81}` }}, control: control}
+	m := &member{app: app{reply: phoneApp}, control: control}
 	x, err := New(string(settings), m)
 	if err != nil {
 		t.Fatal(err)

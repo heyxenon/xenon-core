@@ -117,12 +117,45 @@ func Server(d Device) (*mcp.Server, error) {
 			add(s, &t)
 		} else if slices.Contains(d.AppTools, t.Name) {
 			mcp.AddTool(s, &t, func(ctx context.Context, _ *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, any, error) {
-				got, err := d.RunOnApp(ctx, t.Name, args)
-				return nil, got, err
+				return d.appToolResult(ctx, t.Name, args)
 			})
 		}
 	}
 	return s, nil
+}
+
+// appToolResult runs one of the app's tools. Its result may carry a picture,
+// {"type": "image/jpeg", "data": "<base64>"}, which goes back as an image,
+// with the rest of the result as text.
+func (d Device) appToolResult(ctx context.Context, name string, args map[string]any) (*mcp.CallToolResult, any, error) {
+	got, err := d.RunOnApp(ctx, name, args)
+	if err != nil {
+		return nil, nil, err
+	}
+	if got["picture"] == nil {
+		return nil, got, nil
+	}
+	var picture struct {
+		Type string `json:"type"`
+		Data []byte `json:"data"`
+	}
+	// Round-trip through JSON so the base64 "data" decodes into bytes.
+	raw, err := json.Marshal(got["picture"])
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := json.Unmarshal(raw, &picture); err != nil {
+		return nil, nil, err
+	}
+	delete(got, "picture")
+	text, err := json.Marshal(got)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &mcp.CallToolResult{Content: []mcp.Content{
+		&mcp.TextContent{Text: string(text)},
+		&mcp.ImageContent{MIMEType: picture.Type, Data: picture.Data},
+	}}, nil, nil
 }
 
 // Names lists the tools of the given sizes.
