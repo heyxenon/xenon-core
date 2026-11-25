@@ -16,12 +16,20 @@ import (
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
+// The paths the other devices call on this one for control, each followed by
+// a target, e.g. /press/iphone.
+const (
+	pressPath  = "/press/"
+	pairPath   = "/pair/"
+	forgetPath = "/forget/"
+)
+
 // Routes is what the other devices call on this one for control.
 func (b *Buddy) Routes() http.Handler {
 	routes := http.NewServeMux()
-	routes.HandleFunc("GET /press/{target}", b.serve)
-	routes.HandleFunc("POST /pair/{target}", b.pair)
-	routes.HandleFunc("POST /forget/{target}", b.forget)
+	routes.HandleFunc("GET "+pressPath+"{target}", b.serve)
+	routes.HandleFunc("POST "+pairPath+"{target}", b.pair)
+	routes.HandleFunc("POST "+forgetPath+"{target}", b.forget)
 	return routes
 }
 
