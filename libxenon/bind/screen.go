@@ -1,0 +1,20 @@
+package bind
+
+import (
+	"context"
+
+	"github.com/heyxenon/xenon/libxenon/screen"
+)
+
+// screenCall is the screen call named name, or nil if there's none.
+func screenCall(ctx context.Context, name string, s *screen.Screen) func(args string) (string, error) {
+	switch name {
+	case "share": // e.g. {"on":true} while the app captures this screen; the events "encode" and "keyframe" ask it for frames
+		return with(func(a struct{ On bool }) error { s.Share(a.On); return nil })
+	case "watch": // e.g. {"device":"s26"}; frames come to Host.Frame, then the event "unwatched"
+		return with(func(a struct{ Device string }) error { return s.Watch(ctx, a.Device) })
+	case "unwatch": // e.g. {"device":"s26"}
+		return with(func(a struct{ Device string }) error { s.Unwatch(a.Device); return nil })
+	}
+	return nil
+}

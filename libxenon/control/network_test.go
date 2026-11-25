@@ -29,12 +29,11 @@ func TestControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := target.Serve(buddy.Routes()); err != nil {
-		t.Fatal(err)
-	}
+	serveOn(t, target, buddy)
 	target.SetState(func(s *network.State) { s.Presses = true })
 	ended := make(chan string, 1)
-	first := controller(t, networktest.Join(t, control, "first"), func(device string) { ended <- device })
+	firstNode := networktest.Join(t, control, "first")
+	first := controller(t, firstNode, func(device string) { ended <- device })
 	second := controller(t, networktest.Join(t, control, "second"), func(string) {})
 
 	if err := first.Control(context.Background(), "target"); err != nil {
@@ -49,8 +48,17 @@ func TestControl(t *testing.T) {
 	if by := target.StateOf("target").ControlledBy; by != "first" {
 		t.Fatalf("the target says %q controls it", by)
 	}
-	if err := second.Control(context.Background(), "target"); err == nil || err.Error() != "Another device is pressing here now." {
-		t.Fatalf("a second controller was told %v while the first held it", err)
+	// Refused by the target, or already by what it told: either way it waits.
+	if err := second.Control(context.Background(), "target"); err == nil {
+		t.Fatal("a second controller got control while the first held it")
+	}
+	resp, err := firstNode.HTTPClient().Get(firstNode.URL("target", "/press/stranger"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("pressing on a device the target isn't paired with got %s", resp.Status)
 	}
 
 	first.Release("target")
@@ -113,9 +121,7 @@ func TestControlFallsBackToBuddy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := target.Serve(off.Routes()); err != nil {
-		t.Fatal(err)
-	}
+	serveOn(t, target, off)
 	target.SetState(func(s *network.State) { s.Presses = true })
 	helper := networktest.Join(t, control, "helper")
 	radioed := make(chan string, 100)
@@ -123,10 +129,12 @@ func TestControlFallsBackToBuddy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := helper.Serve(buddy.Routes()); err != nil {
+	serveOn(t, helper, buddy)
+	helper.SetState(func(s *network.State) { s.Buddy = true })
+	if err := buddy.Pair(context.Background(), "target", "Target", ""); err != nil {
 		t.Fatal(err)
 	}
-	helper.SetState(func(s *network.State) { s.Buddy, s.BuddyFor = true, []string{"target"} })
+	<-radioed // the pairing
 	first := controller(t, networktest.Join(t, control, "first"), func(string) {})
 	for deadline := time.Now().Add(20 * time.Second); len(first.node.StateOf("helper").BuddyFor) == 0; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
@@ -230,12 +238,13 @@ func TestAskBuddy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := helper.Serve(buddy.Routes()); err != nil {
-		t.Fatal(err)
-	}
+	serveOn(t, helper, buddy)
 	phone := networktest.Join(t, control, "phone")
 
-	if err := Ask(context.Background(), phone, "helper", "/pair/phone", "Phone"); err != nil {
+	if err := ask(context.Background(), phone, "helper", "/pair/phone", ""); err == nil {
+		t.Fatal("the buddy paired with no Bluetooth name")
+	}
+	if err := ask(context.Background(), phone, "helper", "/pair/phone", "Phone"); err != nil {
 		t.Fatal(err)
 	}
 	if op := <-radioed; op.Do != "pair" || op.Name != "Phone" {
@@ -244,11 +253,14 @@ func TestAskBuddy(t *testing.T) {
 	if got := helper.StateOf("helper").BuddyFor; len(got) != 1 || got[0] != "phone" {
 		t.Fatalf("the buddy says it is the buddy of %v", got)
 	}
-	if err := Ask(context.Background(), phone, "helper", "/forget/phone", ""); err != nil {
+	if err := ask(context.Background(), phone, "helper", "/forget/phone", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := helper.StateOf("helper").BuddyFor; got != nil {
 		t.Fatalf("the buddy still says it is the buddy of %v", got)
+	}
+	if err := ask(context.Background(), phone, "helper", "/forget/phone", ""); err == nil {
+		t.Fatal("the buddy forgot a device it isn't paired with")
 	}
 }
 
@@ -276,5 +288,14 @@ func take(t *testing.T, pressed chan Input, what string) Input {
 	case <-time.After(20 * time.Second):
 		t.Fatalf("timed out waiting for %s", what)
 		return Input{}
+	}
+}
+
+// serveOn has node answer the other devices with b's routes.
+func serveOn(t *testing.T, node *network.Node, b *Buddy) {
+	routes := http.NewServeMux()
+	b.Routes(routes)
+	if err := node.Serve(routes); err != nil {
+		t.Fatal(err)
 	}
 }

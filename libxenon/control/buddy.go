@@ -1,8 +1,11 @@
 package control
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -138,8 +141,12 @@ func (b *Buddy) link(linked, target string) error {
 			return err
 		}
 	}
+	name, err := b.bluetoothOf(target)
+	if err != nil {
+		return err
+	}
 	touch := b.node.StateOf(b.node.Name).Touch
-	if err := b.radio(Op{Do: "link", Name: b.bluetoothOf(target), Descriptor: descriptor(touch)}); err != nil {
+	if err := b.radio(Op{Do: "link", Name: name, Descriptor: descriptor(touch)}); err != nil {
 		return err
 	}
 	b.keys, b.hand = held{}, handOn(touch, b.node.StateOf(target).Platform)
@@ -148,16 +155,21 @@ func (b *Buddy) link(linked, target string) error {
 }
 
 func (b *Buddy) unlink(linked string) error {
-	name := b.bluetoothOf(linked)
+	defer b.node.SetState(func(s *network.State) { s.LinkedTo = "" })
+	name, err := b.bluetoothOf(linked)
+	if err != nil {
+		return err
+	}
 	sent := b.radio(Op{Do: "send", Name: name, Reports: b.hand.released()})
-	err := b.radio(Op{Do: "unlink", Name: name})
-	b.node.SetState(func(s *network.State) { s.LinkedTo = "" })
-	return errors.Join(sent, err)
+	return errors.Join(sent, b.radio(Op{Do: "unlink", Name: name}))
 }
 
 // send sends s's reports to target one at a time with its waits.
 func (b *Buddy) send(target string, s stroke) error {
-	name := b.bluetoothOf(target)
+	name, err := b.bluetoothOf(target)
+	if err != nil {
+		return err
+	}
 	for _, report := range s.reports {
 		if err := b.radio(Op{Do: "send", Name: name, Reports: []Report{report}}); err != nil {
 			return err
@@ -168,9 +180,16 @@ func (b *Buddy) send(target string, s stroke) error {
 	return nil
 }
 
-// Pair pairs this device with device, found by its Bluetooth name, as its
-// keyboard and mouse. It returns once the person accepted on both.
-func (b *Buddy) Pair(device, bluetooth string) error {
+// Pair pairs a buddy with device, found by its Bluetooth name, as its
+// keyboard and mouse: this device, or via when it names another. It returns
+// once the person accepted on both.
+func (b *Buddy) Pair(ctx context.Context, device, bluetooth, via string) error {
+	if via != "" && via != b.node.Name {
+		return ask(ctx, b.node, via, pairPath+device, bluetooth)
+	}
+	if strings.TrimSpace(bluetooth) == "" {
+		return fmt.Errorf("Enter the Bluetooth name of %s to pair with it.", device)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	touch := b.node.StateOf(b.node.Name).Touch
@@ -180,13 +199,21 @@ func (b *Buddy) Pair(device, bluetooth string) error {
 	return b.paired(device, bluetooth)
 }
 
-// Forget removes the pairing with device on this side; its person forgets
-// this device in their own Bluetooth settings. This device stops being its
-// buddy even when its Bluetooth won't let go, which the error then says.
-func (b *Buddy) Forget(device string) error {
+// Forget removes a buddy's pairing with device on the buddy's side: this
+// device, or via when it names another; its person forgets the buddy in their
+// own Bluetooth settings. The buddy stops being its buddy even when its
+// Bluetooth won't let go, which the error then says.
+func (b *Buddy) Forget(ctx context.Context, device, via string) error {
+	if via != "" && via != b.node.Name {
+		return ask(ctx, b.node, via, forgetPath+device, "")
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	err := b.radio(Op{Do: "forget", Name: b.bluetoothOf(device)})
+	name, err := b.bluetoothOf(device)
+	if err != nil {
+		return err
+	}
+	err = b.radio(Op{Do: "forget", Name: name})
 	b.node.SetState(func(s *network.State) {
 		if s.LinkedTo == device {
 			s.LinkedTo = ""
@@ -195,11 +222,13 @@ func (b *Buddy) Forget(device string) error {
 	return errors.Join(b.unpaired(device), err)
 }
 
-// bluetoothOf is the Bluetooth name device was paired by, or "".
-func (b *Buddy) bluetoothOf(device string) string {
+// bluetoothOf is the Bluetooth name device was paired by.
+func (b *Buddy) bluetoothOf(device string) (string, error) {
 	var p pairing
-	b.db.Limit(1).Find(&p, "device = ?", device)
-	return p.Name
+	if b.db.Limit(1).Find(&p, "device = ?", device); p.Name == "" {
+		return "", fmt.Errorf("This device isn't paired with %s.", device)
+	}
+	return p.Name, nil
 }
 
 // paired remembers that this device is paired with device.

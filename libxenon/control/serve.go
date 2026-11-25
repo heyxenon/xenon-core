@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,13 +16,19 @@ import (
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
-// Routes is what the other devices call on this one for control.
-func (b *Buddy) Routes() http.Handler {
-	routes := http.NewServeMux()
-	routes.HandleFunc("GET /press/{target}", b.serve)
-	routes.HandleFunc("POST /pair/{target}", b.pair)
-	routes.HandleFunc("POST /forget/{target}", b.forget)
-	return routes
+// The paths the other devices call on this one for control, each followed by
+// a target, e.g. /press/iphone.
+const (
+	pressPath  = "/press/"
+	pairPath   = "/pair/"
+	forgetPath = "/forget/"
+)
+
+// Routes adds to routes what the other devices call on this one for control.
+func (b *Buddy) Routes(routes *http.ServeMux) {
+	routes.HandleFunc("GET "+pressPath+"{target}", b.serve)
+	routes.HandleFunc("POST "+pairPath+"{target}", b.pair)
+	routes.HandleFunc("POST "+forgetPath+"{target}", b.forget)
 }
 
 // pair is the peers' POST /pair/{target}: a device asks this one to become
@@ -29,7 +36,7 @@ func (b *Buddy) Routes() http.Handler {
 // person accepted on both, or why not in plain words.
 func (b *Buddy) pair(w http.ResponseWriter, r *http.Request) {
 	name, _ := io.ReadAll(r.Body)
-	if err := b.Pair(r.PathValue("target"), string(name)); err != nil {
+	if err := b.Pair(r.Context(), r.PathValue("target"), string(name), ""); err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 	}
 }
@@ -37,14 +44,14 @@ func (b *Buddy) pair(w http.ResponseWriter, r *http.Request) {
 // forget is the peers' POST /forget/{target}: a device asks this one to stop
 // being target's buddy.
 func (b *Buddy) forget(w http.ResponseWriter, r *http.Request) {
-	if err := b.Forget(r.PathValue("target")); err != nil {
+	if err := b.Forget(r.Context(), r.PathValue("target"), ""); err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 	}
 }
 
-// Ask has device do path for this one, e.g. "/pair/iphone" with body
+// ask has device do path for this one, e.g. "/pair/iphone" with body
 // "iPhone", and returns its error in its own words, waiting up to pairWait.
-func Ask(ctx context.Context, node *network.Node, device, path, body string) error {
+func ask(ctx context.Context, node *network.Node, device, path, body string) error {
 	ctx, cancel := context.WithTimeout(ctx, pairWait)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "POST", node.URL(device, path), strings.NewReader(body))
@@ -65,21 +72,22 @@ func Ask(ctx context.Context, node *network.Node, device, path, body string) err
 // it closes the socket or stops answering.
 func (b *Buddy) serve(w http.ResponseWriter, r *http.Request) {
 	target, controller := r.PathValue("target"), network.Caller(r)
-	if !b.take(controller) {
-		http.Error(w, "Another device is pressing here now.", http.StatusConflict)
+	if target != b.node.Name && !slices.Contains(b.node.StateOf(b.node.Name).BuddyFor, target) {
+		http.Error(w, "This device isn't paired with "+target+".", http.StatusNotFound)
 		return
 	}
-	defer b.letGo(target)
-	press := b.self
-	if target != b.node.Name {
-		press = func(in Input) error { return b.Press(target, in) }
+	// Opened before answering, so a buddy that can't reach target or a device
+	// whose presser is off loses the race.
+	press, err := b.open(controller, target)
+	if errors.Is(err, errBusy) {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
 	}
-	// Linked, or the presser checked, before answering, so a buddy that can't
-	// reach target or a device whose presser is off loses the race.
-	if err := press(Input{}); err != nil {
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}
+	defer b.letGo(target)
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -113,6 +121,27 @@ func (b *Buddy) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+var errBusy = errors.New("Another device is pressing here now.")
+
+// open makes controller the one pressing here and readies pressing on target:
+// this device itself, or one it is the Bluetooth keyboard of. An empty Input
+// links that keyboard, or checks the presser is on. On failure nothing stays
+// claimed.
+func (b *Buddy) open(controller, target string) (func(Input) error, error) {
+	if !b.take(controller) {
+		return nil, errBusy
+	}
+	press := b.self
+	if target != b.node.Name {
+		press = func(in Input) error { return b.Press(target, in) }
+	}
+	if err := press(Input{}); err != nil {
+		b.letGo(target)
+		return nil, err
+	}
+	return press, nil
 }
 
 // take makes controller the one pressing here, if nobody is.

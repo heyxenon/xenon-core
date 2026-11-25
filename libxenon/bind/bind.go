@@ -161,10 +161,8 @@ func (x *Xenon) Start() error {
 		return err
 	}
 	routes := http.NewServeMux()
-	routes.Handle("/press/", buddy.Routes())
-	routes.Handle("/pair/", buddy.Routes())
-	routes.Handle("/forget/", buddy.Routes())
-	routes.Handle("/screen", screen.Routes())
+	buddy.Routes(routes)
+	screen.Routes(routes)
 	if err := node.Serve(routes); err != nil {
 		node.Close()
 		return err
@@ -240,68 +238,25 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return "{}", err
 	case "leave":
 		return "{}", node.Leave(x.ctx, x.config)
-	case "pair": // e.g. {"device":"iphone","bluetooth":"iPhone"}; returns once accepted on both. With "buddy":"s26", that device pairs instead
-		var a struct{ Device, Bluetooth, Buddy string }
-		if err := json.Unmarshal([]byte(args), &a); err != nil {
-			return "", err
-		}
-		if a.Buddy != "" && a.Buddy != node.Name {
-			return "{}", control.Ask(x.ctx, node, a.Buddy, "/pair/"+a.Device, a.Bluetooth)
-		}
-		return "{}", buddy.Pair(a.Device, a.Bluetooth)
-	case "forget": // e.g. {"device":"iphone"}; with "buddy":"s26", that device forgets it instead
-		var a struct{ Device, Buddy string }
-		if err := json.Unmarshal([]byte(args), &a); err != nil {
-			return "", err
-		}
-		if a.Buddy != "" && a.Buddy != node.Name {
-			return "{}", control.Ask(x.ctx, node, a.Buddy, "/forget/"+a.Device, "")
-		}
-		return "{}", buddy.Forget(a.Device)
-	case "control": // e.g. {"target":"iphone"}; the event "released" says when it ends
-		var a struct{ Target string }
-		if err := json.Unmarshal([]byte(args), &a); err != nil {
-			return "", err
-		}
-		return "{}", controller.Control(x.ctx, a.Target)
-	case "press": // e.g. {"target":"iphone","text":"hi"}
-		var a struct {
-			Target string
-			control.Input
-		}
-		if err := json.Unmarshal([]byte(args), &a); err != nil {
-			return "", err
-		}
-		return "{}", controller.Press(x.ctx, a.Target, a.Input)
-	case "share": // e.g. {"on":true} while the app captures this screen; the events "encode" and "keyframe" ask it for frames
-		var a struct{ On bool }
-		if err := json.Unmarshal([]byte(args), &a); err != nil {
-			return "", err
-		}
-		screen.Share(a.On)
-		return "{}", nil
-	case "watch": // e.g. {"device":"s26"}; frames come to Host.Frame, then the event "unwatched"
-		var a struct{ Device string }
-		if err := json.Unmarshal([]byte(args), &a); err != nil {
-			return "", err
-		}
-		return "{}", screen.Watch(x.ctx, a.Device)
-	case "unwatch": // e.g. {"device":"s26"}
-		var a struct{ Device string }
-		if err := json.Unmarshal([]byte(args), &a); err != nil {
-			return "", err
-		}
-		screen.Unwatch(a.Device)
-		return "{}", nil
-	case "release": // e.g. {"target":"iphone"}
-		var a struct{ Target string }
-		if err := json.Unmarshal([]byte(args), &a); err != nil {
-			return "", err
-		}
-		controller.Release(a.Target)
-		return "{}", nil
+	}
+	if do := controlCall(x.ctx, name, buddy, controller); do != nil {
+		return do(args)
+	}
+	if do := screenCall(x.ctx, name, screen); do != nil {
+		return do(args)
 	}
 	return "", fmt.Errorf("no call named %q", name)
+}
+
+// with is a call whose JSON args fill an A for do, answering {} or do's error.
+func with[A any](do func(A) error) func(args string) (string, error) {
+	return func(args string) (string, error) {
+		var a A
+		if err := json.Unmarshal([]byte(args), &a); err != nil {
+			return "", err
+		}
+		return "{}", do(a)
+	}
 }
 
 // ShareFrame sends one encoded frame of this device's screen to every
