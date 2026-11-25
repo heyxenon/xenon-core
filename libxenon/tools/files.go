@@ -50,23 +50,23 @@ type sentFile struct {
 }
 
 // listFiles lists a folder, newest first.
-func (d Device) listFiles(ctx context.Context, _ *mcp.CallToolRequest, in listFilesArgs) (*mcp.CallToolResult, fileList, error) {
+func (d Device) listFiles(ctx context.Context, _ *mcp.CallToolRequest, in listFilesArgs) (*mcp.CallToolResult, any, error) {
 	if err := os.MkdirAll(d.Files, 0o755); err != nil {
-		return nil, fileList{}, err
+		return nil, nil, err
 	}
 	folder, err := d.resolve(ctx, in.Path)
 	if err != nil {
-		return nil, fileList{}, err
+		return nil, nil, err
 	}
 	entries, err := os.ReadDir(folder)
 	if err != nil {
-		return nil, fileList{}, err
+		return nil, nil, err
 	}
 	files := make([]file, 0, len(entries))
 	for _, e := range entries {
 		info, err := e.Info()
 		if err != nil {
-			return nil, fileList{}, err
+			return nil, nil, err
 		}
 		f := file{Name: e.Name(), Modified: info.ModTime()}
 		if e.IsDir() {
@@ -81,15 +81,15 @@ func (d Device) listFiles(ctx context.Context, _ *mcp.CallToolRequest, in listFi
 }
 
 // sendFiles sends files, one by one, to another device's xenon folder.
-func (d Device) sendFiles(ctx context.Context, _ *mcp.CallToolRequest, in sendFilesArgs) (*mcp.CallToolResult, sentList, error) {
+func (d Device) sendFiles(ctx context.Context, _ *mcp.CallToolRequest, in sendFilesArgs) (*mcp.CallToolResult, any, error) {
 	if err := d.online(ctx, in.To); err != nil {
-		return nil, sentList{}, err
+		return nil, nil, err
 	}
 	var list sentList
 	for _, path := range in.Files {
 		as, err := d.sendFile(ctx, in.To, path)
 		if err != nil {
-			return nil, sentList{}, err
+			return nil, nil, err
 		}
 		list.Sent = append(list.Sent, sentFile{File: path, As: as})
 	}

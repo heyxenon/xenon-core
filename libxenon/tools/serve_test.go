@@ -36,6 +36,9 @@ func TestServer(t *testing.T) {
 				t.Fatal(err)
 			}
 			got = append(got, tl.Name)
+			if tl.OutputSchema != nil {
+				t.Errorf("%s publishes an output schema", tl.Name)
+			}
 			if tl.Name == "device_state" && c.platform == network.Android && tl.Description != "Whether the screen is on and locked, battery and orientation." {
 				t.Errorf("Android's device_state reads %q", tl.Description)
 			}

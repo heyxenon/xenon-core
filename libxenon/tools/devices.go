@@ -19,10 +19,10 @@ type device struct {
 }
 
 // devices lists the other devices in the network.
-func (d Device) devices(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, deviceList, error) {
+func (d Device) devices(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 	peers, err := d.Peers(ctx)
 	if err != nil {
-		return nil, deviceList{}, err
+		return nil, nil, err
 	}
 	list := deviceList{Devices: make([]device, 0, len(peers))}
 	for _, p := range peers {
