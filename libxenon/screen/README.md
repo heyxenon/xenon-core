@@ -61,8 +61,9 @@ the devices: who is watching, WebRTC, the network.
 | `count(pc, watcher)` | serve.go | `serve` | keeps the watcher and tells the app "watchers"; the first one asks the app to encode |
 | `uncount(pc)` | serve.go | the connection closing or failing | forgets the watcher and tells the app "watchers"; the last one gone stops the encoding 10 s later, unless one came back |
 | `answer(pc, offer)` | serve.go | `serve` | adds the track to the connection, answers with this device's address |
+| `estimated(id, bitrate)` | serve.go | WebRTC's congestion control, as a watcher's connection is measured | keeps that watcher's estimate and tells the app the new aim when it moved 10 % or more |
 | `keyFrames(sender)` | serve.go | `answer`, one per watcher | a watcher's "lost one" (PLI, FIR) asks the app for a key frame, at most once every 500 ms |
-| `Watch(ctx, device)` | watch.go | watcher app, `call("watch")` | a connection to device's screen; a second Watch of it replaces the first |
+| `Watch(ctx, device, size)` | watch.go | watcher app, `call("watch")` | a connection to device's screen, saying the largest picture this device shows; a second Watch of it replaces the first |
 | `Unwatch(device)` | watch.go | watcher app, `call("unwatch")` | closes that connection |
 | `offer` | watch.go | `Watch` | `POST /screen` with the offer, sets the answer; 20 s for a device that can't be reached |
 | `receive` | watch.go | WebRTC, on the track | rebuilds frames from packets to `shown`; asks for a key frame after a gap |
@@ -73,12 +74,12 @@ the devices: who is watching, WebRTC, the network.
 | Event or call | Direction | What the app does |
 |---|---|---|
 | `call("share", {"on":…})` | app → Go | from the person's "Show this screen to your devices" setting: Screen Recording on the Mac, a remembered yes on Android |
-| `"encode"` `{"on":…}` | Go → app | on: start capturing (Android: Accessibility screenshots, or its capture prompt) and encoding; off: stop both |
+| `"encode"` `{"on":…,"bitrate":…,"size":…}` | Go → app | on: start capturing (Android: Accessibility screenshots, or its capture prompt) and encoding, or retune to a new bitrate and size; off: stop both |
 | `ShareFrame(frame, micros)` | app → Go | each encoded frame while encoding |
 | `"keyframe"` | Go → app | make the next frame a key frame |
 | `"watchers"` `{"devices":[…]}` | Go → app | who watches this screen now, sorted: show "Showing this phone on mac" with Stop while any does |
 | `call("stopShowing", {})` | app → Go | that Stop: ends every watch; sharing stays on |
-| `call("watch")` / `call("unwatch")` | app → Go | open and close another device's screen |
+| `call("watch", {"device","size"})` / `call("unwatch", {"device"})` | app → Go | open and close another device's screen; `size` is the long side of the largest picture this device shows, in pixels |
 | `Host.Frame(device, frame)` | Go → app | decode and draw it |
 | `"unwatched"` `{"device":…}` | Go → app | the watch ended; when `watch` failed, its error says why, e.g. "Screen sharing is off on s26. Turn it on there." |
 
@@ -106,6 +107,17 @@ last watcher gone ──► 10 s, nobody back ──► "encode" off ──► t
 
 - The 10 s wait keeps a watcher that comes straight back, as one whose window turned, from costing
   another capture prompt on Android.
+
+## Quality
+
+Quality is automatic: there is no picker.
+
+- **Bitrate:** Google's congestion control (pion's `gcc`) measures each watcher's connection from the
+  watcher's reports of when each packet arrived. One encoder feeds every watcher, so `encode` asks for
+  the lowest estimate among them: 8 Mbps at first, between 0.5 and 20. A change under 10 % isn't told.
+- **Size:** each watcher says the long side of the largest picture it shows. `encode` carries the
+  largest of them, or no `size` when none said, and the app captures at its largest size that fits:
+  Android 2560, 1920, 1280, 960 or 640; Apple 1920, 1280, 960 or 640.
 
 ## A lost packet
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/pion/rtcp"
 	"github.com/pion/rtp/codecs"
@@ -17,8 +18,9 @@ import (
 // Watch starts watching device's screen, replacing an earlier watch of it:
 // each frame goes to the app until Unwatch, device stops sharing, or either
 // drops off the network; then the app is told "unwatched", also when Watch
-// itself fails.
-func (s *Screen) Watch(ctx context.Context, device string) error {
+// itself fails. size is the long side of the largest picture this device
+// shows, in pixels, or 0 to leave it to device.
+func (s *Screen) Watch(ctx context.Context, device string, size int) error {
 	pc, err := s.api.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		return err
@@ -41,7 +43,7 @@ func (s *Screen) Watch(ctx context.Context, device string) error {
 	if old != nil {
 		old.Close()
 	}
-	if err := s.offer(ctx, device, pc); err != nil {
+	if err := s.offer(ctx, device, size, pc); err != nil {
 		pc.Close()
 		return err
 	}
@@ -58,8 +60,9 @@ func (s *Screen) Unwatch(device string) {
 	}
 }
 
-// offer sends device the offer to watch its screen and takes its answer.
-func (s *Screen) offer(ctx context.Context, device string, pc *webrtc.PeerConnection) error {
+// offer sends device the offer to watch its screen at up to size and takes
+// its answer.
+func (s *Screen) offer(ctx context.Context, device string, size int, pc *webrtc.PeerConnection) error {
 	offer, err := pc.CreateOffer(nil)
 	if err != nil {
 		return err
@@ -72,7 +75,11 @@ func (s *Screen) offer(ctx context.Context, device string, pc *webrtc.PeerConnec
 	ctx, cancel := context.WithTimeout(ctx, answerWait)
 	defer cancel()
 	body, _ := json.Marshal(pc.LocalDescription())
-	req, _ := http.NewRequestWithContext(ctx, "POST", s.node.URL(device, "/screen"), bytes.NewReader(body))
+	path := "/screen"
+	if size > 0 {
+		path += "?size=" + strconv.Itoa(size)
+	}
+	req, _ := http.NewRequestWithContext(ctx, "POST", s.node.URL(device, path), bytes.NewReader(body))
 	resp, err := s.node.HTTPClient().Do(req)
 	if err != nil {
 		return err

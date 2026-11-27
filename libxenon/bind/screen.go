@@ -13,8 +13,13 @@ func screenCall(ctx context.Context, name string, s *screen.Screen) func(args st
 		return with(func(a struct{ On bool }) error { s.Share(a.On); return nil })
 	case "stopShowing": // {}; ends every watch of this screen, and the event "watchers" says who watches now
 		return with(func(struct{}) error { s.StopShowing(); return nil })
-	case "watch": // e.g. {"device":"s26"}; frames come to Host.Frame, then the event "unwatched"
-		return with(func(a struct{ Device string }) error { return s.Watch(ctx, a.Device) })
+	case "watch": // e.g. {"device":"s26","size":2560}, size being the long side of the largest picture this device shows; frames come to Host.Frame, then the event "unwatched"
+		return with(func(a struct {
+			Device string
+			Size   int
+		}) error {
+			return s.Watch(ctx, a.Device, a.Size)
+		})
 	case "unwatch": // e.g. {"device":"s26"}
 		return with(func(a struct{ Device string }) error { s.Unwatch(a.Device); return nil })
 	}

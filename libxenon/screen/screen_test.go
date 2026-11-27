@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pion/webrtc/v4"
 	"tailscale.com/tstest/integration/testcontrol"
 
 	"github.com/heyxenon/xenon/libxenon/network/networktest"
@@ -26,14 +27,14 @@ func TestShareAndWatch(t *testing.T) {
 	watcher := start(t, control, "watcher", func(string, any) {}, func(_ string, frame []byte) { frames <- frame })
 
 	sharer.Share(true)
-	if err := watcher.Watch(context.Background(), "sharer"); err != nil {
+	if err := watcher.Watch(context.Background(), "sharer", 1920); err != nil {
 		t.Fatal(err)
 	}
 	if got := fmt.Sprint(waitFor(t, told, "watchers")); got != "map[devices:[watcher]]" {
 		t.Fatalf("the sharer's app heard watchers %s", got)
 	}
-	if got := fmt.Sprint(waitFor(t, told, "encode")); got != "map[on:true]" {
-		t.Fatalf("the sharer's app heard encode %s", got)
+	if got := waitFor(t, told, "encode"); got != (encoding{On: true, Bitrate: startBitrate, Size: 1920}) {
+		t.Fatalf("the sharer's app heard encode %+v", got)
 	}
 	idr := []byte{0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21, 0xa0}
 	timeout := time.After(20 * time.Second)
@@ -48,8 +49,8 @@ func TestShareAndWatch(t *testing.T) {
 			if got := fmt.Sprint(waitFor(t, told, "watchers")); got != "map[devices:[]]" {
 				t.Fatalf("after stopping, the sharer's app heard watchers %s", got)
 			}
-			if got := fmt.Sprint(waitFor(t, told, "encode")); got != "map[on:false]" {
-				t.Fatalf("after stopping, the sharer's app heard encode %s", got)
+			if got := waitFor(t, told, "encode"); got != (encoding{}) {
+				t.Fatalf("after stopping, the sharer's app heard encode %+v", got)
 			}
 			return
 		case <-timeout:
@@ -67,7 +68,7 @@ func TestWatchRefusedWhenNotSharing(t *testing.T) {
 	start(t, control, "sharer", func(topic string, v any) { told <- topic }, nil)
 	watcher := start(t, control, "watcher", func(string, any) {}, func(string, []byte) {})
 
-	err := watcher.Watch(context.Background(), "sharer")
+	err := watcher.Watch(context.Background(), "sharer", 0)
 	if err == nil || err.Error() != "Screen sharing is off on sharer. Turn it on there." {
 		t.Fatalf("the watch was told %v", err)
 	}
@@ -112,6 +113,22 @@ func waitFor(t *testing.T, told chan news, topic string) any {
 			t.Fatalf("timed out waiting for %q", topic)
 			return nil
 		}
+	}
+}
+
+// One encoder feeds every watcher, so it aims at the slowest connection and
+// the largest picture, and small swings of the estimate aren't told.
+func TestWanted(t *testing.T) {
+	s := &Screen{watchers: map[*webrtc.PeerConnection]watcher{
+		{}: {device: "phone", size: 1280, bitrate: 3_000_000},
+		{}: {device: "mac", size: 2560, bitrate: 9_000_000},
+		{}: {device: "ipad", bitrate: 6_000_000},
+	}}
+	if got := s.wanted(); got != (encoding{On: true, Bitrate: 3_000_000, Size: 2560}) {
+		t.Fatalf("wanted %+v", got)
+	}
+	if !near(3_000_000, 3_200_000) || near(3_000_000, 3_400_000) {
+		t.Fatal("near doesn't hold a 10 % step")
 	}
 }
 

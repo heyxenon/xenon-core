@@ -17,6 +17,16 @@ const (
 	// lost packet costs a key frame, not the picture.
 	frameWait   = 200 * time.Millisecond
 	packetsHeld = 4096
+
+	// startBitrate, minBitrate and maxBitrate bound what the app's encoder
+	// aims for, in bits a second, as each watcher's connection is measured.
+	startBitrate = 8_000_000
+	minBitrate   = 500_000
+	maxBitrate   = 20_000_000
+
+	// bitrateStep is how much, as a fraction, the bitrate must change before
+	// the app is told.
+	bitrateStep = 0.1
 )
 
 // idleShare is how long the app keeps capturing after the last watcher left,

@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"github.com/pion/ice/v4"
+	"github.com/pion/interceptor"
+	"github.com/pion/interceptor/pkg/cc"
+	"github.com/pion/interceptor/pkg/gcc"
 	"github.com/pion/webrtc/v4"
 
 	"github.com/heyxenon/xenon/libxenon/network"
@@ -20,8 +23,9 @@ type Screen struct {
 	track *webrtc.TrackLocalStaticSample // this device's screen, as the app encodes it
 	last  int64                          // when the last frame was captured, in microseconds
 	// told is Go telling the app something, from this package to the app's
-	// Host.Event: "encode" {"on":true} starts or stops its capture and encoder
-	// as the first watcher comes and some time after the last goes,
+	// Host.Event: "encode" {"on":true,"bitrate":8000000,"size":1920} starts,
+	// tunes or stops its capture and encoder as watchers come and go and the
+	// network allows,
 	// "keyframe" asks it for a whole picture after a watcher lost one,
 	// "watchers" {"devices":["mac"]} says who watches this screen now, and
 	// "unwatched" {"device":"s26"} says a screen this device watched has ended.
@@ -32,10 +36,24 @@ type Screen struct {
 	shown func(device string, frame []byte)
 
 	mu       sync.Mutex
-	watchers map[*webrtc.PeerConnection]string // connections watching this device, to the watcher's name
-	watching map[string]*webrtc.PeerConnection // this device watching others, by name
-	encoding bool                              // the app was told to encode and not told to stop
-	idle     *time.Timer                       // stops the encoding idleShare after the last watcher left; nil until one leaves
+	watchers map[*webrtc.PeerConnection]watcher // connections watching this device
+	watching map[string]*webrtc.PeerConnection  // this device watching others, by name
+	encoded  encoding                           // what the app was last told to encode
+	idle     *time.Timer                        // stops the encoding idleShare after the last watcher left; nil until one leaves
+}
+
+// encoding is what the app is told to encode.
+type encoding struct {
+	On      bool `json:"on"`
+	Bitrate int  `json:"bitrate,omitempty"` // bits a second to aim for
+	Size    int  `json:"size,omitempty"`    // the long side of the largest picture a watcher shows, in pixels; 0 if none said
+}
+
+// watcher is a device watching this screen.
+type watcher struct {
+	device  string
+	size    int // the long side of the largest picture it shows, in pixels; 0 if it didn't say
+	bitrate int // what its connection is estimated to carry, in bits a second
 }
 
 // New is node's screen; told and shown are how it reaches the app (see
@@ -59,13 +77,51 @@ func New(node *network.Node, told func(topic string, v any), shown func(device s
 	if err != nil {
 		return nil, err
 	}
-	return &Screen{
+	s := &Screen{
 		node:     node,
-		api:      webrtc.NewAPI(webrtc.WithSettingEngine(settings)),
 		track:    track,
 		told:     told,
 		shown:    shown,
-		watchers: map[*webrtc.PeerConnection]string{},
+		watchers: map[*webrtc.PeerConnection]watcher{},
 		watching: map[string]*webrtc.PeerConnection{},
-	}, nil
+	}
+	if s.api, err = s.newAPI(settings); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// newAPI is WebRTC with settings, which also estimates how much each
+// watcher's connection carries, as Google's congestion control does from the
+// watcher's reports of when each packet arrived.
+func (s *Screen) newAPI(settings webrtc.SettingEngine) (*webrtc.API, error) {
+	media := &webrtc.MediaEngine{}
+	if err := media.RegisterDefaultCodecs(); err != nil {
+		return nil, err
+	}
+	interceptors := &interceptor.Registry{}
+	congestion, err := cc.NewInterceptor(func() (cc.BandwidthEstimator, error) {
+		return gcc.NewSendSideBWE(
+			gcc.SendSideBWEInitialBitrate(startBitrate),
+			gcc.SendSideBWEMinBitrate(minBitrate),
+			gcc.SendSideBWEMaxBitrate(maxBitrate),
+			// The app's encoder follows the estimate, so packets go out as
+			// they come rather than wait in a pacer's queue.
+			gcc.SendSideBWEPacer(gcc.NewNoOpPacer()),
+		)
+	})
+	if err != nil {
+		return nil, err
+	}
+	congestion.OnNewPeerConnection(func(id string, estimator cc.BandwidthEstimator) {
+		estimator.OnTargetBitrateChange(func(bitrate int) { s.estimated(id, bitrate) })
+	})
+	interceptors.Add(congestion)
+	if err := webrtc.ConfigureTWCCHeaderExtensionSender(media, interceptors); err != nil {
+		return nil, err
+	}
+	if err := webrtc.RegisterDefaultInterceptors(media, interceptors); err != nil {
+		return nil, err
+	}
+	return webrtc.NewAPI(webrtc.WithSettingEngine(settings), webrtc.WithMediaEngine(media), webrtc.WithInterceptorRegistry(interceptors)), nil
 }
