@@ -16,41 +16,36 @@ import (
 
 // Two devices sign in to the same person's network on a control server
 // running inside the test, so no real server or person is needed. The first
-// hears about the second and calls it; then
+// links to the second and learns its state; then
 // the first leaves, and the second is cut off and notices.
 func TestTwoDevices(t *testing.T) {
 	control := nettest.Control(t)
 	ctx := context.Background()
 
 	one, oneConfig := ask(t, control, "one")
+	two, twoConfig := ask(t, control, "two")
+	for _, n := range []*Node{one, two} {
+		routes := http.NewServeMux()
+		n.Routes(routes)
+		routes.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte("hello " + Caller(r)))
+		})
+		if err := n.Serve(routes); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// one links to two, which tells it its state over the link.
 	lists := make(chan []Peer, 10)
 	one.OnPeers(func(peers []Peer) { lists <- peers })
-
-	two, twoConfig := ask(t, control, "two")
 	timeout := time.After(30 * time.Second)
 	for seen := false; !seen; {
 		select {
 		case peers := <-lists:
-			seen = len(peers) == 1 && peers[0].Name == two.Name && peers[0].Online
+			seen = len(peers) == 1 && peers[0].Online && reflect.DeepEqual(peers[0].State, twoConfig.State)
 		case <-timeout:
-			t.Fatalf("%s never saw %s online", one.Name, two.Name)
+			t.Fatalf("%s never saw %s online with its state", one.Name, two.Name)
 		}
-	}
-
-	// two answers on the peer port; one calls it by name.
-	routes := http.NewServeMux()
-	two.Routes(routes)
-	routes.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("hello " + Caller(r)))
-	})
-	if err := two.Serve(routes); err != nil {
-		t.Fatal(err)
-	}
-	if err := one.fetchState(ctx, two.Name); err != nil {
-		t.Fatal(err)
-	}
-	if state := one.StateOf(two.Name); !reflect.DeepEqual(state, twoConfig.State) {
-		t.Fatalf("%s says its state is %+v", two.Name, state)
 	}
 
 	said := get(t, one.HTTPClient(), "http://"+two.Name+":8790/")

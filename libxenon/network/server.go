@@ -30,7 +30,7 @@ func (n *Node) Serve(h http.Handler) error {
 		ctx := context.WithValue(r.Context(), callerKey{}, shortName(n.suffix, who.Node.Name))
 		h.ServeHTTP(w, r.WithContext(ctx))
 	}))
-	go n.meet(n.life)
+	go n.keepLinked()
 	return nil
 }
 

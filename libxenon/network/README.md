@@ -15,7 +15,7 @@ bind.Start
 Node
 ├─ Serve(routes) on the peer port (8790), inside the network only
 │  ├─ another network's device ───────────────► 403   (WhoIs, in case the server's rules are ever wrong)
-│  ├─ GET /state, PUT /state ─────────────────► this package's Routes (serve.go)
+│  ├─ GET /link ──────────────────────────────► this package's Routes (serve.go)
 │  └─ the other packages' Routes ─────────────► /press/ /pair/ /forget/ /screen /chats /mcp
 ├─ OnRemoved: the server stops accepting it ──► Forget the keys ──► "removed" ──► the app joins again
 └─ Close (keys kept) · Leave (signs out, keys gone) · Forget (keys gone)
@@ -27,25 +27,17 @@ Node
 each feature's fields (control, buddy, model). A feature that has more to tell adds a field there.
 
 ```
-Serve starts ──► meet: GET /state from each online device, PUT ours to each
-
-SetState(change), on this device
-├─ nothing changed ──► stop
-└─ changed ──► ring ──────────────────────────► OnPeers here
-           └─ tellAll: PUT /state to each online device
-                 └─ there: setStateOf ──► ring ──► OnPeers there
-
-OnPeers loop: wakes on a ring, or when tsnet says a device came, went or changed
-├─ peers and our own state unchanged ──► nothing
-└─ else ──► changed(peers) ──► bind: "peers", "state", "control" to the app
-a device goes offline ──► dropGone forgets its state; back online, it tells its own
+a link opens ──► each side sends its state
+SetState(change) on this device ──► changed? ──► send it on every link, and ring OnPeers here
+a link closes ──► forget that device's state, and ring OnPeers
+OnPeers: wakes on a ring, or when tsnet says a device came, went or changed
 ```
 
 - One ring holds every change since the last wake-up, so a burst of changes wakes OnPeers once.
 
 ## Links
 
-Every two devices that are online keep one WebSocket open between them, the link. Whatever one
+Every two devices that are online keep one WebSocket open between them, the link (`link.go`). Whatever one
 device has to tell the other goes over it the moment it happens, in order. Calls that ask for
 something and wait for the answer stay plain HTTP.
 
@@ -55,19 +47,18 @@ tsnet: a device comes online
    ├─ both send "state", then "chats"
    ├─ each fetches the chat entries it misses (GET /chats/{chat}/events?since=)
    └─ from then on, every change is one message
-the link closes ──► the device is offline for xenon ──► dial again while tsnet says it is online
+the link closes ──► forget its state ──► dial again while tsnet says it is online
 ```
 
 | Message | Sent when | Instead of |
 |---|---|---|
-| `{"kind":"state","state":State}` | the link opens, and whenever this device's state changes | `GET` and `PUT /state` |
-| `{"kind":"chats","chats":[Summary]}` | the link opens | `GET /chats`, `POST /chats/pull` |
-| `{"kind":"chat","chat","updated"}` | a chat gets new entries | `POST /chats/{chat}/news` |
-| `{"kind":"step","chat","parts"}` | a reply is being written | `POST /chats/{chat}/step` |
+| `{"kind":"state","body":State}` | the link opens, and whenever this device's state changes | `GET` and `PUT /state` |
+| `{"kind":"chats","body":[Summary]}` | the link opens | `GET /chats`, `POST /chats/pull` |
+| `{"kind":"chat","body":{"chat","updated"}}` | a chat gets new entries | `POST /chats/{chat}/news` |
+| `{"kind":"step","body":{"chat","parts"}}` | a reply is being written | `POST /chats/{chat}/step` |
 
 - One link carries one device's messages in order, so a reply's last words can't arrive after the
   reply itself.
-- A device is online for xenon while its link is open, not whenever tsnet last heard from it.
 
 What stays HTTP, because it asks and waits for an answer, or carries a lot:
 
