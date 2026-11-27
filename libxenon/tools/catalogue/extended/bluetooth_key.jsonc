@@ -1,0 +1,14 @@
+// Runs in Go, in bluetooth.go.
+{
+  "description": "Press a key on a device paired by Bluetooth, with any modifiers before it, such as enter, escape, home, back, volumeUp, f5, ctrl+a or cmd+space, which opens search on an iPhone or iPad.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "device": {"type": "string", "description": "The paired device, as bluetooth_status lists it."},
+      "key": {"type": "string", "description": "The key, with modifiers joined by +, such as ctrl+a."},
+    },
+    "required": ["device", "key"],
+    "additionalProperties": false,
+  },
+  "platforms": ["android", "macos"],
+}

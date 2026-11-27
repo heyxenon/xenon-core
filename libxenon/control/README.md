@@ -125,3 +125,25 @@ A keyboard report is 8 bytes: `[modifiers, 0, up to six keys]`.
 - A finger or a pen is the left button held while it's down. One finger at a time: Bluetooth touch
   presses only finger 0, while a target that presses on itself takes several fingers at once.
 - A mouse can't tell where it is, so it goes back to the top-left corner on its first move and whenever a button goes down, then counts from there.
+
+## The Bluetooth tools
+
+For a device that can't run xenon, such as a TV or a tablet, the model pairs a device of the
+network as its Bluetooth keyboard, mouse and touchscreen, then presses on it, with Go tools
+(`tools/bluetooth.go`) on Android and Macs:
+
+| Tool | Takes | Does |
+|---|---|---|
+| `bluetooth_pair` | `device`, `bluetooth_name`, `via`? | `Buddy.Pair`, here or on `via`; the person accepts on both |
+| `bluetooth_status` | | each paired device: its keyboard, online, linked, controlled by |
+| `bluetooth_tap` | `device`, `x`, `y`, `seconds`? | a finger down and up, 0 to 1000 across and down |
+| `bluetooth_swipe` | `device`, `from_x`, `from_y`, `to_x`, `to_y` | a finger down, 8 moves, up |
+| `bluetooth_type` | `device`, `text` | `{"text"}` |
+| `bluetooth_key` | `device`, `key` | each modifier and the key down, then up in reverse, e.g. `ctrl+a` |
+| `bluetooth_forget` | `device`, `via`? | `Buddy.Forget`, here or on `via` |
+
+- The pairing is the consent: the person accepted it on both devices, so pressing asks no one.
+- None of them but `bluetooth_status` runs while the device the model runs on is locked.
+- Pressing takes control of the device through `Controller.Control`, as a person does, unless this
+  device controls it already, and lets go 2 minutes after the tools last pressed, so a few presses
+  in a row don't connect Bluetooth again each time.

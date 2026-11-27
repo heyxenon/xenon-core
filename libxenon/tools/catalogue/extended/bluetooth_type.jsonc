@@ -1,0 +1,14 @@
+// Runs in Go, in bluetooth.go.
+{
+  "description": "Type text on a device paired by Bluetooth, into the field that has focus there, as a US keyboard types it.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "device": {"type": "string", "description": "The paired device, as bluetooth_status lists it."},
+      "text": {"type": "string", "description": "The text to type."},
+    },
+    "required": ["device", "text"],
+    "additionalProperties": false,
+  },
+  "platforms": ["android", "macos"],
+}

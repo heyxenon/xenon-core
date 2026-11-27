@@ -71,3 +71,12 @@ func (x *Xenon) node() (*network.Node, error) {
 	}
 	return x.net, nil
 }
+
+// ownState is this device's state, or none before it joins.
+func (x *Xenon) ownState() network.State {
+	node, err := x.node()
+	if err != nil {
+		return network.State{}
+	}
+	return node.StateOf(node.Name)
+}
