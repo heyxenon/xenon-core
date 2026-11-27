@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"iter"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +15,8 @@ import (
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/session/database"
 	"google.golang.org/genai"
+
+	"github.com/heyxenon/xenon/libxenon/internal/sqlite"
 )
 
 // fake streams "Hel", "lo", then the full "Hello", like a real model, or
@@ -126,7 +129,7 @@ func TestRetryDoesNotDuplicateMessage(t *testing.T) {
 // chats.db makes a second writer wait up to 5 seconds, and keeps events in the
 // order of their times within one second.
 func TestChatsDBSettings(t *testing.T) {
-	db, err := openChats(t.TempDir())
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "chats.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,18 +168,6 @@ func TestChatsDBSettings(t *testing.T) {
 	}
 	if want := []string{".000", ".100", ".150"}; !slices.Equal(order, want) {
 		t.Errorf("the events come in the order %q, want %q", order, want)
-	}
-}
-
-func TestSQLiteURI(t *testing.T) {
-	for _, c := range []struct{ path, want string }{
-		{"/data/user/0/dev.xenon/files/chats.db", "file:/data/user/0/dev.xenon/files/chats.db"},
-		{"C:/Users/Foo/AppData/Roaming/xenon/chats.db", "file:C:/Users/Foo/AppData/Roaming/xenon/chats.db"}, // as filepath.ToSlash leaves it on Windows
-		{"/home/Foo Bar/xenon/chats.db", "file:/home/Foo%20Bar/xenon/chats.db"},
-	} {
-		if got, want := sqliteURI(c.path), c.want+"?"+sqliteSettings; got != want {
-			t.Errorf("sqliteURI(%q) = %q, want %q", c.path, got, want)
-		}
 	}
 }
 
