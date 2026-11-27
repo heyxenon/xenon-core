@@ -69,7 +69,7 @@ func (s *Screen) offer(ctx context.Context, device string, pc *webrtc.PeerConnec
 		return err
 	}
 	<-gathered
-	ctx, cancel := context.WithTimeout(ctx, askWait)
+	ctx, cancel := context.WithTimeout(ctx, answerWait)
 	defer cancel()
 	body, _ := json.Marshal(pc.LocalDescription())
 	req, _ := http.NewRequestWithContext(ctx, "POST", s.node.URL(device, "/screen"), bytes.NewReader(body))

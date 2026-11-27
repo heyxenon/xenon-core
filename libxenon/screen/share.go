@@ -9,20 +9,17 @@ import (
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
-// Share says whether this device's screen can be watched now, while the app
-// captures it. Turning it off ends every watch of it.
+// Share says whether the person lets their other devices watch this screen.
+// Turning it off ends every watch of it and stops the encoding at once.
 func (s *Screen) Share(on bool) {
 	s.mu.Lock()
 	s.node.SetState(func(st *network.State) { st.Sharing = on })
-	if s.answered != nil { // the app's answer to an ask
-		close(s.answered)
-		s.answered = nil
-	}
 	var watchers []*webrtc.PeerConnection
 	if !on {
 		for pc := range s.watchers {
 			watchers = append(watchers, pc)
 		}
+		s.stopEncoding()
 	}
 	s.mu.Unlock()
 	for _, pc := range watchers {

@@ -1,15 +1,12 @@
 package screen
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"time"
 
 	"github.com/pion/rtcp"
 	"github.com/pion/webrtc/v4"
-
-	"github.com/heyxenon/xenon/libxenon/network"
 )
 
 // Routes adds to routes what the other devices call on this one for its
@@ -26,10 +23,6 @@ func (s *Screen) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if !s.ask(r.Context(), network.Caller(r)) {
-		http.Error(w, "It didn't share its screen.", http.StatusForbidden)
-		return
-	}
 	pc, err := s.api.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -37,7 +30,7 @@ func (s *Screen) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.count(pc) {
 		pc.Close()
-		http.Error(w, "This device isn't sharing its screen.", http.StatusNotFound)
+		http.Error(w, "Screen sharing is off on "+s.node.Name+". Turn it on there.", http.StatusForbidden)
 		return
 	}
 	answer, err := s.answer(pc, offer)
@@ -47,46 +40,6 @@ func (s *Screen) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	json.NewEncoder(w).Encode(answer)
-}
-
-// ask has the app share this screen for watcher, if it doesn't yet, and
-// waits for the person there to answer as long as the watcher waits, askWait.
-func (s *Screen) ask(ctx context.Context, watcher string) bool {
-	s.mu.Lock()
-	if s.node.StateOf(s.node.Name).Sharing {
-		s.mu.Unlock()
-		return true
-	}
-	if s.answered == nil {
-		s.answered = make(chan struct{})
-		s.asking = 0
-	}
-	answered := s.answered
-	s.asking++
-	s.told("asked", map[string]string{"device": watcher})
-	s.mu.Unlock()
-	select {
-	case <-answered:
-		return s.node.StateOf(s.node.Name).Sharing
-	case <-ctx.Done():
-	case <-time.After(askWait):
-	}
-	s.giveUp(answered)
-	return false
-}
-
-// giveUp stops waiting on the ask answered, and tells the app "unasked" once
-// nobody waits on it any more, so it can take its question down.
-func (s *Screen) giveUp(answered chan struct{}) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.answered != answered { // the app answered meanwhile
-		return
-	}
-	if s.asking--; s.asking == 0 {
-		s.answered = nil
-		s.told("unasked", nil)
-	}
 }
 
 // count counts pc as a watcher until it fails or closes, if this device is
@@ -102,29 +55,53 @@ func (s *Screen) count(pc *webrtc.PeerConnection) bool {
 	if s.idle != nil {
 		s.idle.Stop()
 	}
-	if len(s.watchers) == 1 {
+	if !s.encoding {
+		s.encoding = true
 		s.told("encode", map[string]bool{"on": true})
 	}
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
-		if state != webrtc.PeerConnectionStateFailed && state != webrtc.PeerConnectionStateClosed {
-			return
+		if state == webrtc.PeerConnectionStateFailed || state == webrtc.PeerConnectionStateClosed {
+			s.uncount(pc)
 		}
-		s.mu.Lock()
-		if s.watchers[pc] {
-			delete(s.watchers, pc)
-			if len(s.watchers) == 0 {
-				s.told("encode", map[string]bool{"on": false})
-				if s.idle == nil {
-					s.idle = time.AfterFunc(idleShare, s.unshare)
-				} else {
-					s.idle.Reset(idleShare)
-				}
-			}
-		}
-		s.mu.Unlock()
-		pc.Close()
 	})
 	return true
+}
+
+// uncount stops counting pc as a watcher. Once nobody watches, the encoding
+// stops after idleShare, so a watcher that comes straight back, as one whose
+// window turned, doesn't make the app capture again: on Android that asks
+// the person each time.
+func (s *Screen) uncount(pc *webrtc.PeerConnection) {
+	s.mu.Lock()
+	if s.watchers[pc] {
+		delete(s.watchers, pc)
+		if len(s.watchers) == 0 {
+			s.idle = time.AfterFunc(idleShare, s.stopIdleEncoding)
+		}
+	}
+	s.mu.Unlock()
+	pc.Close()
+}
+
+// stopIdleEncoding stops the encoding if still nobody watches.
+func (s *Screen) stopIdleEncoding() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.watchers) == 0 {
+		s.stopEncoding()
+	}
+}
+
+// stopEncoding tells the app to stop capturing and encoding, if it was
+// told to start. The caller holds s.mu.
+func (s *Screen) stopEncoding() {
+	if s.idle != nil {
+		s.idle.Stop()
+	}
+	if s.encoding {
+		s.encoding = false
+		s.told("encode", map[string]bool{"on": false})
+	}
 }
 
 // answer takes the watcher's offer and makes the answer that sends it this
@@ -148,16 +125,6 @@ func (s *Screen) answer(pc *webrtc.PeerConnection, offer webrtc.SessionDescripti
 	}
 	<-gathered
 	return pc.LocalDescription(), nil
-}
-
-// unshare ends the share once nobody has watched it for idleShare, so a watcher
-// that comes straight back, as one whose window turned, isn't asked again.
-func (s *Screen) unshare() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.watchers) == 0 && s.node.StateOf(s.node.Name).Sharing {
-		s.told("unshare", nil)
-	}
 }
 
 // keyFrames asks the app for a key frame whenever a watcher lost the picture,

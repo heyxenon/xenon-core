@@ -16,9 +16,10 @@ import (
 // control server inside the test: the watcher gets the frames the sharer's
 // app encodes, and the sharer stops encoding once nobody watches.
 func TestShareAndWatch(t *testing.T) {
+	idleShare = 100 * time.Millisecond
 	control := networktest.Control(t)
-	asked := make(chan string, 10)
-	sharer := start(t, control, "sharer", func(topic string, v any) { asked <- topic }, nil)
+	told := make(chan string, 10)
+	sharer := start(t, control, "sharer", func(topic string, v any) { told <- topic }, nil)
 	frames := make(chan []byte, 10)
 	watcher := start(t, control, "watcher", func(string, any) {}, func(_ string, frame []byte) { frames <- frame })
 
@@ -26,7 +27,7 @@ func TestShareAndWatch(t *testing.T) {
 	if err := watcher.Watch(context.Background(), "sharer"); err != nil {
 		t.Fatal(err)
 	}
-	if topic := wait(t, asked, "the sharer to be asked to encode"); topic != "encode" {
+	if topic := wait(t, told, "the sharer to be asked to encode"); topic != "encode" {
 		t.Fatalf("the sharer was asked to %q", topic)
 	}
 	idr := []byte{0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21, 0xa0}
@@ -40,7 +41,7 @@ func TestShareAndWatch(t *testing.T) {
 			}
 			watcher.Unwatch("sharer")
 			for topic := ""; topic != "encode"; {
-				topic = wait(t, asked, "the sharer to stop encoding")
+				topic = wait(t, told, "the sharer to stop encoding")
 			}
 			return
 		case <-timeout:
@@ -50,66 +51,22 @@ func TestShareAndWatch(t *testing.T) {
 	}
 }
 
-// Watching a device that isn't sharing asks its app to share, and the watch
-// waits for the answer: refused, it says so; allowed, the watch goes on.
-func TestWatchAsks(t *testing.T) {
+// Watching a device whose sharing is off is refused at once, and its app
+// hears nothing of it.
+func TestWatchRefusedWhenNotSharing(t *testing.T) {
 	control := networktest.Control(t)
-	asked := make(chan any, 10)
-	sharer := start(t, control, "sharer", func(topic string, v any) {
-		if topic == "asked" {
-			asked <- v
-		}
-	}, nil)
+	told := make(chan string, 10)
+	start(t, control, "sharer", func(topic string, v any) { told <- topic }, nil)
 	watcher := start(t, control, "watcher", func(string, any) {}, func(string, []byte) {})
 
-	for _, allow := range []bool{false, true} {
-		watched := make(chan error, 1)
-		go func() { watched <- watcher.Watch(context.Background(), "sharer") }()
-		select {
-		case v := <-asked:
-			if v.(map[string]string)["device"] != "watcher" {
-				t.Fatalf("the sharer was asked for %v", v)
-			}
-		case <-time.After(20 * time.Second):
-			t.Fatal("the sharer was never asked")
-		}
-		sharer.Share(allow)
-		err := <-watched
-		if allow && err != nil {
-			t.Fatalf("an allowed watch failed: %v", err)
-		}
-		if !allow && (err == nil || err.Error() != "It didn't share its screen.") {
-			t.Fatalf("a refused watch was told %v", err)
-		}
-	}
-}
-
-// An ask nobody answers is taken back from the app once the last watcher
-// waiting on it gives up, not before.
-func TestUnasked(t *testing.T) {
-	told := make(chan string, 10)
-	sharer := start(t, networktest.Control(t), "sharer", func(topic string, v any) { told <- topic }, nil)
-	first, stop := context.WithCancel(context.Background())
-	stop()
-	second, stopSecond := context.WithCancel(context.Background())
-	gaveUp := make(chan bool)
-	go func() { gaveUp <- sharer.ask(second, "mac") }()
-	if topic := wait(t, told, "the second ask"); topic != "asked" {
-		t.Fatalf("the app was told %q", topic)
-	}
-	sharer.ask(first, "s26")
-	if topic := wait(t, told, "the first ask"); topic != "asked" {
-		t.Fatalf("the app was told %q", topic)
+	err := watcher.Watch(context.Background(), "sharer")
+	if err == nil || err.Error() != "Screen sharing is off on sharer. Turn it on there." {
+		t.Fatalf("the watch was told %v", err)
 	}
 	select {
 	case topic := <-told:
-		t.Fatalf("the app was told %q while a watcher still waited", topic)
+		t.Fatalf("the sharer's app was told %q", topic)
 	default:
-	}
-	stopSecond()
-	<-gaveUp
-	if topic := wait(t, told, "the ask to be taken back"); topic != "unasked" {
-		t.Fatalf("the app was told %q", topic)
 	}
 }
 
