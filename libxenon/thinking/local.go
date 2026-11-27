@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"path/filepath"
 	"regexp"
@@ -27,8 +28,8 @@ import (
 // GGUF source on Hugging Face, e.g. "unsloth/Qwen3-0.6B-Q8_0".
 const Local = "local"
 
-// The models old xenon offered, from a small phone up to a computer with a
-// graphics card.
+// The models offered, from a small phone up to a computer with a graphics
+// card.
 var localModels = []catwalk.Provider{{
 	ID:   Local,
 	Name: "On this device",
@@ -55,18 +56,11 @@ var (
 // downloaded for this machine if Libs is empty.
 type LocalSource struct{ Dir, Libs, Model string }
 
-// LocalModel is a GGUF model running on this device. It answers OpenAI Chat
-// Completions, so this device and the others on the network can use it.
+// LocalModel is a GGUF model running on this device, for this device's own
+// agent: other devices think on the device, never on its model.
 type LocalModel struct {
 	Window int // context window in tokens
 	krn    *kronk.Kronk
-}
-
-// Served is a local model as the network serves it: at URL, through Client.
-type Served struct {
-	Model  *LocalModel
-	URL    string
-	Client *http.Client
 }
 
 // LoadLocal loads a GGUF model with Kronk, downloading what it needs first.
@@ -105,8 +99,8 @@ func newKronk(files []string) (*kronk.Kronk, error) {
 	return kronk.New(model.WithModelFiles(files), model.WithDevices([]string{"CPU"}), model.WithAutoTune(true))
 }
 
-// ServeHTTP answers an OpenAI Chat Completions request.
-func (m *LocalModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+// serveHTTP answers an OpenAI Chat Completions request.
+func (m *LocalModel) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	var req model.D
 	dec := json.NewDecoder(r.Body)
 	dec.UseNumber()
@@ -155,19 +149,65 @@ func (m *LocalModel) Close() {
 	m.krn.Unload(context.Background())
 }
 
-// NewLocal returns an Agent for the local model c.Model, served as s.
-func NewLocal(c Config, s Served) (*Agent, error) {
+// NewLocal returns an Agent for the local model c.Model, which m runs. ADK
+// talks to m as to OpenAI's API, but in this process, with no port open.
+func NewLocal(c Config, m *LocalModel) (*Agent, error) {
 	llm, err := openaimodel.NewModel(context.Background(), c.Model.Name, &openaimodel.ClientConfig{
 		// Any key: an empty one makes ADK send OPENAI_API_KEY from the environment.
-		APIKey: "local", BaseURL: s.URL, HTTPClient: s.Client, API: openaimodel.APIChatCompletions,
+		APIKey: "local", BaseURL: "http://local/v1", API: openaimodel.APIChatCompletions,
+		HTTPClient: &http.Client{Transport: inProcess(m.serveHTTP)},
 	})
 	if err != nil {
 		return nil, err
 	}
 	// Small models can repeat themselves until the window fills; cap the reply.
-	gen := &genai.GenerateContentConfig{MaxOutputTokens: int32(min(1024, s.Model.Window/4))}
-	return newAgent(c, llm, gen, s.Model.Window, personaSmall)
+	gen := &genai.GenerateContentConfig{MaxOutputTokens: int32(min(1024, m.Window/4))}
+	return newAgent(c, llm, gen, m.Window, personaSmall)
 }
+
+// inProcess is a transport that answers each request with serve, in this
+// process, streaming the response as serve writes it.
+type inProcess http.HandlerFunc
+
+func (serve inProcess) RoundTrip(r *http.Request) (*http.Response, error) {
+	body, write := io.Pipe()
+	w := &streamed{header: http.Header{}, body: write, started: make(chan struct{})}
+	go func() {
+		serve(w, r)
+		w.WriteHeader(http.StatusOK) // in case serve wrote nothing
+		write.Close()
+	}()
+	<-w.started
+	return &http.Response{Status: fmt.Sprintf("%d %s", w.status, http.StatusText(w.status)), StatusCode: w.status, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
+		Header: w.header, Body: body, ContentLength: -1, Request: r}, nil
+}
+
+// streamed is the response serve writes for inProcess: its header and
+// status once it starts, then its body through a pipe.
+type streamed struct {
+	header  http.Header
+	status  int
+	body    *io.PipeWriter
+	started chan struct{} // closed once the status is set
+	once    sync.Once
+}
+
+func (s *streamed) Header() http.Header { return s.header }
+
+func (s *streamed) WriteHeader(status int) {
+	s.once.Do(func() {
+		s.status = status
+		close(s.started)
+	})
+}
+
+func (s *streamed) Write(b []byte) (int, error) {
+	s.WriteHeader(http.StatusOK)
+	return s.body.Write(b)
+}
+
+// Flush does nothing: each write reaches the reader as it is made.
+func (s *streamed) Flush() {}
 
 // loadLibs loads llama.cpp from dir. Phone apps ship it; on desktops dir is
 // empty and the build for this machine's hardware is downloaded into base.

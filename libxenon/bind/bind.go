@@ -65,7 +65,6 @@ type Xenon struct {
 
 	mu       sync.Mutex
 	net      *network.Node        // nil until Start joins
-	up       chan struct{}        // closed once Start joins
 	agent    *thinking.Agent      // nil until the model loads
 	local    *thinking.LocalModel // set when the model runs on this device
 	agentErr error                // why agent is nil
@@ -112,7 +111,7 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, thinkOn: d.Model.ThinkOn, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, up: make(chan struct{}), toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
+	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, thinkOn: d.Model.ThinkOn, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
 	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.thinker, ThinkOn: x.thinksOn, Tell: x.send})
 	if err != nil {
 		cancel()
@@ -179,44 +178,19 @@ func (x *Xenon) newAgent(m thinking.Model) (*thinking.Agent, *thinking.LocalMode
 	return x.newLocalAgent(c)
 }
 
-// newLocalAgent serves the local model on the network, so the other devices
-// can use it too; this device reaches it the same way, once it has joined.
+// newLocalAgent loads the local model c.Model, which only this device's
+// agent uses.
 func (x *Xenon) newLocalAgent(c thinking.Config) (*thinking.Agent, *thinking.LocalModel, error) {
 	local, err := thinking.LoadLocal(x.ctx, thinking.LocalSource{Dir: x.dir, Libs: x.libs, Model: c.Model.Name})
 	if err != nil {
 		return nil, nil, err
 	}
-	select {
-	case <-x.up:
-	case <-x.ctx.Done():
-		local.Close()
-		return nil, nil, x.ctx.Err()
-	}
-	x.mu.Lock()
-	node := x.net
-	x.mu.Unlock()
-	agent, err := thinking.NewLocal(c, thinking.Served{
-		Model:  local,
-		URL:    fmt.Sprintf("http://%s:%d/v1", node.Name, x.config.PeerPort),
-		Client: node.HTTPClient(),
-	})
+	agent, err := thinking.NewLocal(c, local)
 	if err != nil {
 		local.Close()
 		return nil, nil, err
 	}
 	return agent, local, nil
-}
-
-// serveModel answers other devices, and this one, with the local model.
-func (x *Xenon) serveModel(w http.ResponseWriter, r *http.Request) {
-	x.mu.Lock()
-	local := x.local
-	x.mu.Unlock()
-	if local == nil {
-		http.Error(w, "No model runs on this device.", http.StatusNotFound)
-		return
-	}
-	local.ServeHTTP(w, r)
 }
 
 // SetBuddy says whether this device can be another device's Bluetooth
@@ -290,7 +264,6 @@ func (x *Xenon) Start() error {
 	routes.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return x.tools },
 		&mcp.StreamableHTTPOptions{Stateless: true}))
 	routes.HandleFunc("PUT /files/{name}", x.receive)
-	routes.HandleFunc("POST /v1/chat/completions", x.serveModel)
 	if err := node.Serve(routes); err != nil {
 		node.Close()
 		return err
@@ -306,7 +279,6 @@ func (x *Xenon) Start() error {
 	app := x.config.State // what the app set while joining, not the buddy's own fields
 	node.SetState(func(s *network.State) { s.Buddy, s.Presses, s.Model = app.Buddy, app.Presses, app.Model })
 	x.mu.Unlock()
-	close(x.up)
 
 	x.chats.Join(x.ctx, node, config.PeerPort)
 	x.send("up", node)
