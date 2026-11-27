@@ -10,29 +10,39 @@ import (
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
-// useModel takes the model this device answers with from now on, e.g.
-// {"provider":"anthropic","name":"claude-opus-5-5","key":"…"}, or {} for
-// none. A turn already running ends with the model it began with. When the
-// model can't be used, it fails and the model before stays. A local model
-// loads in the background, since that can take minutes, and the event
-// "model" says when it is in place or why it isn't.
+// whoAnswers is who answers the chats this device would answer itself: the
+// device ThinkOn names, if any, else this device's own model.
+type whoAnswers struct {
+	thinking.Model
+	ThinkOn string `json:"thinkOn"`
+}
+
+// useModel takes who answers from now on, e.g.
+// {"provider":"anthropic","name":"claude-opus-5-5","key":"…"},
+// {"thinkOn":"mac"}, or {} for nobody. A turn already running ends with the
+// model it began with. When the model can't be used, it fails and who
+// answered before still does. A local model loads in the background, since
+// that can take minutes, and the event "model" says when it is in place or
+// why it isn't.
 func (x *Xenon) useModel(args string) (string, error) {
-	var m thinking.Model
-	if err := json.Unmarshal([]byte(args), &m); err != nil {
+	var who whoAnswers
+	if err := json.Unmarshal([]byte(args), &who); err != nil {
 		return "", err
 	}
-	if m.Provider == thinking.Local {
-		go x.load(m, x.choose())
+	if who.Provider == thinking.Local {
+		x.setThinkOn(who.ThinkOn)
+		go x.load(who.Model, x.choose())
 		return "{}", nil
 	}
 	var agent *thinking.Agent
-	if m.Name != "" {
+	if who.Name != "" {
 		var err error
-		if agent, _, err = x.newAgent(m); err != nil {
+		if agent, _, err = x.newAgent(who.Model); err != nil {
 			return "", err
 		}
 	}
-	x.use(agent, nil, m.Name, x.choose())
+	x.setThinkOn(who.ThinkOn)
+	x.use(agent, nil, who.Name, x.choose())
 	return "{}", nil
 }
 
@@ -100,4 +110,19 @@ func (x *Xenon) thinker() (chats.Agent, error) {
 		return nil, cmp.Or(x.agentErr, errors.New("no model configured"))
 	}
 	return x.agent, nil
+}
+
+// setThinkOn names the device that answers the chats this one would, or ""
+// for this one.
+func (x *Xenon) setThinkOn(device string) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.thinkOn = device
+}
+
+// thinksOn names the device that answers the chats this one would, or "".
+func (x *Xenon) thinksOn() string {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.thinkOn
 }

@@ -92,6 +92,38 @@ func TestTakingOverFromADeviceThatIsAway(t *testing.T) {
 	eventually(t, "the phone answers", func() bool { return slices.Equal(phone.said(chat), want) })
 }
 
+// A device that thinks on another hands that device the chats it would
+// answer itself, even with a model of its own, and with that device away,
+// sending fails rather than have its own model answer.
+func TestThinkingOnAnotherDevice(t *testing.T) {
+	control := nettest.Control(t)
+	mac, phone := newDevice(t, "mac"), openDevice(t, "phone", &parrot{}, "mac")
+	mac.join(t, control)
+	phone.join(t, control)
+	ctx := t.Context()
+
+	sent, err := phone.Send(ctx, "", "what's on today?", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := sent.Chat
+	want := []string{"what's on today?", "ok"}
+	for _, d := range []*device{mac, phone} {
+		eventually(t, d.name+" holds the mac's answer", func() bool { return slices.Equal(d.said(chat), want) })
+	}
+	if got := mac.app.turnOf(chat); got != mac.name+" done" {
+		t.Errorf("the mac's turn is %q", got)
+	}
+
+	mac.node.Close()
+	if _, err := phone.Send(ctx, chat, "and tomorrow?", ""); err == nil || !strings.Contains(err.Error(), "mac is offline") {
+		t.Fatalf("with the mac away, sending says %v", err)
+	}
+	if queue, _ := phone.localQueue(ctx, chat); len(queue) > 0 {
+		t.Errorf("the phone queued %+v to answer itself", queue)
+	}
+}
+
 // A device sent a message for a chat by the device it thinks runs the chat
 // takes the chat on: that device handed it over, and this one hasn't taken
 // it on yet.

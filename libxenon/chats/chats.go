@@ -26,10 +26,11 @@ import (
 // Config says where the chats are kept, who answers them and whom to tell
 // about them.
 type Config struct {
-	Dir    string                    // chats.db is kept here
-	Device func() string             // this device's name on the network
-	Agent  func() (Agent, error)     // this device's agent, or why it has none
-	Tell   func(topic string, v any) // tells the app what changed
+	Dir     string                    // chats.db is kept here
+	Device  func() string             // this device's name on the network
+	Agent   func() (Agent, error)     // this device's agent, or why it has none
+	ThinkOn func() string             // the device that answers what this one would, or "" for this one
+	Tell    func(topic string, v any) // tells the app what changed
 }
 
 // Agent answers a chat's messages: a *thinking.Agent, or a stand-in in

@@ -69,6 +69,7 @@ type Xenon struct {
 	local    *thinking.LocalModel // set when the model runs on this device
 	agentErr error                // why agent is nil
 	chosen   int                  // how many models were chosen, the last one in place or loading
+	thinkOn  string               // the device that answers the chats this one would, or ""
 	buddy    *control.Buddy
 
 	controller *control.Controller
@@ -83,15 +84,16 @@ type device struct {
 	Dir      string `json:"dir"`
 	Hostname string `json:"hostname"`
 	network.State
-	Zone  string         `json:"zone"`
-	Libs  string         `json:"libs"` // where the app ships llama.cpp, if it does
-	Model thinking.Model `json:"model"`
-	Tools []string       `json:"tools"` // what this app runs, from the tools folder
+	Zone  string     `json:"zone"`
+	Libs  string     `json:"libs"` // where the app ships llama.cpp, if it does
+	Model whoAnswers `json:"model"`
+	Tools []string   `json:"tools"` // what this app runs, from the tools folder
 }
 
 // New reads the app's settings, e.g.
 // {"dir":"…","hostname":"mac","label":"My Mac","kind":"laptop","platform":"macos",
-// "zone":"Asia/Kolkata","model":{"provider":"anthropic","name":"claude-opus-5-5","key":"…"}}.
+// "zone":"Asia/Kolkata","model":{"provider":"anthropic","name":"claude-opus-5-5","key":"…"}};
+// "model" is what the call "model" takes.
 func New(settings string, host Host) (*Xenon, error) {
 	var d device
 	if err := json.Unmarshal([]byte(settings), &d); err != nil {
@@ -108,8 +110,8 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, up: make(chan struct{}), toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
-	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.thinker, Tell: x.send})
+	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, thinkOn: d.Model.ThinkOn, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, up: make(chan struct{}), toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
+	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.thinker, ThinkOn: x.thinksOn, Tell: x.send})
 	if err != nil {
 		cancel()
 		return nil, err
@@ -146,7 +148,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		// A local model can take minutes to download and load, and a bad model
 		// setting shouldn't block the network, so load it in the background.
 		x.agentErr = errors.New("model is still loading")
-		go x.load(d.Model, x.choose())
+		go x.load(d.Model.Model, x.choose())
 	}
 	x.answered = make(chan struct{})
 	go func() {

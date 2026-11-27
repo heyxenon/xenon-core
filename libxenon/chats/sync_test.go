@@ -76,22 +76,25 @@ func (a *app) stepsOf(chat string) int {
 // newDevice opens a device's chats, answered by a parrot that replies at
 // once. It answers them once it joins, or once it is Ready off the network.
 func newDevice(t *testing.T, name string) *device {
-	return openDevice(t, name, &parrot{})
+	return openDevice(t, name, &parrot{}, "")
 }
 
 // newWaitingDevice is newDevice with a parrot that waits for the test to
 // let each turn reply.
 func newWaitingDevice(t *testing.T, name string) *device {
-	return openDevice(t, name, newParrot(nil))
+	return openDevice(t, name, newParrot(nil), "")
 }
 
-func openDevice(t *testing.T, name string, p *parrot) *device {
+// openDevice opens a device's chats, answered by p, or by the device
+// thinkOn when it names one.
+func openDevice(t *testing.T, name string, p *parrot, thinkOn string) *device {
 	d := &device{name: name, app: &app{steps: map[string]int{}, turns: map[string]string{}}, parrot: p}
 	c, err := Open(Config{
-		Dir:    t.TempDir(),
-		Device: func() string { return d.name },
-		Agent:  func() (Agent, error) { return p, nil },
-		Tell:   d.app.tell,
+		Dir:     t.TempDir(),
+		Device:  func() string { return d.name },
+		Agent:   func() (Agent, error) { return p, nil },
+		ThinkOn: func() string { return thinkOn },
+		Tell:    d.app.tell,
 	})
 	if err != nil {
 		t.Fatal(err)
