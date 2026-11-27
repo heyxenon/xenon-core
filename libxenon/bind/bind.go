@@ -57,6 +57,10 @@ type Xenon struct {
 	chats    *chats.Chats
 	answered chan struct{} // closed when chats.Run returns
 	tools    *mcp.Server
+	thinking thinking.Config // xenon.json's, which every model's agent starts from
+	zone     string          // the device's time zone, e.g. "Asia/Kolkata"
+	dir      string          // the device's folder, where local models are kept
+	libs     string          // where the app ships llama.cpp, if it does
 
 	mu       sync.Mutex
 	net      *network.Node        // nil until Start joins
@@ -103,7 +107,7 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, up: make(chan struct{}), toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
+	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, up: make(chan struct{}), toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
 	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.thinker, Tell: x.send})
 	if err != nil {
 		cancel()
@@ -141,7 +145,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		// A local model can take minutes to download and load, and a bad model
 		// setting shouldn't block the network, so load it in the background.
 		x.agentErr = errors.New("model is still loading")
-		go x.load(c.Thinking, d)
+		go x.load(d.Model)
 	}
 	x.answered = make(chan struct{})
 	go func() {
@@ -151,9 +155,9 @@ func New(settings string, host Host) (*Xenon, error) {
 	return x, nil
 }
 
-// load loads the model and sends "model", with "error" if it failed.
-func (x *Xenon) load(c thinking.Config, d device) {
-	agent, local, err := x.newAgent(c, d)
+// load loads the model m and sends "model", with "error" if it failed.
+func (x *Xenon) load(m thinking.Model) {
+	agent, local, err := x.newAgent(m)
 	x.mu.Lock()
 	stopped := x.ctx.Err() != nil
 	if !stopped {
@@ -173,26 +177,29 @@ func (x *Xenon) load(c thinking.Config, d device) {
 	x.send("model", state)
 }
 
-func (x *Xenon) newAgent(c thinking.Config, d device) (*thinking.Agent, *thinking.LocalModel, error) {
-	zone, err := time.LoadLocation(d.Zone)
+// newAgent is an agent that answers with m, and the local model it runs
+// when m runs on this device.
+func (x *Xenon) newAgent(m thinking.Model) (*thinking.Agent, *thinking.LocalModel, error) {
+	zone, err := time.LoadLocation(x.zone)
 	if err != nil {
 		return nil, nil, err
 	}
-	c.Chats, c.Zone, c.Model = x.chats.Service(), zone, d.Model
+	c := x.thinking
+	c.Chats, c.Zone, c.Model = x.chats.Service(), zone, m
 	c.Tools = ownTools{x}
 	c.EssentialTools = tools.Names(tools.Essential)
 	c.StandardTools = tools.Names(tools.Essential, tools.Standard)
-	if d.Model.Provider != thinking.Local {
+	if m.Provider != thinking.Local {
 		agent, err := thinking.New(c)
 		return agent, nil, err
 	}
-	return x.newLocalAgent(c, d)
+	return x.newLocalAgent(c)
 }
 
 // newLocalAgent serves the local model on the network, so the other devices
 // can use it too; this device reaches it the same way, once it has joined.
-func (x *Xenon) newLocalAgent(c thinking.Config, d device) (*thinking.Agent, *thinking.LocalModel, error) {
-	local, err := thinking.LoadLocal(x.ctx, thinking.LocalSource{Dir: d.Dir, Libs: d.Libs, Model: d.Model.Name})
+func (x *Xenon) newLocalAgent(c thinking.Config) (*thinking.Agent, *thinking.LocalModel, error) {
+	local, err := thinking.LoadLocal(x.ctx, thinking.LocalSource{Dir: x.dir, Libs: x.libs, Model: c.Model.Name})
 	if err != nil {
 		return nil, nil, err
 	}
