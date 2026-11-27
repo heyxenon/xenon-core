@@ -109,11 +109,11 @@ func (a *app) Event(topic, body string) {
 }
 
 func (a *app) Radio(string) error {
-	return errors.New("no Bluetooth here yet")
+	return errors.New("This device can't be a Bluetooth keyboard.")
 }
 
 func (a *app) Press(string) error {
-	return errors.New("can't press on this device yet")
+	return errors.New("xenon can't press on this device.")
 }
 
 func (a *app) Frame(string, []byte) {}

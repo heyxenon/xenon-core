@@ -43,11 +43,11 @@ func (h host) Event(topic, body string) {
 }
 
 func (h host) Radio(string) error {
-	return errors.New("no Bluetooth here yet")
+	return errors.New("This device can't be a Bluetooth keyboard.")
 }
 
 func (h host) Press(string) error {
-	return errors.New("can't press on this device yet")
+	return errors.New("xenon can't press on this device.")
 }
 
 func (h host) Frame(string, []byte) {}
