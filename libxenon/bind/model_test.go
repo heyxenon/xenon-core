@@ -13,7 +13,7 @@ import (
 // in place.
 func TestTheLastModelChosenWins(t *testing.T) {
 	settings, _ := json.Marshal(map[string]any{"dir": t.TempDir(), "hostname": "mac", "zone": "UTC"})
-	x, err := New(string(settings), bindtest.Host{})
+	x, err := New(string(settings), &bindtest.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}
