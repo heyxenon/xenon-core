@@ -1,7 +1,8 @@
 // Package bind is the one door every app uses to reach the Go code.
 //
 // Everything crosses as JSON strings, so the same calls work through
-// gomobile (Android, Apple) and through the C library (Windows, Linux).
+// gomobile (Android, Apple), the C library (Windows) and a process of its
+// own (Linux).
 package bind
 
 import (

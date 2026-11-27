@@ -1,5 +1,5 @@
-// Command xenon-c builds package bind as a C library, for the apps that
-// can't use gomobile (Windows and Linux, from C#):
+// Command xenon-c builds package bind as a C library, for the Windows app,
+// which can't use gomobile. The Linux app runs cmd/xenon-stdio instead.
 //
 //	./build.sh desktop
 //
