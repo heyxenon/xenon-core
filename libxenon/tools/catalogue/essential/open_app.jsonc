@@ -1,0 +1,16 @@
+{
+  "description": "Open an app by its name or package; returns its screen.",
+  "descriptions": {
+    "androidtv": "Open an app on the TV by its name or package; returns the screen.",
+    "wearos": "Open an app on the watch by its name.",
+  },
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "app": {"type": "string", "description": "The app's name or package."},
+    },
+    "required": ["app"],
+    "additionalProperties": false,
+  },
+  "platforms": ["android", "androidtv", "wearos", "macos", "windows", "linux"],
+}

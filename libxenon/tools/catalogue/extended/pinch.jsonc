@@ -1,0 +1,20 @@
+{
+  "description": "Pinch at a place to zoom: out zooms in, in zooms out; for maps, photos and games.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "x": {"type": "integer", "description": "Where to pinch, across: 0 at the left edge, 1000 at the right."},
+      "y": {"type": "integer", "description": "Where to pinch, down: 0 at the top edge, 1000 at the bottom."},
+      "direction": {"type": "string", "description": "out to zoom in, in to zoom out.", "enum": ["out", "in"]},
+      "seconds": {
+        "type": "number",
+        "description": "How long the pinch takes; 0.3 by default.",
+        "minimum": 0.05,
+        "maximum": 5,
+      },
+    },
+    "required": ["x", "y", "direction"],
+    "additionalProperties": false,
+  },
+  "platforms": ["android"],
+}

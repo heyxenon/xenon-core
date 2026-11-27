@@ -1,0 +1,24 @@
+{
+  "description": "Drag from one place to another: a map, a slider, drawing; a quick drag is a flick.",
+  "descriptions": {
+    "macos": "Drag from one place in the window in front to another: a slider, a scrollbar, drawing, a map.",
+  },
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "from_x": {"type": "integer", "description": "Where the drag starts, across: 0 at the left edge, 1000 at the right.", "minimum": 0, "maximum": 1000},
+      "from_y": {"type": "integer", "description": "Where the drag starts, down: 0 at the top edge, 1000 at the bottom.", "minimum": 0, "maximum": 1000},
+      "to_x": {"type": "integer", "description": "Where it ends, across, 0 to 1000.", "minimum": 0, "maximum": 1000},
+      "to_y": {"type": "integer", "description": "Where it ends, down, 0 to 1000.", "minimum": 0, "maximum": 1000},
+      "seconds": {
+        "type": "number",
+        "description": "How long the drag takes; 0.3 by default.",
+        "minimum": 0.05,
+        "maximum": 5,
+      },
+    },
+    "required": ["from_x", "from_y", "to_x", "to_y"],
+    "additionalProperties": false,
+  },
+  "platforms": ["android", "macos", "windows", "linux"],
+}

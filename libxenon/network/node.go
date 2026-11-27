@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -41,15 +42,20 @@ type Account struct {
 	Picture string // a link to their picture, or ""
 }
 
-// ErrSignIn means the server no longer accepts this device's keys: it was
-// removed, or signed out elsewhere. Ask joins it again.
+// ErrSignIn means this device has no keys yet, or the server no longer
+// accepts them: it was removed, or signed out elsewhere. Ask joins it again.
 var ErrSignIn = errors.New("this device must sign in again")
 
 // Up brings back a device that has joined before: its keys are in c.Dir.
-// A device that never joined uses Ask instead. If the server no longer
-// accepts the keys, Up returns ErrSignIn; when the server only says so just
-// after Up returns, OnRemoved fires instead.
+// If there are none, or the server no longer accepts them, Up returns
+// ErrSignIn; when the server only says so just after Up returns, OnRemoved
+// fires instead.
 func Up(ctx context.Context, c Config) (*Node, error) {
+	// tsnet keeps the keys in Dir/tailscaled.state. Without them, starting it
+	// would begin a sign-in that Ask then begins again with new keys.
+	if _, err := os.Stat(filepath.Join(c.Dir, "tailscaled.state")); err != nil {
+		return nil, ErrSignIn
+	}
 	ctx, signIn := context.WithCancelCause(ctx)
 	defer signIn(nil)
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(c.JoinSeconds)*time.Second)

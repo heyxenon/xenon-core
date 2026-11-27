@@ -1,0 +1,20 @@
+{
+  "description": "Run a shell command on this computer and return what it printed; works while locked, starts in the workspace, stops after two minutes.",
+  "descriptions": {
+    "macos": "Run a zsh command on this Mac and return what it printed; works while locked, starts in the workspace, stops after two minutes.",
+    "windows": "Run a PowerShell command on this PC as the signed-in person and return what it printed. It needs no screen, so it works while the PC is locked: use it to find, read, copy and move files, such as Get-ChildItem ~\\Downloads, and to start programs. It starts in this PC's workspace and is stopped after two minutes.",
+    "linux": "Run a bash command on this computer as the signed-in person and return what it printed. It needs no screen, so it works while the computer is locked: use it to find, read, copy and move files, such as ls ~/Downloads, and to start programs. It starts in this computer's workspace and is stopped after two minutes.",
+  },
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "command": {"type": "string", "description": "The command."},
+    },
+    "required": ["command"],
+    "additionalProperties": false,
+  },
+  "whileLocked": true,
+  // The app stops a command after two minutes, so Go waits a little longer.
+  "waitSeconds": 150,
+  "platforms": ["macos", "windows", "linux"],
+}

@@ -1,0 +1,15 @@
+{
+  "description": "Tap an element by its ref or label from the latest screen; returns the new screen.",
+  "descriptions": {
+    "macos": "Tap an element by its ref or label from the latest screen, or click its centre; returns the new screen.",
+  },
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "ref": {"type": "string", "description": "A ref or a label from the latest screen, such as e12 or OK."},
+    },
+    "required": ["ref"],
+    "additionalProperties": false,
+  },
+  "platforms": ["android", "macos", "windows", "linux"],
+}

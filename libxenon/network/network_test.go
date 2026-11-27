@@ -5,17 +5,13 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/netip"
 	"reflect"
 	"testing"
 	"time"
 
-	"tailscale.com/net/netns"
-	"tailscale.com/tailcfg"
-	"tailscale.com/tstest/integration"
+	"github.com/heyxenon/xenon/libxenon/internal/nettest"
 	"tailscale.com/tstest/integration/testcontrol"
-	"tailscale.com/types/logger"
 )
 
 // Two devices sign in to the same person's network on a control server
@@ -23,7 +19,7 @@ import (
 // hears about the second and calls it; then
 // the first leaves, and the second is cut off and notices.
 func TestTwoDevices(t *testing.T) {
-	control := startControl(t)
+	control := nettest.Control(t)
 	ctx := context.Background()
 
 	one, oneConfig := ask(t, control, "one")
@@ -55,12 +51,12 @@ func TestTwoDevices(t *testing.T) {
 		t.Fatalf("%s says its state is %+v", two.Name, state)
 	}
 
-	said := get(t, one.ts.HTTPClient(), "http://"+two.Name+":8790/")
+	said := get(t, one.HTTPClient(), "http://"+two.Name+":8790/")
 	if said != "hello "+one.Name {
 		t.Fatalf("%s answered %q", two.Name, said)
 	}
 	_, ip6 := two.ts.TailscaleIPs()
-	said = get(t, one.ts.HTTPClient(), "http://"+netip.AddrPortFrom(ip6, 8790).String()+"/")
+	said = get(t, one.HTTPClient(), "http://"+netip.AddrPortFrom(ip6, 8790).String()+"/")
 	if said != "hello "+one.Name {
 		t.Fatalf("%s answered %q on its IPv6 address", two.Name, said)
 	}
@@ -97,7 +93,7 @@ func TestTwoDevices(t *testing.T) {
 // A device that joined comes back with Up, as the same device, without
 // signing in again.
 func TestUpAgain(t *testing.T) {
-	control := startControl(t)
+	control := nettest.Control(t)
 	first, c := ask(t, control, "one")
 	first.Close()
 
@@ -113,7 +109,7 @@ func TestUpAgain(t *testing.T) {
 
 // A change to this device's own state reaches OnPeers, though no peer changed.
 func TestOwnChangeReachesOnPeers(t *testing.T) {
-	control := startControl(t)
+	control := nettest.Control(t)
 	one, _ := ask(t, control, "one")
 	calls := make(chan bool, 10)
 	one.OnPeers(func([]Peer) { calls <- true })
@@ -130,28 +126,6 @@ func TestOwnChangeReachesOnPeers(t *testing.T) {
 		t.Fatal("OnPeers was called for a change that changed nothing")
 	case <-time.After(time.Second):
 	}
-}
-
-// startControl runs a control server and a relay inside the test, set up
-// the way tsnet's own tests do. Every device that signs in belongs to the
-// same person, and every joined device is reported online, as a real server
-// does for a device that is connected.
-func startControl(t *testing.T) *testcontrol.Server {
-	netns.SetEnabled(false)
-	t.Cleanup(func() { netns.SetEnabled(true) })
-
-	control := &testcontrol.Server{
-		DERPMap:          integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1"),
-		DNSConfig:        &tailcfg.DNSConfig{Proxied: true},
-		MagicDNSDomain:   "xenon.test",
-		RequireAuth:      true,
-		AllNodesSameUser: true,
-		AllOnline:        true,
-		Logf:             logger.Discard,
-	}
-	control.HTTPTestServer = httptest.NewServer(control)
-	t.Cleanup(control.HTTPTestServer.Close)
-	return control
 }
 
 // ask joins a device through Ask, signing in as soon as it shows a link.

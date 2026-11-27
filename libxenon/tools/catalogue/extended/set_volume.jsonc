@@ -1,0 +1,13 @@
+{
+  "description": "Turn the TV's volume up or down by a number of steps; negative is down.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "steps": {"type": "integer", "description": "How many steps, negative to turn down."},
+    },
+    "required": ["steps"],
+    "additionalProperties": false,
+  },
+  "whileLocked": true,
+  "platforms": ["androidtv"],
+}

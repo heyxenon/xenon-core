@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 )
 
 // Serve answers calls from this network's devices with h and turns away
@@ -63,11 +64,6 @@ func (n *Node) ListenPacket() (net.PacketConn, error) {
 	return n.ts.ListenPacket("udp4", netip.AddrPortFrom(n.IP, 0).String())
 }
 
-// HTTPClient calls the other devices through the network.
-func (n *Node) HTTPClient() *http.Client {
-	return n.ts.HTTPClient()
-}
-
 // Caller is the name of the device that made r.
 func Caller(r *http.Request) string {
 	name, _ := r.Context().Value(callerKey{}).(string)
@@ -75,3 +71,46 @@ func Caller(r *http.Request) string {
 }
 
 type callerKey struct{}
+
+// HTTPClient calls devices of this network by name, e.g. http://pixel:8790/.
+// It finds a device's address in this node's own list of peers: tsnet would
+// ask MagicDNS, which just after joining can still miss a name and fall back
+// to the system's DNS.
+func (n *Node) HTTPClient() *http.Client {
+	client := n.ts.HTTPClient()
+	client.Transport.(*http.Transport).DialContext = n.dial
+	return client
+}
+
+// dial connects to a device of this network, named or by its address.
+func (n *Node) dial(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	ip, err := n.addressOf(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	return n.ts.Dial(ctx, network, net.JoinHostPort(ip.String(), port))
+}
+
+// addressOf finds the address of a named device, this one or a peer. An
+// address passes through.
+func (n *Node) addressOf(ctx context.Context, host string) (netip.Addr, error) {
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip, nil
+	}
+	if host == n.Name {
+		return n.IP, nil
+	}
+	peers, err := n.Peers(ctx)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	i := slices.IndexFunc(peers, func(p Peer) bool { return p.Name == host })
+	if i < 0 {
+		return netip.Addr{}, fmt.Errorf("no device named %q", host)
+	}
+	return peers[i].IP, nil
+}

@@ -1,0 +1,4 @@
+{
+  "description": "List the open windows: title, app, minimized, and whether xenon can operate it.",
+  "platforms": ["macos", "windows", "linux"],
+}

@@ -4,35 +4,20 @@ package networktest
 
 import (
 	"context"
-	"net/http/httptest"
 	"testing"
 	"time"
 
-	"tailscale.com/net/netns"
-	"tailscale.com/tailcfg"
-	"tailscale.com/tstest/integration"
 	"tailscale.com/tstest/integration/testcontrol"
-	"tailscale.com/types/logger"
 
+	"github.com/heyxenon/xenon/libxenon/internal/nettest"
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
 // Control is a control server with every device in one person's network.
+// It lives in nettest so that package network's own tests, which can't
+// import this package, use it too.
 func Control(t *testing.T) *testcontrol.Server {
-	netns.SetEnabled(false)
-	t.Cleanup(func() { netns.SetEnabled(true) })
-	control := &testcontrol.Server{
-		DERPMap:          integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1"),
-		DNSConfig:        &tailcfg.DNSConfig{Proxied: true},
-		MagicDNSDomain:   "xenon.test",
-		RequireAuth:      true,
-		AllNodesSameUser: true,
-		AllOnline:        true,
-		Logf:             logger.Discard,
-	}
-	control.HTTPTestServer = httptest.NewServer(control)
-	t.Cleanup(control.HTTPTestServer.Close)
-	return control
+	return nettest.Control(t)
 }
 
 // Join signs a device named hostname in to control's network.

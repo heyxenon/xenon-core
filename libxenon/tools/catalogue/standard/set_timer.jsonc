@@ -1,0 +1,15 @@
+{
+  // "never to buzz now": small models used it to make the phone ring at once.
+  "description": "Ring after a duration, with sound; never to buzz now.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "seconds": {"type": "integer", "minimum": 1, "description": "How long, in seconds."},
+      "label": {"type": "string", "description": "What it is for."},
+    },
+    "required": ["seconds"],
+    "additionalProperties": false,
+  },
+  // A clock app takes the timer; desktops and Apple devices have none to hand it to.
+  "platforms": ["android", "wearos"],
+}

@@ -1,0 +1,17 @@
+// Runs in Go, in skills.go.
+{
+  "description": "Write what you worked out about an app, concretely, so the next run knows it; the same name replaces a skill, so read it first and write back all of it.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "app": {"type": "string", "description": "The app, as lower-case words joined by hyphens, such as app-name."},
+      "skill": {"type": "string", "description": "The skill, as lower-case words joined by hyphens, such as skill-name."},
+      "description": {"type": "string", "description": "One line saying when to use this skill; it is all you see until you read it."},
+      "instructions": {"type": "string", "description": "The steps themselves, in markdown."},
+    },
+    "required": ["app", "skill", "description", "instructions"],
+    "additionalProperties": false,
+  },
+  "whileLocked": true,
+  "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux"],
+}

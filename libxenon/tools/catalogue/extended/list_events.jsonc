@@ -1,0 +1,17 @@
+{
+  "description": "Calendar events from now on, soonest first.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "days": {
+        "type": "integer",
+        "description": "How many days ahead; 7 by default.",
+        "minimum": 1,
+        "maximum": 366,
+      },
+    },
+    "additionalProperties": false,
+  },
+  "whileLocked": true,
+  "platforms": ["android", "ios"],
+}

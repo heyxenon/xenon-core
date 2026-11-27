@@ -1,0 +1,16 @@
+{
+  "description": "Add a calendar event.",
+  "descriptions": {"ios": "Add a calendar event; the person allows it first."},
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "title": {"type": "string", "description": "What it is."},
+      "start": {"type": "string", "description": "Local time, as 2026-11-02 15:30."},
+      "minutes": {"type": "integer", "description": "How long; 60 by default.", "minimum": 1},
+    },
+    "required": ["title", "start"],
+    "additionalProperties": false,
+  },
+  "whileLocked": true,
+  "platforms": ["android", "ios"],
+}

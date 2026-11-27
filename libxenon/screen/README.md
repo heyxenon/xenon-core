@@ -70,16 +70,16 @@ the devices: who is watching, WebRTC, the network.
 
 | Event or call | Direction | Android | Mac |
 |---|---|---|---|
-| `call("share", {"on":…})` | app → Go | `XenonService.share` / `unshared`, after Android's capture dialog | `Device.share`, after Screen Recording is allowed and capture started |
+| `call("share", {"on":…})` | app → Go | `XenonApp.share` / `unshared`, after Android's capture dialog | `Device.share`, after Screen Recording is allowed and capture started |
 | `ShareFrame(frame, micros)` | app → Go | `Encoder.share` (MediaCodec) | `Sharing.compress` (VideoToolbox) |
-| `"asked"` `{"device":…}` | Go → app | `XenonService.ask`: Android's capture question at once while xenon is in front, else a notification that opens it; Cancel → `refuse` | `Device.share(true)`: shares once Screen Recording is allowed, else asks for it and answers no |
-| `"unasked"` | Go → app | `XenonService.event`: cancels the ask's notification and forgets the ask | nothing: the Mac answers at once |
-| `"unshare"` | Go → app | `XenonService.unshare` | `Device.share(false)` |
+| `"asked"` `{"device":…}` | Go → app | `XenonApp.ask`: Android's capture question at once while xenon is in front, else a notification that opens it; Cancel → `refuse` | `Device.share(true)`: shares once Screen Recording is allowed, else asks for it and answers no |
+| `"unasked"` | Go → app | `XenonApp.show`: cancels the ask's notification and forgets the ask | nothing: the Mac answers at once |
+| `"unshare"` | Go → app | `XenonApp.unshare` | `Device.share(false)` |
 | `"encode"` `{"on":…}` | Go → app | `Shared.encode`: `Share` (the capture) or `Shots` (screenshots) | `Sharing.encode` |
 | `"keyframe"` | Go → app | `Shared.keyFrame` | `Sharing.keyFrame` |
 | `call("watch")` / `call("unwatch")` | app → Go | `Picture.kt`, `Control.kt` | `Control.swift` |
-| `Host.Frame(device, frame)` | Go → app | `XenonService.frame` → `Player` (MediaCodec) | `Device.frame` → `Player` (AVSampleBufferDisplayLayer) |
-| `"unwatched"` `{"device":…}` | Go → app | `XenonService` drops `watching` | `Device` drops `watched` |
+| `Host.Frame(device, frame)` | Go → app | `XenonApp.frame` → `Player` (MediaCodec) | `Device.frame` → `Player` (AVSampleBufferDisplayLayer) |
+| `"unwatched"` `{"device":…}` | Go → app | `XenonApp` drops `watching` | `Device` drops `watched` |
 
 The iPhone watches but can't share yet.
 

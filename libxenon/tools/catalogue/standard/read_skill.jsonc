@@ -1,0 +1,15 @@
+// Runs in Go, in skills.go.
+{
+  "description": "Read one skill's full instructions before a task it covers.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "app": {"type": "string", "description": "The app the skill belongs to."},
+      "skill": {"type": "string", "description": "The skill's name."},
+    },
+    "required": ["app", "skill"],
+    "additionalProperties": false,
+  },
+  "whileLocked": true,
+  "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux"],
+}

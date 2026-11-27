@@ -1,5 +1,5 @@
-// Command xenon-c builds package bind as a C library, for the apps that
-// can't use gomobile (Windows and Linux, from C#):
+// Command xenon-c builds package bind as a C library, for the Windows app,
+// which can't use gomobile. The Linux app runs cmd/xenon-stdio instead.
 //
 //	./build.sh desktop
 //
@@ -43,11 +43,11 @@ func (h host) Event(topic, body string) {
 }
 
 func (h host) Radio(string) error {
-	return errors.New("no Bluetooth here yet")
+	return errors.New("This device can't be a Bluetooth keyboard.")
 }
 
 func (h host) Press(string) error {
-	return errors.New("can't press on this device yet")
+	return errors.New("xenon can't press on this device.")
 }
 
 func (h host) Frame(string, []byte) {}

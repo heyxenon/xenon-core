@@ -1,7 +1,8 @@
 // Package bind is the one door every app uses to reach the Go code.
 //
 // Everything crosses as JSON strings, so the same calls work through
-// gomobile (Android, Apple) and through the C library (Windows, Linux).
+// gomobile (Android, Apple), the C library (Windows) and a process of its
+// own (Linux).
 package bind
 
 import (
@@ -11,15 +12,19 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 	_ "time/tzdata" // iOS has no tz database Go can read
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/heyxenon/xenon/libxenon"
 	"github.com/heyxenon/xenon/libxenon/control"
 	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/screen"
 	"github.com/heyxenon/xenon/libxenon/thinking"
+	"github.com/heyxenon/xenon/libxenon/tools"
 )
 
 // Host is what the app gives Go to hear from it.
@@ -44,9 +49,11 @@ type Host interface {
 type Xenon struct {
 	host   Host
 	config network.Config
+	files  string // the xenon folder, where files sent here arrive
 	ctx    context.Context
 	cancel context.CancelFunc
 
+	tools    *mcp.Server
 	agent    *thinking.Agent // nil if no model is set or it failed to load
 	agentErr error
 
@@ -57,6 +64,7 @@ type Xenon struct {
 	controller *control.Controller
 	screen     *screen.Screen
 	cancelAsk  context.CancelFunc // nil when no ask is running
+	toolCalls  map[string]chan toolResult
 }
 
 // device is the part of the settings that differs per device.
@@ -66,6 +74,7 @@ type device struct {
 	network.State
 	Zone  string         `json:"zone"`
 	Model thinking.Model `json:"model"`
+	Tools []string       `json:"tools"` // what this app runs, from the tools folder
 }
 
 // New reads the app's settings, e.g.
@@ -87,20 +96,39 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, ctx: ctx, cancel: cancel}
+	x := &Xenon{host: host, config: c.Network, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}}
+	x.tools, err = tools.Server(tools.Device{
+		Platform: d.Platform,
+		AppTools: d.Tools,
+		RunOnApp: x.runOnApp,
+		SelfName: x.selfName,
+		Peers:    x.peers,
+		Reach:    func(device string) mcp.Transport { return toolsOn{x, device} },
+		Files:    x.files,
+		Skills:   filepath.Join(d.Dir, "skills"),
+		Send:     x.sendFile,
+		Allow:    x.allow,
+	})
+	if err != nil {
+		cancel()
+		return nil, err
+	}
 	if d.Model.Name != "" {
 		// A bad model setting shouldn't block the network; report it on the first ask.
-		x.agent, x.agentErr = newAgent(c.Thinking, d)
+		x.agent, x.agentErr = x.newAgent(c.Thinking, d)
 	}
 	return x, nil
 }
 
-func newAgent(c thinking.Config, d device) (*thinking.Agent, error) {
+func (x *Xenon) newAgent(c thinking.Config, d device) (*thinking.Agent, error) {
 	zone, err := time.LoadLocation(d.Zone)
 	if err != nil {
 		return nil, err
 	}
 	c.Dir, c.Zone, c.Model = d.Dir, zone, d.Model
+	c.Tools = ownTools{x}
+	c.EssentialTools = tools.Names(tools.Essential)
+	c.StandardTools = tools.Names(tools.Essential, tools.Standard)
 	return thinking.New(c)
 }
 
@@ -164,6 +192,10 @@ func (x *Xenon) Start() error {
 	routes := http.NewServeMux()
 	buddy.Routes(routes)
 	screen.Routes(routes)
+	// Stateless, so there are no sessions to keep or time out.
+	routes.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return x.tools },
+		&mcp.StreamableHTTPOptions{Stateless: true}))
+	routes.HandleFunc("PUT /files/{name}", x.receive)
 	if err := node.Serve(routes); err != nil {
 		node.Close()
 		return err
@@ -213,6 +245,8 @@ func (x *Xenon) Stop() {
 // Call runs one named call with JSON in and JSON out.
 func (x *Xenon) Call(name, args string) (string, error) {
 	switch name { // calls that don't need the network
+	case "result":
+		return x.result(args)
 	case "models":
 		body, err := json.Marshal(thinking.Models())
 		return string(body), err
@@ -230,7 +264,7 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	node, buddy, controller, screen := x.net, x.buddy, x.controller, x.screen
 	x.mu.Unlock()
 	if node == nil {
-		return "", errors.New("not on the network yet")
+		return "", errors.New("This device isn't on the network yet.")
 	}
 	switch name {
 	case "set": // changes only the fields given, e.g. {"label":"My Mac"}

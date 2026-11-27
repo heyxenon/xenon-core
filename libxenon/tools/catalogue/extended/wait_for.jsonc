@@ -1,0 +1,12 @@
+{
+  "description": "Wait up to fifteen seconds for text on screen, then return the screen; better than asking for the screen again.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "text": {"type": "string", "description": "The text to wait for."},
+    },
+    "required": ["text"],
+    "additionalProperties": false,
+  },
+  "platforms": ["macos", "windows", "linux"],
+}

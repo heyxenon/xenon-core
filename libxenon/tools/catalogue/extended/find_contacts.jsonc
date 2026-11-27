@@ -1,0 +1,13 @@
+{
+  "description": "Find contacts by name, with phone numbers and email addresses.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "name": {"type": "string"},
+    },
+    "required": ["name"],
+    "additionalProperties": false,
+  },
+  "whileLocked": true,
+  "platforms": ["ios"],
+}
