@@ -65,11 +65,22 @@ func (x *Xenon) watchScreen(ctx context.Context, device string, takeControl bool
 	if !takeControl {
 		return nil
 	}
+	return x.controlFor(ctx, device)
+}
+
+// controlFor takes control of device for the tool share_screen. When that
+// fails, the event "released" with "why" tells the app, which opened the
+// watch with control and hears nothing else: the person there said no or
+// didn't answer, or nothing can press on it.
+func (x *Xenon) controlFor(ctx context.Context, device string) error {
 	_, controller, err := x.controlNow()
-	if err != nil {
-		return err
+	if err == nil {
+		err = controller.Control(ctx, device)
 	}
-	return controller.Control(ctx, device)
+	if err != nil {
+		x.send("released", map[string]string{"target": device, "why": err.Error()})
+	}
+	return err
 }
 
 // unwatchScreen stops showing device's screen here, and lets go of it.

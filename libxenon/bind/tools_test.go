@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -108,9 +109,11 @@ func phoneApp(name string) string {
 type member struct {
 	app
 	control *testcontrol.Server
+	told    sync.Map // the last body of each topic it was told
 }
 
 func (m *member) Event(topic, body string) {
+	m.told.Store(topic, body)
 	if topic == "link" {
 		var shown struct{ Link string }
 		json.Unmarshal([]byte(body), &shown)

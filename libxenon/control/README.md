@@ -41,7 +41,7 @@ Controller.Control(target)
 
 serve (far end) or local (this device)
 └─ serve only: not the target, nor paired with it ──► "This device isn't paired with iphone."
-   └─ serve only, on the target itself: its person says no, or nothing in 30 s ──► "s26 didn't allow control."
+   └─ serve only, on the target itself: its person says no ──► "s26 didn't allow control.", or nothing in 30 s ──► "s26 didn't answer."
       └─ open: take ── busy ──► "Another device is pressing here now."
          └─ press(Input{}): links Bluetooth, or checks the Presser ── fails ──► refuses; the next try goes on
             └─ each Input ──► press, until Release, stopControl, the socket closes, 15 s without pongs, or 64 behind
@@ -66,6 +66,7 @@ A device that presses on itself asks its person before another device controls i
 | `call("allowControl", {"device","allow","always"?})` | app → Go | the answer; `always` with `allow` skips the question for that device from then on, kept in control.db |
 | `"controlUnasked"` `{"device":"mac"}` | Go → app | nobody waits for the answer any more: take the question down |
 | `call("stopControl", {})` | app → Go | the Stop beside "Controlled by mac" (`ControlledBy` in this device's state) |
+| `"released"` `{"target":"tv","why":"tv didn't answer."}` | Go → app, on the controller | control the tool `share_screen` asked for didn't start, and why; without `why`, control that had started ended |
 
 - A Bluetooth buddy isn't asked: the pairing was agreed on both devices. A device controlling itself
   isn't asked either.

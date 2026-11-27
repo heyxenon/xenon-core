@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -78,9 +79,11 @@ func (b *Buddy) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	// A Bluetooth pairing was agreed on both devices, so only a device that
 	// presses on itself asks its person.
-	if target == b.node.Name && !b.allows(r.Context(), controller) {
-		http.Error(w, b.node.Name+" didn't allow control.", http.StatusForbidden)
-		return
+	if target == b.node.Name {
+		if err := b.allows(r.Context(), controller); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
 	}
 	// Opened before answering, so a buddy that can't reach target or a device
 	// whose presser is off loses the race.
@@ -136,11 +139,12 @@ func (b *Buddy) serve(w http.ResponseWriter, r *http.Request) {
 var errBusy = errors.New("Another device is pressing here now.")
 
 // allows asks this device's person whether controller may press on it,
-// unless they always allow it, and waits for the answer up to consentWait.
-func (b *Buddy) allows(ctx context.Context, controller string) bool {
+// unless they always allow it, and waits for the answer up to consentWait. It
+// fails when the person says no or doesn't answer.
+func (b *Buddy) allows(ctx context.Context, controller string) error {
 	var always []allowed
 	if b.db.Limit(1).Find(&always, "device = ?", controller); len(always) > 0 {
-		return true
+		return nil
 	}
 	answer := make(chan bool, 1)
 	b.consent.Lock()
@@ -149,12 +153,15 @@ func (b *Buddy) allows(ctx context.Context, controller string) bool {
 	b.told("controlAsked", map[string]string{"device": controller})
 	select {
 	case allow := <-answer:
-		return allow
+		if allow {
+			return nil
+		}
+		return fmt.Errorf("%s didn't allow control.", b.node.Name)
 	case <-ctx.Done():
 	case <-time.After(consentWait):
 	}
 	b.unask(controller, answer)
-	return false
+	return fmt.Errorf("%s didn't answer.", b.node.Name)
 }
 
 // unask takes down the question about controller, if answer still waits for
