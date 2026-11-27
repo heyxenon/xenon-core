@@ -248,3 +248,21 @@ func keyPress(key string) ([]control.Input, error) {
 	}
 	return inputs, nil
 }
+
+var errLocked = errors.New("The screen is locked. Ask the person to unlock it.")
+
+// unlocked fails while this device is locked, for the tools that act for a
+// person who may not be there, as far as its app's device_state tells.
+func (d Device) unlocked(ctx context.Context) error {
+	if !slices.Contains(d.AppTools, "device_state") {
+		return nil
+	}
+	state, err := d.RunOnApp(ctx, "device_state", map[string]any{})
+	if err != nil {
+		return err
+	}
+	if locked, _ := state["locked"].(bool); locked {
+		return errLocked
+	}
+	return nil
+}

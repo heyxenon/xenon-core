@@ -20,7 +20,7 @@ func TestControl(t *testing.T) {
 	control := networktest.Control(t)
 	pressed := make(chan Input, 10)
 	target := networktest.Join(t, control, "target")
-	buddy := allowingAll(t, target, func(in Input) error {
+	buddy := pressingOn(t, target, func(in Input) error {
 		if in != (Input{}) { // an empty one only checks it can press
 			pressed <- in
 		}
@@ -74,47 +74,20 @@ func TestControl(t *testing.T) {
 	}
 }
 
-// The target's person is asked before another device presses on it: a no
-// refuses control, "always" lets that device in without asking from then
-// on, and the person can end control from the target.
-func TestControlAsks(t *testing.T) {
+// Another device takes control with no one asked, and the person at the
+// target can end it from there.
+func TestControlStartsAtOnceAndStopsFromTheTarget(t *testing.T) {
 	control := networktest.Control(t)
 	node := networktest.Join(t, control, "target")
-	asked := make(chan string, 10)
-	target, err := NewBuddy(node, t.TempDir(), nil, func(Input) error { return nil }, func(topic string, v any) {
-		if topic == "controlAsked" {
-			asked <- v.(map[string]string)["device"]
-		}
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	target := pressingOn(t, node, func(Input) error { return nil })
 	serveOn(t, node, target)
 	node.SetState(func(s *network.State) { s.Presses = true })
 	ended := make(chan string, 1)
 	first := controller(t, networktest.Join(t, control, "first"), func(device string) { ended <- device })
 
-	for _, allow := range []bool{false, true} {
-		controlled := make(chan error, 1)
-		go func() { controlled <- first.Control(context.Background(), "target") }()
-		select {
-		case device := <-asked:
-			if device != "first" {
-				t.Fatalf("the target's person was asked about %q", device)
-			}
-		case <-time.After(20 * time.Second):
-			t.Fatal("the target's person was never asked")
-		}
-		target.Allow("first", allow, true)
-		err := <-controlled
-		if allow && err != nil {
-			t.Fatalf("allowed control failed: %v", err)
-		}
-		if !allow && (err == nil || err.Error() != "target didn't allow control.") {
-			t.Fatalf("refused control was told %v", err)
-		}
+	if err := first.Control(context.Background(), "target"); err != nil {
+		t.Fatal(err)
 	}
-
 	target.StopControl()
 	select {
 	case <-ended:
@@ -126,14 +99,6 @@ func TestControlAsks(t *testing.T) {
 			t.Fatal("the controller still hears the target is controlled")
 		}
 	}
-	if err := first.Control(context.Background(), "target"); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case device := <-asked:
-		t.Fatalf("the target's person was asked again about %q", device)
-	default:
-	}
 }
 
 // A device presses on itself with no socket, as its own controller, and holds
@@ -141,7 +106,7 @@ func TestControlAsks(t *testing.T) {
 func TestControlItself(t *testing.T) {
 	phone := networktest.Join(t, networktest.Control(t), "phone")
 	pressed := make(chan Input, 10)
-	buddy, err := NewBuddy(phone, t.TempDir(), nil, func(in Input) error { pressed <- in; return nil }, nil)
+	buddy, err := NewBuddy(phone, t.TempDir(), nil, func(in Input) error { pressed <- in; return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,12 +141,12 @@ func TestControlItself(t *testing.T) {
 func TestControlFallsBackToBuddy(t *testing.T) {
 	control := networktest.Control(t)
 	target := networktest.Join(t, control, "target")
-	off := allowingAll(t, target, func(Input) error { return errors.New("off") })
+	off := pressingOn(t, target, func(Input) error { return errors.New("off") })
 	serveOn(t, target, off)
 	target.SetState(func(s *network.State) { s.Presses = true })
 	helper := networktest.Join(t, control, "helper")
 	radioed := make(chan string, 100)
-	buddy, err := NewBuddy(helper, t.TempDir(), func(op Op) error { radioed <- op.Do; return nil }, nil, nil)
+	buddy, err := NewBuddy(helper, t.TempDir(), func(op Op) error { radioed <- op.Do; return nil }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +260,7 @@ func TestBluetoothOffEnds(t *testing.T) {
 // as its own controller, and what hears its control end.
 func buddyFor(t *testing.T, target string, radio func(Op) error) (*Controller, chan string) {
 	mac := networktest.Join(t, networktest.Control(t), "mac")
-	buddy, err := NewBuddy(mac, t.TempDir(), radio, nil, nil)
+	buddy, err := NewBuddy(mac, t.TempDir(), radio, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +277,7 @@ func TestAskBuddy(t *testing.T) {
 	control := networktest.Control(t)
 	helper := networktest.Join(t, control, "helper")
 	radioed := make(chan Op, 10)
-	buddy, err := NewBuddy(helper, t.TempDir(), func(op Op) error { radioed <- op; return nil }, nil, nil)
+	buddy, err := NewBuddy(helper, t.TempDir(), func(op Op) error { radioed <- op; return nil }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -352,23 +317,16 @@ func controller(t *testing.T, node *network.Node, ended func(string)) *Controlle
 			t.Fatalf("%s never heard the target presses on itself", node.Name)
 		}
 	}
-	buddy, err := NewBuddy(node, t.TempDir(), nil, nil, nil)
+	buddy, err := NewBuddy(node, t.TempDir(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return NewController(node, buddy, ended)
 }
 
-// allowingAll is node's buddy pressing on itself with self, whose person
-// allows every device that asks to control it.
-func allowingAll(t *testing.T, node *network.Node, self func(Input) error) *Buddy {
-	var b *Buddy
-	allow := func(topic string, v any) {
-		if topic == "controlAsked" {
-			go b.Allow(v.(map[string]string)["device"], true, false)
-		}
-	}
-	b, err := NewBuddy(node, t.TempDir(), nil, self, allow)
+// pressingOn is node's buddy pressing on itself with self.
+func pressingOn(t *testing.T, node *network.Node, self func(Input) error) *Buddy {
+	b, err := NewBuddy(node, t.TempDir(), nil, self)
 	if err != nil {
 		t.Fatal(err)
 	}

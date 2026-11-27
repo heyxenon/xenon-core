@@ -7,25 +7,9 @@ import (
 
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
-
-	"github.com/heyxenon/xenon/libxenon/network"
 )
 
-// Share says whether the person lets their other devices watch this screen.
-// Turning it off ends every watch of it and stops the encoding at once.
-func (s *Screen) Share(on bool) {
-	s.mu.Lock()
-	s.node.SetState(func(st *network.State) { st.Sharing = on })
-	if !on {
-		s.stopEncoding()
-	}
-	s.mu.Unlock()
-	if !on {
-		s.StopShowing()
-	}
-}
-
-// StopShowing ends every watch of this screen. Sharing stays on, so a
+// StopShowing ends every watch of this screen, as the person at it asks; a
 // device may watch it again.
 func (s *Screen) StopShowing() {
 	s.mu.Lock()

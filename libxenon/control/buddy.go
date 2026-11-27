@@ -30,13 +30,9 @@ type Op struct {
 // as the device others press on.
 type Buddy struct {
 	node  *network.Node
-	db    *gorm.DB // whom it is paired with and whom its person always allows, kept across restarts
+	db    *gorm.DB // whom it is paired with, kept across restarts
 	radio func(Op) error
 	self  func(Input) error // presses on this device itself
-	// told asks the app's person: "controlAsked" {"device":"mac"} whether
-	// that device may press on this one, and "controlUnasked" takes the
-	// question down once nobody waits for the answer.
-	told func(topic string, v any)
 
 	mu   sync.Mutex
 	keys held // on the linked device
@@ -44,11 +40,9 @@ type Buddy struct {
 	// unlinks once nothing was pressed for idleLink
 	idle *time.Timer
 
-	// consent guards asks and stopServing, apart from mu, which a long press
-	// holds.
-	consent     sync.Mutex
-	asks        map[string]chan bool // the person's answer, by the controller asked about
-	stopServing context.CancelFunc   // ends the control served now; nil when none is
+	// stopMu guards stopServing apart from mu, which a long press holds.
+	stopMu      sync.Mutex
+	stopServing context.CancelFunc // ends the control served now; nil when none is
 }
 
 // pairing is one device this device is the buddy of.
@@ -57,23 +51,18 @@ type pairing struct {
 	Name   string // its Bluetooth name, which an iPhone can't tell itself
 }
 
-// allowed is a controller this device's person always allows.
-type allowed struct {
-	Device string `gorm:"primaryKey"`
-}
-
 // NewBuddy is node's buddy, remembering in <dir>/control.db whom it is paired
 // with. radio has the app's Bluetooth do an op and self has the app press on
-// this device, each returning when it is done; told asks the app's person.
-func NewBuddy(node *network.Node, dir string, radio func(Op) error, self func(Input) error, told func(topic string, v any)) (*Buddy, error) {
+// this device, each returning when it is done.
+func NewBuddy(node *network.Node, dir string, radio func(Op) error, self func(Input) error) (*Buddy, error) {
 	db, err := sqlite.Open(filepath.Join(dir, "control.db"))
 	if err != nil {
 		return nil, err
 	}
-	if err := db.AutoMigrate(&pairing{}, &allowed{}); err != nil {
+	if err := db.AutoMigrate(&pairing{}); err != nil {
 		return nil, err
 	}
-	b := &Buddy{node: node, db: db, radio: radio, self: self, told: told, asks: map[string]chan bool{}}
+	b := &Buddy{node: node, db: db, radio: radio, self: self}
 	return b, b.publish()
 }
 

@@ -41,11 +41,10 @@ Controller.Control(target)
 
 serve (far end) or local (this device)
 └─ serve only: not the target, nor paired with it ──► "This device isn't paired with iphone."
-   └─ serve only, on the target itself: its person says no ──► "s26 didn't allow control.", or nothing in 30 s ──► "s26 didn't answer."
-      └─ open: take ── busy ──► "Another device is pressing here now."
-         └─ press(Input{}): links Bluetooth, or checks the Presser ── fails ──► refuses; the next try goes on
-            └─ each Input ──► press, until Release, stopControl, the socket closes, 15 s without pongs, or 64 behind
-               └─ letGo: every key and finger up, unlink, ControlledBy = ""
+   └─ open: take ── busy ──► "Another device is pressing here now."
+      └─ press(Input{}): links Bluetooth, or checks the Presser ── fails ──► refuses; the next try goes on
+         └─ each Input ──► press, until Release, stopControl, the socket closes, 15 s without pongs, or 64 behind
+            └─ letGo: every key and finger up, unlink, ControlledBy = ""
 ```
 
 - **Self press**: the device that presses is this one, on itself (`self`, its Presser) or as the target's
@@ -56,21 +55,16 @@ serve (far end) or local (this device)
   the next press links again.
 - **Stop**: the app stopping releases every target, and the buddy unlinks and closes its pairings file.
 
-## Asking the target
+## The target
 
-A device that presses on itself asks its person before another device controls it:
+Every device on the network is the same person's, so a controller takes control with no one asked.
+The target always shows who controls it, with Stop:
 
 | Event or call | Direction | What it is |
 |---|---|---|
-| `"controlAsked"` `{"device":"mac"}` | Go → app | ask: "mac wants to control this screen", with Allow, Don't allow and "Always allow mac" |
-| `call("allowControl", {"device","allow","always"?})` | app → Go | the answer; `always` with `allow` skips the question for that device from then on, kept in control.db |
-| `"controlUnasked"` `{"device":"mac"}` | Go → app | nobody waits for the answer any more: take the question down |
-| `call("stopControl", {})` | app → Go | the Stop beside "Controlled by mac" (`ControlledBy` in this device's state) |
-| `"released"` `{"target":"tv","why":"tv didn't answer."}` | Go → app, on the controller | control the tool `share_screen` asked for didn't start, and why; without `why`, control that had started ended |
-
-- A Bluetooth buddy isn't asked: the pairing was agreed on both devices. A device controlling itself
-  isn't asked either.
-- A no is final for that try: the controller doesn't go on to the target's buddies.
+| `ControlledBy` in this device's state | Go → app | the device controlling this one now: show "Controlled by mac" with Stop |
+| `call("stopControl", {})` | app → Go | that Stop: ends the control |
+| `"released"` `{"target":"tv","why":"nothing can press on tv now"}` | Go → app, on the controller | control the tool `share_screen` asked for didn't start, and why; without `why`, control that had started ended |
 
 ## Pairing
 
@@ -143,7 +137,7 @@ network as its Bluetooth keyboard, mouse and touchscreen, then presses on it, wi
 | `bluetooth_key` | `device`, `key` | each modifier and the key down, then up in reverse, e.g. `ctrl+a` |
 | `bluetooth_forget` | `device`, `via`? | `Buddy.Forget`, here or on `via` |
 
-- The pairing is the consent: the person accepted it on both devices, so pressing asks no one.
+- Pressing asks no one: the device is the same person's, and the pairing was accepted on both.
 - None of them but `bluetooth_status` runs while the device the model runs on is locked.
 - Pressing takes control of the device through `Controller.Control`, as a person does, unless this
   device controls it already, and lets go 2 minutes after the tools last pressed, so a few presses

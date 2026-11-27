@@ -114,7 +114,6 @@ func New(settings string, host Host) (*Xenon, error) {
 		Send:     x.sendFile,
 		Allow:    x.allow,
 		Screens: tools.Screens{
-			Share:       x.shareScreen,
 			StopShowing: x.stopShowing,
 			Watch:       x.watchScreen,
 			Unwatch:     x.unwatchScreen,
@@ -264,7 +263,7 @@ func (x *Xenon) Start() error {
 		}
 		return err
 	}
-	buddy, err := control.NewBuddy(node, x.config.Dir, x.radio, x.press, x.send)
+	buddy, err := control.NewBuddy(node, x.config.Dir, x.radio, x.press)
 	if err != nil {
 		node.Close()
 		return err
@@ -402,8 +401,8 @@ func with[A any](do func(A) error) func(args string) (string, error) {
 
 // ShareFrame sends one encoded frame of this device's screen to every
 // watcher: H.264 in Annex B, with SPS and PPS before each key frame. micros
-// is when it was captured. The app calls it from one thread, once "share" is
-// on and the event "encode" asked for frames.
+// is when it was captured. The app calls it from one thread, once the event
+// "encode" asked for frames.
 func (x *Xenon) ShareFrame(frame []byte, micros int64) {
 	x.mu.Lock()
 	screen := x.screen

@@ -63,7 +63,6 @@ func fakeNetwork(t *testing.T, names []string, devices map[string]*fakeDevice) *
 			Peers:    func(context.Context) ([]network.Peer, error) { return peers, nil },
 			Reach:    reach,
 			Screens: Screens{
-				Share:       func(context.Context) error { f.note("share"); return nil },
 				StopShowing: func() { f.note("stop showing") },
 				Watch: func(_ context.Context, device string, control bool) error {
 					if control {
@@ -108,8 +107,9 @@ func call(t *testing.T, session *mcp.ClientSession, tool string, args map[string
 	return ""
 }
 
-// Asked on the phone to show the Mac on the TV, the Mac turns its sharing
-// on and the TV shows it; a locked Mac refuses, and stop ends it on the TV.
+// Asked on the phone to show the Mac on the TV, the TV shows it, with no one
+// asked on the Mac, and stop ends it on the TV; showing this screen here is
+// nothing to do.
 func TestShareScreen(t *testing.T) {
 	phone, mac, tv := &fakeDevice{}, &fakeDevice{}, &fakeDevice{}
 	session := fakeNetwork(t, []string{"phone", "mac", "tv"}, map[string]*fakeDevice{"phone": phone, "mac": mac, "tv": tv})
@@ -117,23 +117,17 @@ func TestShareScreen(t *testing.T) {
 	if got := call(t, session, "share_screen", map[string]any{"device": "mac", "on": "tv", "control": true}); got != "" {
 		t.Fatal(got)
 	}
-	if !slices.Equal(mac.done(), []string{"share"}) || !slices.Equal(tv.done(), []string{"watch and control mac"}) || len(phone.done()) > 0 {
+	if !slices.Equal(tv.done(), []string{"watch and control mac"}) || len(mac.done()) > 0 || len(phone.done()) > 0 {
 		t.Errorf("the phone did %v, the mac %v, the tv %v", phone.done(), mac.done(), tv.done())
 	}
-
 	if got := call(t, session, "share_screen", map[string]any{"device": "mac", "on": "tv", "stop": true}); got != "" {
 		t.Fatal(got)
 	}
 	if got := tv.done(); got[len(got)-1] != "unwatch mac" {
 		t.Errorf("after stop, the tv did %v", got)
 	}
-
-	mac.locked = true
-	if got := call(t, session, "share_screen", map[string]any{"device": "mac"}); got != errLocked.Error() {
-		t.Errorf("a locked mac answered %q", got)
-	}
-	if got := mac.done(); len(got) != 1 {
-		t.Errorf("the locked mac did %v", got)
+	if got := call(t, session, "share_screen", map[string]any{}); got == "" {
+		t.Error("showing the phone on itself worked")
 	}
 	if got := call(t, session, "share_screen", map[string]any{"control": true}); got == "" {
 		t.Error("the phone took control of itself")

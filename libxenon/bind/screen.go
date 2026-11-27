@@ -9,8 +9,6 @@ import (
 // screenCall is the screen call named name, or nil if there's none.
 func screenCall(ctx context.Context, name string, s *screen.Screen) func(args string) (string, error) {
 	switch name {
-	case "share": // e.g. {"on":true} while the person lets their devices watch this screen; the events "encode" and "keyframe" ask for frames
-		return with(func(a struct{ On bool }) error { s.Share(a.On); return nil })
 	case "stopShowing": // {}; ends every watch of this screen, and the event "watchers" says who watches now
 		return with(func(struct{}) error { s.StopShowing(); return nil })
 	case "watch": // e.g. {"device":"s26","size":2560}, size being the long side of the largest picture this device shows; frames come to Host.Frame, then the event "unwatched"
@@ -23,23 +21,6 @@ func screenCall(ctx context.Context, name string, s *screen.Screen) func(args st
 	case "unwatch": // e.g. {"device":"s26"}
 		return with(func(a struct{ Device string }) error { s.Unwatch(a.Device); return nil })
 	}
-	return nil
-}
-
-// shareScreen turns sharing of this screen on for the tool share_screen,
-// once the person here allows it; it is on already when they turned it on.
-func (x *Xenon) shareScreen(ctx context.Context) error {
-	s, err := x.screenNow()
-	if err != nil {
-		return err
-	}
-	if x.ownState().Sharing {
-		return nil
-	}
-	if err := x.allow(ctx, "screen"); err != nil {
-		return err
-	}
-	s.Share(true)
 	return nil
 }
 
@@ -69,9 +50,8 @@ func (x *Xenon) watchScreen(ctx context.Context, device string, takeControl bool
 }
 
 // controlFor takes control of device for the tool share_screen. When that
-// fails, the event "released" with "why" tells the app, which opened the
-// watch with control and hears nothing else: the person there said no or
-// didn't answer, or nothing can press on it.
+// fails, as when nothing can press on it, the event "released" with "why"
+// tells the app, which opened the watch with control and hears nothing else.
 func (x *Xenon) controlFor(ctx context.Context, device string) error {
 	_, controller, err := x.controlNow()
 	if err == nil {

@@ -36,11 +36,7 @@ func (s *Screen) serve(w http.ResponseWriter, r *http.Request) {
 	// The watcher says how large it shows the picture, so a phone doesn't
 	// get a desktop's worth of pixels.
 	size, _ := strconv.Atoi(r.URL.Query().Get("size"))
-	if !s.count(pc, watcher{device: network.Caller(r), size: max(size, 0)}) {
-		pc.Close()
-		http.Error(w, "Screen sharing is off on "+s.node.Name+". Turn it on there.", http.StatusForbidden)
-		return
-	}
+	s.count(pc, watcher{device: network.Caller(r), size: max(size, 0)})
 	answer, err := s.answer(pc, offer)
 	if err != nil {
 		pc.Close()
@@ -50,15 +46,12 @@ func (s *Screen) serve(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(answer)
 }
 
-// count counts pc as a watcher until it fails or closes, if this device is
-// sharing, and has the app encode while anyone watches. The app hears
-// "encode" under the lock, so what it hears reaches it in order.
-func (s *Screen) count(pc *webrtc.PeerConnection, w watcher) bool {
+// count counts pc as a watcher until it fails or closes, and has the app
+// capture and encode while anyone watches. The app hears "encode" under the
+// lock, so what it hears reaches it in order.
+func (s *Screen) count(pc *webrtc.PeerConnection, w watcher) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.node.StateOf(s.node.Name).Sharing {
-		return false
-	}
 	w.bitrate = startBitrate
 	s.watchers[pc] = w
 	s.tellWatchers()
@@ -71,7 +64,6 @@ func (s *Screen) count(pc *webrtc.PeerConnection, w watcher) bool {
 			s.uncount(pc)
 		}
 	})
-	return true
 }
 
 // uncount stops counting pc as a watcher. Once nobody watches, the encoding

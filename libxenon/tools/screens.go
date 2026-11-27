@@ -4,19 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // Screens is what share_screen does on this device.
 type Screens struct {
-	// Share turns sharing of this screen on, once the person here allows it.
-	Share func(ctx context.Context) error
 	// StopShowing ends every watch of this screen; sharing stays on.
 	StopShowing func()
 	// Watch shows device's screen here, and with control takes control of
-	// it, once the person there allows it.
+	// it.
 	Watch func(ctx context.Context, device string, control bool) error
 	// Unwatch stops showing device's screen here, and lets go of it.
 	Unwatch func(device string)
@@ -38,8 +35,7 @@ type screenShown struct {
 }
 
 // shareScreen shows one device's screen on another. The device that shows it
-// does the work, so its own app opens the screen, and it first has the
-// shared device turn sharing on, which that device's person allows.
+// does the work, so its own app opens the screen.
 func (d Device) shareScreen(ctx context.Context, _ *mcp.CallToolRequest, in shareScreenArgs) (*mcp.CallToolResult, any, error) {
 	self, err := d.SelfName()
 	if err != nil {
@@ -57,8 +53,10 @@ func (d Device) shareScreen(ctx context.Context, _ *mcp.CallToolRequest, in shar
 		err = d.runTool(ctx, in.On, "share_screen", in)
 	case in.Device == self && in.Control:
 		err = errors.New("control takes another device's screen, not this one's.")
+	case in.Device == self && in.Stop:
+		d.Screens.StopShowing()
 	case in.Device == self:
-		err = d.shareHere(ctx, in.Stop)
+		err = errors.New("on is the device to show this screen on; it shows here already.")
 	default:
 		err = d.showHere(ctx, in)
 	}
@@ -68,28 +66,12 @@ func (d Device) shareScreen(ctx context.Context, _ *mcp.CallToolRequest, in shar
 	return nil, shown, nil
 }
 
-// shareHere turns sharing of this screen on, or with stop ends every watch
-// of it.
-func (d Device) shareHere(ctx context.Context, stop bool) error {
-	if stop {
-		d.Screens.StopShowing()
-		return nil
-	}
-	if err := d.unlocked(ctx); err != nil {
-		return err
-	}
-	return d.Screens.Share(ctx)
-}
-
-// showHere shows another device's screen on this one, after that device
-// turned its sharing on, or with stop stops showing it.
+// showHere shows another device's screen on this one, or with stop stops
+// showing it.
 func (d Device) showHere(ctx context.Context, in shareScreenArgs) error {
 	if in.Stop {
 		d.Screens.Unwatch(in.Device)
 		return nil
-	}
-	if err := d.runTool(ctx, in.Device, "share_screen", shareScreenArgs{}); err != nil {
-		return err
 	}
 	return d.Screens.Watch(ctx, in.Device, in.Control)
 }
@@ -127,22 +109,4 @@ func textOf(result *mcp.CallToolResult) string {
 		}
 	}
 	return ""
-}
-
-var errLocked = errors.New("The screen is locked. Ask the person to unlock it.")
-
-// unlocked fails while this device is locked, for the tools that act for a
-// person who may not be there, as far as its app's device_state tells.
-func (d Device) unlocked(ctx context.Context) error {
-	if !slices.Contains(d.AppTools, "device_state") {
-		return nil
-	}
-	state, err := d.RunOnApp(ctx, "device_state", map[string]any{})
-	if err != nil {
-		return err
-	}
-	if locked, _ := state["locked"].(bool); locked {
-		return errLocked
-	}
-	return nil
 }

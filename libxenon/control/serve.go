@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -77,14 +76,6 @@ func (b *Buddy) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "This device isn't paired with "+target+".", http.StatusNotFound)
 		return
 	}
-	// A Bluetooth pairing was agreed on both devices, so only a device that
-	// presses on itself asks its person.
-	if target == b.node.Name {
-		if err := b.allows(r.Context(), controller); err != nil {
-			http.Error(w, err.Error(), http.StatusForbidden)
-			return
-		}
-	}
 	// Opened before answering, so a buddy that can't reach target or a device
 	// whose presser is off loses the race.
 	press, err := b.open(controller, target)
@@ -97,15 +88,17 @@ func (b *Buddy) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer b.letGo(target)
+	// Stoppable before the controller hears it has control, so a stop that
+	// comes at once isn't missed.
+	ctx, stop := context.WithCancel(r.Context())
+	defer stop()
+	b.serving(stop)
+	defer b.serving(nil)
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
 	}
 	defer conn.CloseNow()
-	ctx, stop := context.WithCancel(r.Context())
-	defer stop()
-	b.serving(stop)
-	defer b.serving(nil)
 
 	// Reading and pressing are apart, so a long paste being typed doesn't
 	// stop the reads that answer the controller's pings.
@@ -138,67 +131,12 @@ func (b *Buddy) serve(w http.ResponseWriter, r *http.Request) {
 
 var errBusy = errors.New("Another device is pressing here now.")
 
-// allows asks this device's person whether controller may press on it,
-// unless they always allow it, and waits for the answer up to consentWait. It
-// fails when the person says no or doesn't answer.
-func (b *Buddy) allows(ctx context.Context, controller string) error {
-	var always []allowed
-	if b.db.Limit(1).Find(&always, "device = ?", controller); len(always) > 0 {
-		return nil
-	}
-	answer := make(chan bool, 1)
-	b.consent.Lock()
-	b.asks[controller] = answer
-	b.consent.Unlock()
-	b.told("controlAsked", map[string]string{"device": controller})
-	select {
-	case allow := <-answer:
-		if allow {
-			return nil
-		}
-		return fmt.Errorf("%s didn't allow control.", b.node.Name)
-	case <-ctx.Done():
-	case <-time.After(consentWait):
-	}
-	b.unask(controller, answer)
-	return fmt.Errorf("%s didn't answer.", b.node.Name)
-}
-
-// unask takes down the question about controller, if answer still waits for
-// it.
-func (b *Buddy) unask(controller string, answer chan bool) {
-	b.consent.Lock()
-	defer b.consent.Unlock()
-	if b.asks[controller] == answer {
-		delete(b.asks, controller)
-		b.told("controlUnasked", map[string]string{"device": controller})
-	}
-}
-
-// Allow is the person's answer to whether controller may press on this
-// device; always lets it press without asking from then on.
-func (b *Buddy) Allow(controller string, allow, always bool) error {
-	if allow && always {
-		if err := b.db.Save(&allowed{controller}).Error; err != nil {
-			return err
-		}
-	}
-	b.consent.Lock()
-	answer := b.asks[controller]
-	delete(b.asks, controller)
-	b.consent.Unlock()
-	if answer != nil {
-		answer <- allow
-	}
-	return nil
-}
-
 // StopControl ends the control of the device pressing here now, as the
 // person on this device asks.
 func (b *Buddy) StopControl() {
-	b.consent.Lock()
+	b.stopMu.Lock()
 	stop := b.stopServing
-	b.consent.Unlock()
+	b.stopMu.Unlock()
 	if stop != nil {
 		stop()
 	}
@@ -206,8 +144,8 @@ func (b *Buddy) StopControl() {
 
 // serving keeps how to end the control served now, or nil once it ended.
 func (b *Buddy) serving(stop context.CancelFunc) {
-	b.consent.Lock()
-	defer b.consent.Unlock()
+	b.stopMu.Lock()
+	defer b.stopMu.Unlock()
 	b.stopServing = stop
 }
 

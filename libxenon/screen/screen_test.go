@@ -26,7 +26,6 @@ func TestShareAndWatch(t *testing.T) {
 	frames := make(chan []byte, 10)
 	watcher := start(t, control, "watcher", func(string, any) {}, func(_ string, frame []byte) { frames <- frame })
 
-	sharer.Share(true)
 	if err := watcher.Watch(context.Background(), "sharer", 1920); err != nil {
 		t.Fatal(err)
 	}
@@ -57,25 +56,6 @@ func TestShareAndWatch(t *testing.T) {
 			t.Fatal("the watcher never got a frame")
 		case <-time.After(33 * time.Millisecond):
 		}
-	}
-}
-
-// Watching a device whose sharing is off is refused at once, and its app
-// hears nothing of it.
-func TestWatchRefusedWhenNotSharing(t *testing.T) {
-	control := networktest.Control(t)
-	told := make(chan string, 10)
-	start(t, control, "sharer", func(topic string, v any) { told <- topic }, nil)
-	watcher := start(t, control, "watcher", func(string, any) {}, func(string, []byte) {})
-
-	err := watcher.Watch(context.Background(), "sharer", 0)
-	if err == nil || err.Error() != "Screen sharing is off on sharer. Turn it on there." {
-		t.Fatalf("the watch was told %v", err)
-	}
-	select {
-	case topic := <-told:
-		t.Fatalf("the sharer's app was told %q", topic)
-	default:
 	}
 }
 

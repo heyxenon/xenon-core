@@ -16,10 +16,6 @@ the devices: who is watching, WebRTC, the network.
             SHARER (e.g. s26)                                        WATCHER (e.g. mac)
    app                      Go                                   Go                        app
    ───                      ──                                   ──                        ───
- person turns on
- "Show this screen"
- call("share",on) ────────► Share(true)
-                            Sharing=true ──── state ─────────────────────────────────────► shows See screen
                                                                                            person taps See screen
                                                                 Watch("s26") ◄──────────── call("watch")
                             serve ◄──────── POST /screen ────── offer
@@ -36,8 +32,8 @@ the devices: who is watching, WebRTC, the network.
                              10 s, nobody back?
  encode(false) ◄─────────── told("encode",off)
  stops capturing
- person turns off
- call("share",off) ───────► Share(false): closes every watcher ═► unwatched ──────────────► told("unwatched")
+ person taps Stop
+ call("stopShowing") ─────► StopShowing: closes every watcher ═► unwatched ───────────────► told("unwatched")
 ```
 
 - `──►` is a call inside one device: app to Go, or Go to the app.
@@ -54,10 +50,9 @@ the devices: who is watching, WebRTC, the network.
 | `New(node, told, shown)` | screen.go | bind, at Start | opens a UDP port on the tailnet address for WebRTC; one H.264 track for this screen |
 | `Routes(mux)` | serve.go | bind, at Start | adds `POST /screen` for the other devices |
 | `Close()` | share.go | bind, at Stop | ends every watch of this screen and every screen this device watches |
-| `Share(on)` | share.go | sharer app, `call("share")` | sets `Sharing`, the person's "Show this screen" setting; off closes every watcher |
-| `StopShowing()` | share.go | sharer app, `call("stopShowing")` | closes every watcher; sharing stays on |
+| `StopShowing()` | share.go | sharer app, `call("stopShowing")` | closes every watcher; a device may watch again |
 | `Frame(frame, micros)` | share.go | sharer app, `ShareFrame` | one encoded frame to the track, so to every watcher |
-| `serve` | serve.go | a watcher's Go, `POST /screen` | refuses when not sharing, else `count` + `answer` |
+| `serve` | serve.go | a watcher's Go, `POST /screen` | `count` + `answer` |
 | `count(pc, watcher)` | serve.go | `serve` | keeps the watcher and tells the app "watchers"; the first one asks the app to encode |
 | `uncount(pc)` | serve.go | the connection closing or failing | forgets the watcher and tells the app "watchers"; the last one gone stops the encoding 10 s later, unless one came back |
 | `answer(pc, offer)` | serve.go | `serve` | adds the track to the connection, answers with this device's address |
@@ -73,15 +68,14 @@ the devices: who is watching, WebRTC, the network.
 
 | Event or call | Direction | What the app does |
 |---|---|---|
-| `call("share", {"on":…})` | app → Go | from the person's "Show this screen to your devices" setting: Screen Recording on the Mac, a remembered yes on Android |
 | `"encode"` `{"on":…,"bitrate":…,"size":…}` | Go → app | on: start capturing (Android: Accessibility screenshots, or its capture prompt) and encoding, or retune to a new bitrate and size; off: stop both |
 | `ShareFrame(frame, micros)` | app → Go | each encoded frame while encoding |
 | `"keyframe"` | Go → app | make the next frame a key frame |
 | `"watchers"` `{"devices":[…]}` | Go → app | who watches this screen now, sorted: show "Showing this phone on mac" with Stop while any does |
-| `call("stopShowing", {})` | app → Go | that Stop: ends every watch; sharing stays on |
+| `call("stopShowing", {})` | app → Go | that Stop: ends every watch |
 | `call("watch", {"device","size"})` / `call("unwatch", {"device"})` | app → Go | open and close another device's screen; `size` is the long side of the largest picture this device shows, in pixels |
 | `Host.Frame(device, frame)` | Go → app | decode and draw it |
-| `"unwatched"` `{"device":…}` | Go → app | the watch ended; when `watch` failed, its error says why, e.g. "Screen sharing is off on s26. Turn it on there." |
+| `"unwatched"` `{"device":…}` | Go → app | the watch ended; when `watch` failed, its error says why |
 
 The iPhone watches but can't share yet.
 
@@ -91,14 +85,13 @@ The iPhone watches but can't share yet.
 
 ## Who can be watched
 
-Only a device whose person turned on "Show this screen to your devices" can be watched. It answers on
-its own; Go asks nobody:
+Every device on the network is the same person's, so any of them can watch any other, and no one is
+asked. The watched device always shows who watches, with Stop:
 
 ```
 Watch("s26") ──► POST /screen on s26
 ├─ s26 can't be reached in 20 s ──────────► error
-├─ s26's sharing is off ──────────────────► 403 "Screen sharing is off on s26. Turn it on there."
-└─ s26 shares ────────────────────────────► count + answer ──► picture once its app captures
+└─ s26 answers ───────────────────────────► count + answer ──► picture once its app captures
    └─ first watcher ──► "encode" on ──► the app captures
       ├─ Mac, Windows, Linux with the portal's token ──► at once
       └─ Android ──► Accessibility screenshots, else its capture prompt, or a notification when xenon is behind
@@ -152,20 +145,13 @@ device the model runs on when left out.
 ```
 share_screen(device: mac, on: tv) on the phone
 └─ the phone runs share_screen(device: mac) on the tv, which does the rest
-   ├─ the tv runs share_screen() on the mac
-   │  ├─ the mac is locked ──────────────────────► "The screen is locked. Ask the person to unlock it."
-   │  ├─ the mac shares already ─────────────────► done
-   │  └─ Go's allow "screen": the person on the mac allows it ──► Share(true)
    └─ the tv's app hears "watchOpened" {"device":"mac","control":false}, then Watch(mac)
-      └─ with control, Control(mac): the person on the mac allows it, as for "control"
+      └─ with control, Control(mac), as for "control"
 ```
 
-- With neither `device` nor `on`, it turns sharing of this screen on, and with `stop`, it ends
-  every watch of it; sharing stays on, as the person's own setting.
 - With `stop` and another `device`, the device it shows on stops showing it, and lets go of it.
-- The app shows `share`'s state from the `state` event's `sharing`, since a tool can turn it on.
+- With `stop` and neither `device` nor `on`, it ends every watch of this screen.
 
 | Event or call | Direction | What the app does |
 |---|---|---|
-| tool `allow` `{"access":"screen"}` | Go → app | asks the person whether this device's screen may be shown on their other devices |
 | `"watchOpened"` `{"device":"mac","control":true}` | Go → app | opens the watch view of that device, which Go is about to start; frames follow as for `watch` |
