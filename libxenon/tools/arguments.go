@@ -83,10 +83,92 @@ func argumentProblem(schema *jsonschema.Schema, raw json.RawMessage) string {
 			return fmt.Sprintf("There is no argument called %s.", name)
 		}
 		if !fits(property, args[name]) {
+			if problem := listProblem(name, property, args[name]); problem != "" {
+				return problem
+			}
 			return rule(name, property)
 		}
 	}
 	return ""
+}
+
+// listProblem says what is wrong with a list argument: that it's empty, or
+// which item doesn't fit and why. It gives "" for anything else.
+func listProblem(name string, list *jsonschema.Schema, value any) string {
+	items, ok := value.([]any)
+	if !ok || list.Items == nil {
+		return ""
+	}
+	words := itemsOf(name)
+	if len(items) == 0 && list.MinItems != nil && *list.MinItems == 1 {
+		return words.none()
+	}
+	for i, item := range items {
+		if !fits(list.Items, item) {
+			return itemProblem(words.label(i), words.noun, list.Items, item)
+		}
+	}
+	return ""
+}
+
+// listItems words the items of a list argument: those of steps are each a
+// "step", while those of a name that isn't a plural, such as pattern, are
+// each an "item".
+type listItems struct {
+	list   string // the argument's name, e.g. "steps"
+	noun   string // one of its items, e.g. "step"
+	plural bool   // whether list is noun with an s
+}
+
+func itemsOf(list string) listItems {
+	noun, plural := strings.CutSuffix(list, "s")
+	if !plural {
+		noun = "item"
+	}
+	return listItems{list: list, noun: noun, plural: plural}
+}
+
+// label names one item, e.g. "Step 2", or "Item 2 of pattern".
+func (l listItems) label(i int) string {
+	if l.plural {
+		return fmt.Sprintf("%s%s %d", strings.ToUpper(l.noun[:1]), l.noun[1:], i+1)
+	}
+	return fmt.Sprintf("Item %d of %s", i+1, l.list)
+}
+
+// none asks for an item in an empty list, e.g. "Give at least one step."
+func (l listItems) none() string {
+	if l.plural {
+		return fmt.Sprintf("Give at least one %s.", l.noun)
+	}
+	return fmt.Sprintf("Give at least one item in %s.", l.list)
+}
+
+// itemProblem says why one item of a list doesn't fit, e.g. "Step 1 has
+// swipe and tap; give each step just one."
+func itemProblem(label, one string, schema *jsonschema.Schema, item any) string {
+	object, ok := item.(map[string]any)
+	if !ok {
+		return rule(label, schema)
+	}
+	keys := slices.Sorted(maps.Keys(object))
+	switch {
+	case schema.MinProperties != nil && len(keys) < *schema.MinProperties:
+		return fmt.Sprintf("%s is empty.", label)
+	case schema.MaxProperties != nil && *schema.MaxProperties == 1 && len(keys) > 1:
+		return fmt.Sprintf("%s has %s; give each %s just one.", label, joined(keys, "and"), one)
+	}
+	// Each entry's value against what that entry takes, e.g. text for tap.
+	for _, key := range keys {
+		value := schema.AdditionalProperties
+		if property, ok := schema.Properties[key]; ok {
+			value = property
+		}
+		if value != nil && !fits(value, object[key]) {
+			return fmt.Sprintf("%s's %s takes %s.", label, key, takes(value))
+		}
+	}
+	return rule(label, schema)
 }
 
 // fits checks one argument against its own part of the schema.
@@ -97,15 +179,20 @@ func fits(property *jsonschema.Schema, value any) bool {
 
 // rule says what an argument takes, e.g. "x is 0 to 1000."
 func rule(name string, p *jsonschema.Schema) string {
+	return fmt.Sprintf("%s is %s.", name, takes(p))
+}
+
+// takes says in words what a schema allows, e.g. "0 to 1000".
+func takes(p *jsonschema.Schema) string {
 	switch {
 	case len(p.Enum) > 0:
-		return fmt.Sprintf("%s is %s.", name, oneOf(p.Enum))
+		return oneOf(p.Enum)
 	case p.Minimum != nil && p.Maximum != nil:
-		return fmt.Sprintf("%s is %v to %v.", name, *p.Minimum, *p.Maximum)
+		return fmt.Sprintf("%v to %v", *p.Minimum, *p.Maximum)
 	case p.Minimum != nil:
-		return fmt.Sprintf("%s is at least %v.", name, *p.Minimum)
+		return fmt.Sprintf("at least %v", *p.Minimum)
 	case p.Maximum != nil:
-		return fmt.Sprintf("%s is at most %v.", name, *p.Maximum)
+		return fmt.Sprintf("at most %v", *p.Maximum)
 	}
 	kinds := map[string]string{
 		"integer": "a whole number",
@@ -115,9 +202,9 @@ func rule(name string, p *jsonschema.Schema) string {
 		"object":  "an object",
 	}
 	if kind, ok := kinds[p.Type]; ok {
-		return fmt.Sprintf("%s is %s.", name, kind)
+		return kind
 	}
-	return fmt.Sprintf("%s is text.", name)
+	return "text"
 }
 
 // oneOf lists values as "up, down, left or right".
@@ -126,8 +213,13 @@ func oneOf(values []any) string {
 	for i, v := range values {
 		words[i] = fmt.Sprint(v)
 	}
+	return joined(words, "or")
+}
+
+// joined lists words as "swipe, tap and type", with last joining the last two.
+func joined(words []string, last string) string {
 	if len(words) == 1 {
 		return words[0]
 	}
-	return strings.Join(words[:len(words)-1], ", ") + " or " + words[len(words)-1]
+	return strings.Join(words[:len(words)-1], ", ") + " " + last + " " + words[len(words)-1]
 }
