@@ -28,7 +28,7 @@ func TestTheLastModelChosenWins(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	slow, chosen := x.choose(), x.choose() // a local model loads, then one is chosen over it
+	slow, chosen := x.choose(thinking.Model{}), x.choose(thinking.Model{}) // a local model loads, then one is chosen over it
 	if got := x.status(nil).Key; got != "model.loading" {
 		t.Errorf("while loading, the status is %q", got)
 	}

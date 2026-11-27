@@ -31,8 +31,9 @@ func (x *Xenon) useModel(args string) (string, error) {
 	}
 	if who.Provider == thinking.Local {
 		x.setThinkOn(who.ThinkOn)
-		go x.load(who.Model, x.choose())
+		go x.load(who.Model, x.choose(who.Model))
 		x.tellStatus()
+		x.tellSources()
 		return "{}", nil
 	}
 	var agent *thinking.Agent
@@ -43,17 +44,19 @@ func (x *Xenon) useModel(args string) (string, error) {
 		}
 	}
 	x.setThinkOn(who.ThinkOn)
-	x.use(agent, nil, who.Name, x.choose())
+	x.use(agent, nil, who.Name, x.choose(who.Model))
 	x.tellStatus()
+	x.tellSources()
 	return "{}", nil
 }
 
-// choose counts a model chosen, so a slow load doesn't replace one chosen
-// after it, and returns its number.
-func (x *Xenon) choose() int {
+// choose keeps m as the model chosen last and counts it, so a slow load
+// doesn't replace one chosen after it, and returns its number.
+func (x *Xenon) choose(m thinking.Model) int {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	x.chosen++
+	x.choice, x.loadErr = m, nil
 	return x.chosen
 }
 
@@ -73,16 +76,18 @@ func (x *Xenon) load(m thinking.Model, chosen int) {
 			x.agentErr = err
 		}
 		if chosen == x.chosen {
-			x.loaded = chosen
+			x.loaded, x.loadErr = chosen, err
 		}
 		x.mu.Unlock()
 		x.send("model", map[string]string{"error": err.Error()})
 		x.tellStatus()
+		x.tellSources()
 		return
 	}
 	if x.use(agent, local, m.Name, chosen) {
 		x.send("model", map[string]string{})
 		x.tellStatus()
+		x.tellSources()
 	}
 }
 

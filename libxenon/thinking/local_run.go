@@ -64,6 +64,9 @@ func LoadLocal(ctx context.Context, s LocalSource) (*LocalModel, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := keepDownloaded(s.Dir, s.Model, files.ModelFiles); err != nil {
+		return nil, err
+	}
 	krn, err := newKronk(files.ModelFiles)
 	if err != nil {
 		return nil, err

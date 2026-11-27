@@ -70,6 +70,8 @@ type Xenon struct {
 	agentErr error                // why agent is nil
 	chosen   int                  // how many models were chosen, the last one in place or loading
 	loaded   int                  // the number of the last choice that is in place or failed
+	choice   thinking.Model       // the model chosen last
+	loadErr  error                // why the model chosen last failed to load, if it did
 	thinkOn  string               // the device that answers the chats this one would, or ""
 	buddy    *control.Buddy
 
@@ -149,7 +151,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		// A local model can take minutes to download and load, and a bad model
 		// setting shouldn't block the network, so load it in the background.
 		x.agentErr = errors.New("model is still loading")
-		go x.load(d.Model.Model, x.choose())
+		go x.load(d.Model.Model, x.choose(d.Model.Model))
 	}
 	x.answered = make(chan struct{})
 	go func() {
@@ -351,6 +353,10 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return reply(thinking.Quants(x.ctx, in.Repo))
 	case "model":
 		return x.useModel(args)
+	case "sources":
+		return x.sources()
+	case "source.remove":
+		return x.removeSource(args)
 	case "chats":
 		return reply(x.chats.List(x.ctx))
 	case "history":
