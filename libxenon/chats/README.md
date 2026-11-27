@@ -18,6 +18,13 @@ takes JSON and answers JSON, or an error. Events come to `Host.Event(topic,
 body)`, with a JSON body, on a background thread. Times are RFC 3339 strings.
 Fields marked `?` are left out when empty.
 
+What Go says to the person comes as a `Word` from `shared/words/en.json`, so
+each app says it in the person's language: e.g.
+`{"word":"chat.offline","args":{"device":"mac"}}`, where `args` fills the
+word's holes by name. A call's error, and a turn's `error`, is a `Word` as
+JSON, or else plain text from outside xenon, such as a model service's own
+message: show that as it is, under a line of the app's own.
+
 ## Calls
 
 | Call | Takes | Answers |
@@ -47,7 +54,7 @@ the chat, so call it off the UI thread. It fails when:
   needs a model here: a new chat, an idle chat, or a chat whose device is
   away;
 - this device thinks on another device, and the device the message must go
-  to can't be reached: it fails with "{device} is offline";
+  to can't be reached: it fails with `chat.offline`;
 - the device that runs the chat refuses it, e.g. because it is leaving;
 - the device that runs the chat handed it on and the next one can't say who
   runs it, a short race. Sending again works.
@@ -66,6 +73,7 @@ Chat    {"id", "title", "updated", "turn"?}
 Entry   {"id", "author", "at", "device", "parts", "stopped"?}
 Queued  {"id", "chat", "text", "from", "arrived"}
 Turn    {"chat", "device", "state", "error"?}
+Word    {"word", "args"?}
 ```
 
 - **`Chat.title`**: the start of its first message until someone renames it.
@@ -102,6 +110,7 @@ Turn    {"chat", "device", "state", "error"?}
 | `step` | `{"chat","parts"}` | A piece of a reply's text or thoughts as the model writes it, on this device or another |
 | `turn` | `Turn` | A turn starts or ends |
 | `queue` | `{"chat","queue":[Queued]}` | What waits for the chat's next turn changes, on any device |
+| `status` | `Word`, or `{}` | What to say about who answers changes; see Who answers |
 
 - **Steps show a reply as it is written.** A step's parts are `{"text"}`
   and `{"text","thought":true}` only, and each adds to the text before it.
@@ -165,13 +174,20 @@ Each device's state, in the `state` and `peers` events, has `model`: the ID
 of the model it answers with, as `models` lists it, or `""` when it has
 none. Only a device whose `model` isn't `""` can be thought on.
 
+The `status` event says what to show about who answers, for the empty chat,
+the composer, the ask panel and the tray alike: `model.loading` while
+this device's model loads, `model.nothing_answers` when nothing answers,
+`chat.offline` while the device this one thinks on is offline, and `{}`
+when all is well. It comes as `Start` begins, and on every
+change.
+
 While this device thinks on another:
 - A new chat, or an idle chat this device ran last, goes to that device,
   which runs it from then on. Its turns still use this device's tools
   through `use_device`.
 - A chat another device runs still goes to the device that runs it.
 - When the device it must go to can't be reached within 10 seconds, `send`
-  fails with "{device} is offline", and no other model answers instead.
+  fails with `chat.offline`, and no other model answers instead.
   Offer to wait for it, to think on another device, or to choose who
   answers.
 - Thinking on doesn't chain: the device thought on answers with its own
@@ -187,6 +203,9 @@ device goes on as before:
 - when no other device is online to keep the chats;
 - when a device online couldn't copy them, e.g. because it is answering one
   of them.
+
+It also fails, with `anyway` too, when the device can't sign out of the
+network: `leave.couldnt_sign_out`.
 
 With `anyway`, a turn running here stops, messages waiting here are lost,
 and so is anything no device online copied. When the app's `peers` list is
