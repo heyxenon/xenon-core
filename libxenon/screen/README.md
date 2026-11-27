@@ -142,3 +142,30 @@ watcher's pion: packet 1234 missing
   each watcher's asks reach the app at most once every 500 ms, the first at once, the rest as one at
   the end of the wait. None is dropped, so the picture always comes back.
 - One watcher's loss gives every watcher the key frame, since they share one encoder.
+
+## The tool share_screen
+
+The model shows screens with one Go tool, `share_screen {"device"?, "on"?, "control"?, "stop"?}`
+(`tools/screens.go`): `device` is the screen to show and `on` the device to show it on, both the
+device the model runs on when left out.
+
+```
+share_screen(device: mac, on: tv) on the phone
+└─ the phone runs share_screen(device: mac) on the tv, which does the rest
+   ├─ the tv runs share_screen() on the mac
+   │  ├─ the mac is locked ──────────────────────► "The screen is locked. Ask the person to unlock it."
+   │  ├─ the mac shares already ─────────────────► done
+   │  └─ Go's allow "screen": the person on the mac allows it ──► Share(true)
+   └─ the tv's app hears "watchOpened" {"device":"mac","control":false}, then Watch(mac)
+      └─ with control, Control(mac): the person on the mac allows it, as for "control"
+```
+
+- With neither `device` nor `on`, it turns sharing of this screen on, and with `stop`, it ends
+  every watch of it; sharing stays on, as the person's own setting.
+- With `stop` and another `device`, the device it shows on stops showing it, and lets go of it.
+- The app shows `share`'s state from the `state` event's `sharing`, since a tool can turn it on.
+
+| Event or call | Direction | What the app does |
+|---|---|---|
+| tool `allow` `{"access":"screen"}` | Go → app | asks the person whether this device's screen may be shown on their other devices |
+| `"watchOpened"` `{"device":"mac","control":true}` | Go → app | opens the watch view of that device, which Go is about to start; frames follow as for `watch` |
