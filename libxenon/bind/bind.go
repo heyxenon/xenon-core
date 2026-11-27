@@ -179,7 +179,7 @@ func (x *Xenon) Start() error {
 		}
 		return err
 	}
-	buddy, err := control.NewBuddy(node, x.config.Dir, x.radio, x.press)
+	buddy, err := control.NewBuddy(node, x.config.Dir, x.radio, x.press, x.send)
 	if err != nil {
 		node.Close()
 		return err

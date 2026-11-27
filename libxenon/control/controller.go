@@ -53,12 +53,18 @@ func (c *Controller) Control(ctx context.Context, target string) error {
 		return fmt.Errorf("nothing can press on %s now", target)
 	}
 	for _, to := range tries {
-		if err = c.start(ctx, target, to); err == nil {
-			return nil
+		err = c.start(ctx, target, to)
+		var no notAllowed
+		if err == nil || errors.As(err, &no) {
+			return err
 		}
 	}
 	return err
 }
+
+// notAllowed is a target's person saying no to control, which no other
+// route may get around.
+type notAllowed struct{ error }
 
 // start presses on target through to: on this device when to is only it (a
 // self press, with no socket), else through whichever device answers first.
@@ -156,6 +162,9 @@ func (c *Controller) race(ctx context.Context, target string, to []string) (*web
 			if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
 				if said, _ := io.ReadAll(resp.Body); len(bytes.TrimSpace(said)) > 0 { // the device says why in plain words
 					err = errors.New(string(bytes.TrimSpace(said)))
+				}
+				if resp.StatusCode == http.StatusForbidden {
+					err = notAllowed{err}
 				}
 			}
 			answers <- dialed{conn, err}

@@ -12,9 +12,14 @@ const (
 	pingEvery = 5 * time.Second
 	pingWait  = 10 * time.Second
 
+	// consentWait is how long a target waits for its person to allow
+	// control: long enough to notice the question and answer it.
+	consentWait = 30 * time.Second
+
 	// raceWait is how long a controller waits for a device to answer: a
-	// Bluetooth link takes up to about 11 s.
-	raceWait = 20 * time.Second
+	// Bluetooth link takes up to about 11 s, and a target waits up to
+	// consentWait for its person.
+	raceWait = consentWait + 10*time.Second
 
 	// pairWait is how long a device waits for another to pair with it or
 	// forget it: pairing waits for people on both devices.
