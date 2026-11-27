@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/heyxenon/xenon/libxenon/chats"
+	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
@@ -31,7 +32,7 @@ func (x *Xenon) useModel(args string) (string, error) {
 			return "", err
 		}
 	}
-	x.use(agent, nil, x.choose())
+	x.use(agent, nil, m.Name, x.choose())
 	return "{}", nil
 }
 
@@ -63,15 +64,16 @@ func (x *Xenon) load(m thinking.Model, chosen int) {
 		x.send("model", map[string]string{"error": err.Error()})
 		return
 	}
-	if x.use(agent, local, chosen) {
+	if x.use(agent, local, m.Name, chosen) {
 		x.send("model", map[string]string{})
 	}
 }
 
 // use puts agent, and local when it runs on this device, in place of the
-// ones before and closes the local model before, unless another model was
-// chosen since: then it closes local and reports false.
-func (x *Xenon) use(agent *thinking.Agent, local *thinking.LocalModel, chosen int) bool {
+// ones before, tells the other devices the model it answers with, named
+// name, and closes the local model before, unless another model was chosen
+// since: then it closes local and reports false.
+func (x *Xenon) use(agent *thinking.Agent, local *thinking.LocalModel, name string, chosen int) bool {
 	x.mu.Lock()
 	latest := chosen == x.chosen
 	closing := local // not wanted any more
@@ -84,6 +86,7 @@ func (x *Xenon) use(agent *thinking.Agent, local *thinking.LocalModel, chosen in
 		closing.Close()
 	}
 	if latest {
+		x.setState(func(s *network.State) { s.Model = name })
 		x.chats.AgentChanged()
 	}
 	return latest

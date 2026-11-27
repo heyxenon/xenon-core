@@ -24,7 +24,7 @@ Node
 ## State
 
 `State` (`schema.go`) is what a device tells the others about itself: label, kind, platform, and
-each feature's fields (control, buddy). A feature that has more to tell adds a field there.
+each feature's fields (control, buddy, model). A feature that has more to tell adds a field there.
 
 ```
 Serve starts ──► meet: GET /state from each online device, PUT ours to each
