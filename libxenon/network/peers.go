@@ -2,9 +2,13 @@ package network
 
 import (
 	"context"
+	"errors"
+	"io"
+	"net/http"
 	"net/netip"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -106,4 +110,24 @@ func (n *Node) watchPeers(changed func([]Peer)) error {
 			changed(peers)
 		}
 	}
+}
+
+// Remove takes another device off this network for good, e.g. a lost phone.
+// Only the server can do that, so cmd/xenon-devices does it for us.
+func (n *Node) Remove(ctx context.Context, device string) error {
+	body := strings.NewReader(`{"device":` + strconv.Quote(device) + `}`)
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, n.devicesURL+"/remove", body)
+	if err != nil {
+		return err
+	}
+	response, err := n.HTTPClient().Do(request)
+	if err != nil {
+		return errors.New("The network's server can't be reached now. Try again later.")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		reason, _ := io.ReadAll(io.LimitReader(response.Body, 1024))
+		return errors.New(strings.TrimSpace(string(reason)))
+	}
+	return nil
 }

@@ -365,6 +365,8 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return "{}", err
 	case "leave":
 		return "{}", node.Leave(x.ctx, x.config)
+	case "devices.remove": // e.g. {"device":"old-phone"}
+		return with(func(a struct{ Device string }) error { return node.Remove(x.ctx, a.Device) })(args)
 	}
 	if do := controlCall(x.ctx, name, buddy, controller); do != nil {
 		return do(args)

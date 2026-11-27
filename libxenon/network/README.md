@@ -18,6 +18,7 @@ Node
 │  ├─ GET /state, PUT /state ─────────────────► this package
 │  └─ anything else ──────────────────────────► the features: /press/ /pair/ /forget/ /screen
 ├─ OnRemoved: the server stops accepting it ──► Forget the keys ──► "removed" ──► the app joins again
+├─ Remove(device): cmd/xenon-devices takes another device off the network
 └─ Close (keys kept) · Leave (signs out, keys gone) · Forget (keys gone)
 ```
 
@@ -52,7 +53,7 @@ a device goes offline ──► dropGone forgets its state; back online, it tell
 | `Caller(r)` | serve.go | the device that made a request to Serve |
 | `ListenPacket()` | serve.go | a UDP port on this device's network address, for screen's WebRTC |
 | `Proxy()` | proxy.go | a SOCKS5 proxy on 127.0.0.1, for apps not written in Go |
-| `Peers()` | peers.go | the other devices, online or not, each with the State it told (empty while offline) |
+| `Peers()`, `Remove()` | peers.go | the other devices, online or not, each with the State it told (empty while offline); removing one |
 
-`Config` (`config.go`) comes from `xenon.json` (`controlUrl`, `joinSeconds`, `peerPort`), except
+`Config` (`config.go`) comes from `xenon.json` (`controlUrl`, `joinSeconds`, `peerPort`, `devicesUrl`), except
 `Hostname`, `Dir` and the first `State`, which the app sets.

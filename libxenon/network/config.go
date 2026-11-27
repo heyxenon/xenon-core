@@ -6,6 +6,7 @@ type Config struct {
 	ControlURL  string `json:"controlUrl"`
 	JoinSeconds int    `json:"joinSeconds"`
 	PeerPort    uint16 `json:"peerPort"`
+	DevicesURL  string `json:"devicesUrl"` // cmd/xenon-devices, which removes devices
 
 	Hostname string `json:"-"`
 	Dir      string `json:"-"` // where the device keeps its keys

@@ -24,14 +24,15 @@ type Node struct {
 	IP      netip.Addr
 	Account Account // who signed it in; the network is theirs
 
-	ts       *tsnet.Server
-	lc       *local.Client
-	life     context.Context // ends on Close, which stops the listeners
-	end      context.CancelFunc
-	network  tailcfg.UserID // the server keeps each network as one user
-	suffix   string         // e.g. "aither.internal"
-	peerPort uint16
-	table    table
+	ts         *tsnet.Server
+	lc         *local.Client
+	life       context.Context // ends on Close, which stops the listeners
+	end        context.CancelFunc
+	network    tailcfg.UserID // the server keeps each network as one user
+	suffix     string         // e.g. "aither.internal"
+	peerPort   uint16
+	devicesURL string // cmd/xenon-devices in the network
+	table      table
 }
 
 // Account is the person who signed a device in, as their sign-in provider
@@ -118,17 +119,18 @@ func join(ctx context.Context, c Config, heard func(ipn.Notify)) (*Node, error) 
 	profile := status.User[status.Self.UserID]
 	name := shortName(suffix, status.Self.DNSName) // the server may have renamed us
 	return &Node{
-		Name:     name,
-		IP:       ip4,
-		Account:  Account{Email: profile.LoginName, Name: profile.DisplayName, Picture: profile.ProfilePicURL},
-		ts:       ts,
-		lc:       lc,
-		life:     life,
-		end:      end,
-		network:  status.Self.UserID,
-		suffix:   suffix,
-		peerPort: c.PeerPort,
-		table:    table{states: map[string]State{name: c.State}, stateArrived: make(chan struct{}, 1)},
+		Name:       name,
+		IP:         ip4,
+		Account:    Account{Email: profile.LoginName, Name: profile.DisplayName, Picture: profile.ProfilePicURL},
+		ts:         ts,
+		lc:         lc,
+		life:       life,
+		end:        end,
+		network:    status.Self.UserID,
+		suffix:     suffix,
+		peerPort:   c.PeerPort,
+		devicesURL: c.DevicesURL,
+		table:      table{states: map[string]State{name: c.State}, stateArrived: make(chan struct{}, 1)},
 	}, nil
 }
 
