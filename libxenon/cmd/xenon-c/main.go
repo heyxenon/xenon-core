@@ -42,12 +42,15 @@ import (
 	"unsafe"
 
 	"github.com/heyxenon/xenon/libxenon/bind"
+	"github.com/heyxenon/xenon/libxenon/internal/desktop"
 )
 
 func main() {}
 
-// host calls the app's functions with the app's own pointer.
+// host calls the app's functions with the app's own pointer, and reaches
+// the browser and the secret store itself.
 type host struct {
+	desktop.Host
 	event   C.xenon_event
 	press   C.xenon_press
 	frame   C.xenon_frame

@@ -14,5 +14,38 @@
     "silenceSeconds": 180,
     "essentialWindow": 8192,
     "standardWindow": 32768
-  }
+  },
+  "accounts": [
+    {
+      "id": "chatgpt",
+      "name": "ChatGPT",
+      "signIn": {
+        "authorizeUrl": "https://auth.openai.com/api/accounts/authorize",
+        "tokenUrl": "https://auth.openai.com/api/accounts/oauth/token",
+        "revokeUrl": "https://auth.openai.com/api/accounts/oauth/revoke",
+        "clientId": "dynamic_agent_client",
+        "scopes": ["openid", "profile", "email", "offline_access", "resource.invoke", "chatgpt.tokens.use.direct"],
+        "callbackPort": 1455,
+        "callbackPath": "/auth/callback",
+        "authorizeParams": {"agent_name_hint": "xenon", "resource": "https://api.openai.com/v1"},
+        "tokenParams": {"resource": "https://api.openai.com/v1"},
+        "deviceParam": "ext_agent_host_id",
+        "clientPerSignIn": true,
+        "planScope": "chatgpt.tokens.use.direct"
+      },
+      "api": {
+        "baseUrl": "https://api.openai.com/v1",
+        "style": "responses",
+        "catalog": "openai",
+        "requestFields": {"store": false},
+        "streamOnly": true
+      },
+      "models": {
+        "url": "https://api.openai.com/v1/models",
+        "list": "models",
+        "id": "slug",
+        "where": {"visibility": "list"}
+      }
+    }
+  ]
 }

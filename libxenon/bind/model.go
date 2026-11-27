@@ -10,6 +10,23 @@ import (
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
+// models answers with catwalk's providers and those of the accounts signed in
+// here.
+func (x *Xenon) models() (string, error) {
+	providers := thinking.Models()
+	for _, a := range x.accounts {
+		if a.Status().Email == "" {
+			continue
+		}
+		offered, err := a.Models(x.ctx)
+		if err != nil {
+			return "", err
+		}
+		providers = append(providers, thinking.AccountProvider(a.Provider, offered))
+	}
+	return reply(providers, nil)
+}
+
 // whoAnswers is who answers the chats this device would answer itself: the
 // device ThinkOn names, if any, else this device's own model.
 type whoAnswers struct {
