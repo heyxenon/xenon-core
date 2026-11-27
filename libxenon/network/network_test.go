@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"reflect"
 	"testing"
 	"time"
 
@@ -46,7 +47,7 @@ func TestTwoDevices(t *testing.T) {
 	if err := one.fetchState(ctx, two.Name); err != nil {
 		t.Fatal(err)
 	}
-	if state := one.StateOf(two.Name); state != twoConfig.State {
+	if state := one.StateOf(two.Name); !reflect.DeepEqual(state, twoConfig.State) {
 		t.Fatalf("%s says its state is %+v", two.Name, state)
 	}
 
@@ -103,6 +104,27 @@ func TestUpAgain(t *testing.T) {
 	t.Cleanup(func() { again.Close() })
 	if again.Name != first.Name || again.IP != first.IP {
 		t.Fatalf("came back as %s at %s, not %s at %s", again.Name, again.IP, first.Name, first.IP)
+	}
+}
+
+// A change to this device's own state reaches OnPeers, though no peer changed.
+func TestOwnChangeReachesOnPeers(t *testing.T) {
+	control := nettest.Control(t)
+	one, _ := ask(t, control, "one")
+	calls := make(chan bool, 10)
+	one.OnPeers(func([]Peer) { calls <- true })
+	<-calls // the first list
+	one.SetState(func(s *State) { s.Sharing = true })
+	select {
+	case <-calls:
+	case <-time.After(10 * time.Second):
+		t.Fatal("OnPeers never heard this device's own change")
+	}
+	one.SetState(func(s *State) { s.Sharing = true }) // the same again: nothing to tell
+	select {
+	case <-calls:
+		t.Fatal("OnPeers was called for a change that changed nothing")
+	case <-time.After(time.Second):
 	}
 }
 

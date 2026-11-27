@@ -51,6 +51,19 @@ func (n *Node) Serve(h http.Handler) error {
 	return nil
 }
 
+// URL is where path is on device's peer server, e.g. URL("s26", "/press/iphone").
+func (n *Node) URL(device, path string) string {
+	return fmt.Sprintf("http://%s:%d%s", device, n.peerPort, path)
+}
+
+// ListenPacket opens a free UDP port on this device's address in the
+// network, e.g. 100.64.0.7:41234, for screen's WebRTC. That address lives only
+// inside tsnet, not on the device's Wi-Fi, so the OS can't open it: only
+// devices in the network reach the port, wherever each one is.
+func (n *Node) ListenPacket() (net.PacketConn, error) {
+	return n.ts.ListenPacket("udp4", netip.AddrPortFrom(n.IP, 0).String())
+}
+
 // Caller is the name of the device that made r.
 func Caller(r *http.Request) string {
 	name, _ := r.Context().Value(callerKey{}).(string)

@@ -26,6 +26,9 @@
 //	{"id":2,"error":"…"}
 //	{"topic":"peers","body":"[…]"}
 //
+// Bluetooth, pressing and watched screens' frames don't cross yet: the
+// desktop app has none of them, on Windows either (cmd/xenon-c).
+//
 // Closing stdin stops xenon and ends the process.
 package main
 
@@ -104,6 +107,16 @@ type app struct {
 func (a *app) Event(topic, body string) {
 	a.send(event{topic, body})
 }
+
+func (a *app) Radio(string) error {
+	return errors.New("no Bluetooth here yet")
+}
+
+func (a *app) Press(string) error {
+	return errors.New("can't press on this device yet")
+}
+
+func (a *app) Frame(string, []byte) {}
 
 func (a *app) run(x *bind.Xenon, r request) {
 	switch r.Func {

@@ -1,0 +1,108 @@
+# control
+
+One device pressing on another.
+
+## The plan
+
+There are three roles:
+
+- **controller**: the device whose person is pressing.
+- **target**: the device being pressed on.
+- **buddy**: a device acting as the target's Bluetooth keyboard and mouse, for a target that can't press on itself (an iPhone).
+
+The four ways a press reaches the target:
+
+```
+controller ──socket──► target                      it presses on itself (Android Accessibility, Mac CGEvent)
+controller ──socket──► buddy ──Bluetooth──► target  it can't (iPhone)
+controller = buddy ───────────Bluetooth──► target  no socket
+controller = target                                 no socket: presses on itself
+```
+
+- **`Input` (`input.go`)** is the one language between devices.
+  - x and y are 0..1 of the target's real screen, and keys go by name.
+  - It's sent as JSON over one open connection. There's no binary encoding.
+- **The controller** turns its own events into `Input`. It removes its own letterbox bars first, because only it knows where the picture sits in its window.
+- **The pressing device** keeps one controller at a time (`ControlledBy`), then presses on itself or translates for Bluetooth. Which one is a single "is the target me?" check.
+- **Radio** is the app's Bluetooth code: `Radio.kt` on Android, `Radio.swift` on Mac. Go can't reach Bluetooth, so it gives the app small orders: pair, link, send these bytes, unlink, forget. The app decides nothing.
+- **No rotation in State.** An iPhone maps the absolute pointer's 0..1 to its screen as the person sees it, upright or turned (tested). Pair iPhones with touch for that pointer. The mouse lands only roughly, because the iPhone speeds it up on fast moves and the screen's turn swaps its range, so it's a fallback.
+
+## Who presses
+
+```
+Controller.Control(target)
+└─ route (route.go), from every device's state
+   ├─ someone presses on target now ──► "s26 is pressing on iphone now"
+   ├─ nothing can ────────────────────► "nothing can press on iphone now"
+   └─ tries, in order; the first that works wins
+      1. the target, if it presses on itself ── socket ──► its serve   (this device: local, no socket)
+      2. this device, as the target's buddy ──► local, no socket
+      3. its other buddies, the linked one first: race, the first to answer wins ── socket ──► its serve
+
+serve (far end) or local (this device)
+└─ serve only: not the target, nor paired with it ──► "This device isn't paired with iphone."
+   └─ open: take ── busy ──► "Another device is pressing here now."
+      └─ press(Input{}): links Bluetooth, or checks the Presser ── fails ──► refuses; the next try goes on
+         └─ each Input ──► press, until Release, the socket closes, 15 s without pongs, or 64 behind
+            └─ letGo: every key and finger up, unlink, ControlledBy = ""
+```
+
+- **Self press**: the device that presses is this one, on itself (`self`, its Presser) or as the target's
+  buddy (`Press`, Bluetooth). `local` does it with no socket; `Press` and `Release` find it in `selfPresses`.
+- **Pings**: both ends of a socket ping every 5 s and close after 10 s without an answer. tsnet alone
+  notices a device that dropped off only after about two hours, and a buddy would hold keys down that long.
+- **Idle link**: a buddy unlinks after 2 minutes without a press, so the target has its own keyboard back;
+  the next press links again.
+- **Stop**: the app stopping releases every target, and the buddy unlinks and closes its pairings file.
+
+## Pairing
+
+```
+call("pair", {"device":"iphone","bluetooth":"iPhone","buddy":"s26"})   from any device
+└─ Buddy.Pair(device, bluetooth, via "s26")
+   ├─ via is this device, or none ──► pairs here
+   └─ via is another ──► POST /pair/iphone on s26, up to 3 min ──► pairs there
+pairs here: no Bluetooth name ──► "Enter the Bluetooth name of iphone to pair with it."
+            else Radio pair ──► the person accepts on both ──► control.db ──► BuddyFor in State
+call("forget", …): the same through POST /forget/iphone; the pairing goes even if Bluetooth won't let go
+```
+
+## Control view
+
+`ViewOf` (`view.go`) builds each device's two lists from everyone's State; the apps only draw them.
+
+- **Controls this device** (`controlling`): its paired buddies, with who is pressing through each now;
+  for an iPhone or iPad, also every online buddy it could pair with.
+- **This device controls** (`controlled`): the devices it is the buddy of; for a buddy, also every online
+  iPhone or iPad it could be the buddy of.
+- An iPhone or iPad with no paired buddy gets the hint "Pair at least one."
+
+## hid.go
+
+The Bluetooth keyboard, mouse and touch part; treat it like vendor code. The descriptor bytes, the waits and the mouse spans are measured on real targets, so leave them as they are.
+
+| Name | In | Out |
+|---|---|---|
+| `descriptor(touch)` | `false` / `true` | the bytes shown to the target when pairing: keyboard + mouse + media keys, and with touch also a touchscreen + absolute pointer. Changing it means pairing again. |
+| `typed(text)` | `"Ab"` | `[2 0 0 …] [2 0 4 …] [2 0 0 …] [0 0 0 …] [0 0 5 …] [0 0 0 …]` (Shift, Shift+A, Shift, all up, b, all up), all keyboard id 1 |
+| | `"é"` | error `can't type “é”` |
+| `held.key(Key)` | `{ctrl down}` `{c down}` `{c up}` `{ctrl up}` | `[1 0 0 …]` `[1 0 6 …]` `[1 0 0 …]` `[0 0 0 …]`, which is Ctrl+C |
+| | `{home down}` | media id 3, `[0x23 0x02]` |
+| | `{f13 down}` | error `no key named "f13"` |
+| `handOn(touch, platform)` | `true, android` | finger on a touchscreen |
+| | `true, ios` | absolute pointer (AssistiveTouch) |
+| | `false, ios` | mouse, 302×537 units across the screen (Android 352×764) |
+| `hand.pointed(x, y, buttons)` | finger: `0.5, 0.25, 1` | touch id 4, `[3 0x00 0x40 0x00 0x20]` (down at 16384, 8192 of 32767) |
+| | pointer: `0.5, 0.25, 1` | pointer id 5: `[0 0x00 0x40 0x00 0x20]` to move there, then `[1 …]` to press, 80 ms after each. An iPhone presses where the pointer already is, so a press always moves first. |
+| | mouse: `0.5, 0.25, 1` | 50 × `[0 -127 -127 0]` to the corner, 8 steps like `[0 19 17 0]` to 151, 134, then `[1 0 0 0]` left down |
+| `hand.wheeled(pixels)` | `-100` | mouse id 2, `[buttons 0 0 -2]`: 2 notches down, 40 pixels a notch, the rest kept for next time |
+| `hand.released()` | — | `cleared`, plus lifting the finger or pointer if it's down |
+| `cleared` | — | everything up: keyboard, mouse buttons, media |
+| waits | — | 15 ms after each key, 1 s after connecting, 8 ms per mouse step, 80 ms per pointer report. Shorter waits drop input. |
+
+A keyboard report is 8 bytes: `[modifiers, 0, up to six keys]`.
+- Modifier bits: 1 is Ctrl, 2 Shift, 4 Alt, 8 Cmd.
+- Keys: a=4 … z=29, 1=30 … 0=39, enter=40.
+- Text is typed as a US keyboard would type it.
+- A finger or a pen is the left button held while it's down. One finger at a time.
+- A mouse can't tell where it is, so it goes back to the top-left corner on its first move and whenever a button goes down, then counts from there.
