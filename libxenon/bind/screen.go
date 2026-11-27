@@ -25,3 +25,69 @@ func screenCall(ctx context.Context, name string, s *screen.Screen) func(args st
 	}
 	return nil
 }
+
+// shareScreen turns sharing of this screen on for the tool share_screen,
+// once the person here allows it; it is on already when they turned it on.
+func (x *Xenon) shareScreen(ctx context.Context) error {
+	s, err := x.screenNow()
+	if err != nil {
+		return err
+	}
+	if x.ownState().Sharing {
+		return nil
+	}
+	if err := x.allow(ctx, "screen"); err != nil {
+		return err
+	}
+	s.Share(true)
+	return nil
+}
+
+// stopShowing ends every watch of this screen for the tool share_screen.
+func (x *Xenon) stopShowing() {
+	if s, err := x.screenNow(); err == nil {
+		s.StopShowing()
+	}
+}
+
+// watchScreen shows device's screen here for the tool share_screen: the
+// event "watchOpened" has the app open it before the frames come, and with
+// takeControl this device then takes control, once the person there allows it.
+func (x *Xenon) watchScreen(ctx context.Context, device string, takeControl bool) error {
+	s, err := x.screenNow()
+	if err != nil {
+		return err
+	}
+	x.send("watchOpened", map[string]any{"device": device, "control": takeControl})
+	if err := s.Watch(ctx, device, 0); err != nil {
+		return err
+	}
+	if !takeControl {
+		return nil
+	}
+	_, controller, err := x.controlNow()
+	if err != nil {
+		return err
+	}
+	return controller.Control(ctx, device)
+}
+
+// unwatchScreen stops showing device's screen here, and lets go of it.
+func (x *Xenon) unwatchScreen(device string) {
+	if _, controller, err := x.controlNow(); err == nil {
+		controller.Release(device)
+	}
+	if s, err := x.screenNow(); err == nil {
+		s.Unwatch(device)
+	}
+}
+
+// screenNow is this device's screen, once it has joined the network.
+func (x *Xenon) screenNow() (*screen.Screen, error) {
+	if _, err := x.node(); err != nil {
+		return nil, err
+	}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.screen, nil
+}

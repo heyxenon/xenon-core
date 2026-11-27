@@ -113,6 +113,13 @@ func (c *Controller) Press(ctx context.Context, target string, in Input) error {
 	return wsjson.Write(ctx, conn, in)
 }
 
+// Controls reports whether this device presses on target now.
+func (c *Controller) Controls(target string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.conns[target] != nil || c.selfPresses[target] != nil
+}
+
 // Release stops pressing on target; the device pressing lets go of
 // everything.
 func (c *Controller) Release(target string) {

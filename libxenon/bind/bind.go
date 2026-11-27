@@ -65,6 +65,8 @@ type Xenon struct {
 	screen     *screen.Screen
 	cancelAsk  context.CancelFunc // nil when no ask is running
 	toolCalls  map[string]chan toolResult
+
+	toolControls map[string]*time.Timer // lets go of a device the tools took control of
 }
 
 // device is the part of the settings that differs per device.
@@ -96,7 +98,7 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}}
+	x := &Xenon{host: host, config: c.Network, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
 	x.tools, err = tools.Server(tools.Device{
 		Platform: d.Platform,
 		AppTools: d.Tools,
@@ -108,6 +110,18 @@ func New(settings string, host Host) (*Xenon, error) {
 		Skills:   filepath.Join(d.Dir, "skills"),
 		Send:     x.sendFile,
 		Allow:    x.allow,
+		Screens: tools.Screens{
+			Share:       x.shareScreen,
+			StopShowing: x.stopShowing,
+			Watch:       x.watchScreen,
+			Unwatch:     x.unwatchScreen,
+		},
+		Bluetooth: tools.Bluetooth{
+			Pair:   x.pairKeyboard,
+			Forget: x.forgetKeyboard,
+			Press:  x.pressForTool,
+			State:  x.ownState,
+		},
 	})
 	if err != nil {
 		cancel()
