@@ -55,10 +55,11 @@ the devices: who is watching, WebRTC, the network.
 | `Routes(mux)` | serve.go | bind, at Start | adds `POST /screen` for the other devices |
 | `Close()` | share.go | bind, at Stop | ends every watch of this screen and every screen this device watches |
 | `Share(on)` | share.go | sharer app, `call("share")` | sets `Sharing`, the person's "Show this screen" setting; off closes every watcher |
+| `StopShowing()` | share.go | sharer app, `call("stopShowing")` | closes every watcher; sharing stays on |
 | `Frame(frame, micros)` | share.go | sharer app, `ShareFrame` | one encoded frame to the track, so to every watcher |
 | `serve` | serve.go | a watcher's Go, `POST /screen` | refuses when not sharing, else `count` + `answer` |
-| `count(pc)` | serve.go | `serve` | keeps the watcher; the first one asks the app to encode |
-| `uncount(pc)` | serve.go | the connection closing or failing | forgets the watcher; the last one gone stops the encoding 10 s later, unless one came back |
+| `count(pc, watcher)` | serve.go | `serve` | keeps the watcher and tells the app "watchers"; the first one asks the app to encode |
+| `uncount(pc)` | serve.go | the connection closing or failing | forgets the watcher and tells the app "watchers"; the last one gone stops the encoding 10 s later, unless one came back |
 | `answer(pc, offer)` | serve.go | `serve` | adds the track to the connection, answers with this device's address |
 | `keyFrames(sender)` | serve.go | `answer`, one per watcher | a watcher's "lost one" (PLI, FIR) asks the app for a key frame, at most once every 500 ms |
 | `Watch(ctx, device)` | watch.go | watcher app, `call("watch")` | a connection to device's screen; a second Watch of it replaces the first |
@@ -75,6 +76,8 @@ the devices: who is watching, WebRTC, the network.
 | `"encode"` `{"on":…}` | Go → app | on: start capturing (Android: Accessibility screenshots, or its capture prompt) and encoding; off: stop both |
 | `ShareFrame(frame, micros)` | app → Go | each encoded frame while encoding |
 | `"keyframe"` | Go → app | make the next frame a key frame |
+| `"watchers"` `{"devices":[…]}` | Go → app | who watches this screen now, sorted: show "Showing this phone on mac" with Stop while any does |
+| `call("stopShowing", {})` | app → Go | that Stop: ends every watch; sharing stays on |
 | `call("watch")` / `call("unwatch")` | app → Go | open and close another device's screen |
 | `Host.Frame(device, frame)` | Go → app | decode and draw it |
 | `"unwatched"` `{"device":…}` | Go → app | the watch ended; when `watch` failed, its error says why, e.g. "Screen sharing is off on s26. Turn it on there." |

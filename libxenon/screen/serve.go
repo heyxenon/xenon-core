@@ -3,10 +3,13 @@ package screen
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/pion/rtcp"
 	"github.com/pion/webrtc/v4"
+
+	"github.com/heyxenon/xenon/libxenon/network"
 )
 
 // Routes adds to routes what the other devices call on this one for its
@@ -28,7 +31,7 @@ func (s *Screen) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if !s.count(pc) {
+	if !s.count(pc, network.Caller(r)) {
 		pc.Close()
 		http.Error(w, "Screen sharing is off on "+s.node.Name+". Turn it on there.", http.StatusForbidden)
 		return
@@ -42,16 +45,18 @@ func (s *Screen) serve(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(answer)
 }
 
-// count counts pc as a watcher until it fails or closes, if this device is
-// sharing, and has the app encode while anyone watches. The app hears "encode"
-// under the lock, so on and off reach it in order.
-func (s *Screen) count(pc *webrtc.PeerConnection) bool {
+// count counts pc, from the device watcher, as a watcher until it fails or
+// closes, if this device is sharing, and has the app encode while anyone
+// watches. The app hears "encode" under the lock, so on and off reach it in
+// order.
+func (s *Screen) count(pc *webrtc.PeerConnection, watcher string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.node.StateOf(s.node.Name).Sharing {
 		return false
 	}
-	s.watchers[pc] = true
+	s.watchers[pc] = watcher
+	s.tellWatchers()
 	if s.idle != nil {
 		s.idle.Stop()
 	}
@@ -73,14 +78,28 @@ func (s *Screen) count(pc *webrtc.PeerConnection) bool {
 // the person each time.
 func (s *Screen) uncount(pc *webrtc.PeerConnection) {
 	s.mu.Lock()
-	if s.watchers[pc] {
+	if _, ok := s.watchers[pc]; ok {
 		delete(s.watchers, pc)
+		s.tellWatchers()
 		if len(s.watchers) == 0 {
 			s.idle = time.AfterFunc(idleShare, s.stopIdleEncoding)
 		}
 	}
 	s.mu.Unlock()
 	pc.Close()
+}
+
+// tellWatchers tells the app which devices watch this screen now. The
+// caller holds s.mu.
+func (s *Screen) tellWatchers() {
+	devices := []string{}
+	for _, device := range s.watchers {
+		if !slices.Contains(devices, device) {
+			devices = append(devices, device)
+		}
+	}
+	slices.Sort(devices)
+	s.told("watchers", map[string][]string{"devices": devices})
 }
 
 // stopIdleEncoding stops the encoding if still nobody watches.

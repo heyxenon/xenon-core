@@ -3,6 +3,7 @@ package screen
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -14,12 +15,13 @@ import (
 
 // One device shares its screen and another watches it over the network, on a
 // control server inside the test: the watcher gets the frames the sharer's
-// app encodes, and the sharer stops encoding once nobody watches.
+// app encodes, the sharer's app hears who watches, and the sharer stops
+// encoding once nobody watches.
 func TestShareAndWatch(t *testing.T) {
 	idleShare = 100 * time.Millisecond
 	control := networktest.Control(t)
-	told := make(chan string, 10)
-	sharer := start(t, control, "sharer", func(topic string, v any) { told <- topic }, nil)
+	told := make(chan news, 10)
+	sharer := start(t, control, "sharer", func(topic string, v any) { told <- news{topic, v} }, nil)
 	frames := make(chan []byte, 10)
 	watcher := start(t, control, "watcher", func(string, any) {}, func(_ string, frame []byte) { frames <- frame })
 
@@ -27,8 +29,11 @@ func TestShareAndWatch(t *testing.T) {
 	if err := watcher.Watch(context.Background(), "sharer"); err != nil {
 		t.Fatal(err)
 	}
-	if topic := wait(t, told, "the sharer to be asked to encode"); topic != "encode" {
-		t.Fatalf("the sharer was asked to %q", topic)
+	if got := fmt.Sprint(waitFor(t, told, "watchers")); got != "map[devices:[watcher]]" {
+		t.Fatalf("the sharer's app heard watchers %s", got)
+	}
+	if got := fmt.Sprint(waitFor(t, told, "encode")); got != "map[on:true]" {
+		t.Fatalf("the sharer's app heard encode %s", got)
 	}
 	idr := []byte{0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21, 0xa0}
 	timeout := time.After(20 * time.Second)
@@ -39,9 +44,12 @@ func TestShareAndWatch(t *testing.T) {
 			if !bytes.Contains(frame, idr[4:]) {
 				t.Fatalf("the watcher got %x", frame)
 			}
-			watcher.Unwatch("sharer")
-			for topic := ""; topic != "encode"; {
-				topic = wait(t, told, "the sharer to stop encoding")
+			sharer.StopShowing()
+			if got := fmt.Sprint(waitFor(t, told, "watchers")); got != "map[devices:[]]" {
+				t.Fatalf("after stopping, the sharer's app heard watchers %s", got)
+			}
+			if got := fmt.Sprint(waitFor(t, told, "encode")); got != "map[on:false]" {
+				t.Fatalf("after stopping, the sharer's app heard encode %s", got)
 			}
 			return
 		case <-timeout:
@@ -84,13 +92,26 @@ func start(t *testing.T, control *testcontrol.Server, hostname string, told func
 	return s
 }
 
-func wait(t *testing.T, topics chan string, what string) string {
-	select {
-	case topic := <-topics:
-		return topic
-	case <-time.After(20 * time.Second):
-		t.Fatalf("timed out waiting for %s", what)
-		return ""
+// news is one event the app was told.
+type news struct {
+	topic string
+	v     any
+}
+
+// waitFor waits for the app to be told topic, passing over other topics,
+// and returns what it was told.
+func waitFor(t *testing.T, told chan news, topic string) any {
+	timeout := time.After(20 * time.Second)
+	for {
+		select {
+		case n := <-told:
+			if n.topic == topic {
+				return n.v
+			}
+		case <-timeout:
+			t.Fatalf("timed out waiting for %q", topic)
+			return nil
+		}
 	}
 }
 

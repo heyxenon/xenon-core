@@ -1,6 +1,8 @@
 package screen
 
 import (
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/pion/webrtc/v4"
@@ -14,13 +16,20 @@ import (
 func (s *Screen) Share(on bool) {
 	s.mu.Lock()
 	s.node.SetState(func(st *network.State) { st.Sharing = on })
-	var watchers []*webrtc.PeerConnection
 	if !on {
-		for pc := range s.watchers {
-			watchers = append(watchers, pc)
-		}
 		s.stopEncoding()
 	}
+	s.mu.Unlock()
+	if !on {
+		s.StopShowing()
+	}
+}
+
+// StopShowing ends every watch of this screen. Sharing stays on, so a
+// device may watch it again.
+func (s *Screen) StopShowing() {
+	s.mu.Lock()
+	watchers := slices.Collect(maps.Keys(s.watchers))
 	s.mu.Unlock()
 	for _, pc := range watchers {
 		pc.Close()
