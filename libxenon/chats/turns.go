@@ -236,6 +236,12 @@ func (c *Chats) Ready() {
 	c.readyOnce.Do(func() { close(c.ready) })
 }
 
+// AgentChanged has Run try again the chats it passed over, which may have
+// waited for a model.
+func (c *Chats) AgentChanged() {
+	c.ring()
+}
+
 func (c *Chats) answeringChat(chat string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()

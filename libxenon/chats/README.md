@@ -30,6 +30,14 @@ Fields marked `?` are left out when empty.
 | `rename` | `{"chat","title"}` | `{}` |
 | `delete` | `{"chat"}` | `{}`; deletes the chat on every device |
 | `leave` | `{"anyway"?}` | `{}`; see Leaving |
+| `model` | `{"provider","name","key"}` | `{}`; see below |
+
+`model` takes the model this device answers with from now on, or `{}` for
+none, and answers `{}`. It takes effect at once, with no restart: a turn
+already running ends with the model it began with, and messages that waited
+for a model are answered. When the model can't be used, e.g. its key is
+missing, `model` fails and the model before stays. The app keeps the model
+and passes it to `New` as `"model"` the next time it starts.
 
 `message` is the message's ID. An app that makes its own, e.g. a UUID, and
 sends again with the same one after an error, doesn't get it answered

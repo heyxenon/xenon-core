@@ -68,6 +68,7 @@ type Xenon struct {
 	agent    *thinking.Agent      // nil until the model loads
 	local    *thinking.LocalModel // set when the model runs on this device
 	agentErr error                // why agent is nil
+	chosen   int                  // how many models were chosen, the last one in place or loading
 	buddy    *control.Buddy
 
 	controller *control.Controller
@@ -145,7 +146,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		// A local model can take minutes to download and load, and a bad model
 		// setting shouldn't block the network, so load it in the background.
 		x.agentErr = errors.New("model is still loading")
-		go x.load(d.Model)
+		go x.load(d.Model, x.choose())
 	}
 	x.answered = make(chan struct{})
 	go func() {
@@ -153,28 +154,6 @@ func New(settings string, host Host) (*Xenon, error) {
 		x.chats.Run(ctx)
 	}()
 	return x, nil
-}
-
-// load loads the model m and sends "model", with "error" if it failed.
-func (x *Xenon) load(m thinking.Model) {
-	agent, local, err := x.newAgent(m)
-	x.mu.Lock()
-	stopped := x.ctx.Err() != nil
-	if !stopped {
-		x.agent, x.local, x.agentErr = agent, local, err
-	}
-	x.mu.Unlock()
-	if stopped {
-		if local != nil {
-			local.Close()
-		}
-		return
-	}
-	state := map[string]string{}
-	if err != nil {
-		state["error"] = err.Error()
-	}
-	x.send("model", state)
 }
 
 // newAgent is an agent that answers with m, and the local model it runs
@@ -392,6 +371,8 @@ func (x *Xenon) Call(name, args string) (string, error) {
 			return "", err
 		}
 		return reply(thinking.Quants(x.ctx, in.Repo))
+	case "model":
+		return x.useModel(args)
 	case "chats":
 		return reply(x.chats.List(x.ctx))
 	case "history":

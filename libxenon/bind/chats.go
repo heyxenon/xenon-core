@@ -1,13 +1,10 @@
 package bind
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/chats"
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
@@ -97,16 +94,6 @@ func (x *Xenon) leave(node *network.Node, args string) error {
 		return err
 	}
 	return x.forget(node)
-}
-
-// thinker is this device's agent, or why it has none.
-func (x *Xenon) thinker() (chats.Agent, error) {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	if x.agent == nil {
-		return nil, cmp.Or(x.agentErr, errors.New("no model configured"))
-	}
-	return x.agent, nil
 }
 
 // deviceName is this device's name on the network, or "" until it has
