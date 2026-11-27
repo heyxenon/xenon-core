@@ -34,8 +34,12 @@ const (
 	userID  = "user"
 )
 
-//go:embed persona.md
-var persona string
+var (
+	//go:embed persona.md
+	persona string
+	//go:embed persona-small.md
+	personaSmall string // for local models
+)
 
 var errIdle = errors.New("model stopped responding")
 
@@ -46,7 +50,7 @@ type Agent struct {
 	runner *runner.Runner
 }
 
-// New returns an Agent for c.Model.
+// New returns an Agent for c.Model; NewLocal is for local models.
 func New(c Config) (*Agent, error) {
 	p, m, err := find(c.Model)
 	if err != nil {
@@ -56,12 +60,12 @@ func New(c Config) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newAgent(c, llm, gen, int(m.ContextWindow))
+	return newAgent(c, llm, gen, int(m.ContextWindow), persona)
 }
 
 // newAgent takes the model's context window, which sizes compaction and
 // picks the tools the model gets.
-func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window int) (*Agent, error) {
+func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window int, prompt string) (*Agent, error) {
 	kept := &pictures{}
 	client := mcp.NewClient(&mcp.Implementation{Name: appName}, nil)
 	client.AddSendingMiddleware(kept.keep)
@@ -80,7 +84,7 @@ func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window 
 		Toolsets:              []tool.Toolset{tools},
 		BeforeModelCallbacks:  []llmagent.BeforeModelCallback{kept.show},
 		// Instruction would treat {braces} as template variables.
-		InstructionProvider: func(agent.ReadonlyContext) (string, error) { return persona, nil },
+		InstructionProvider: func(agent.ReadonlyContext) (string, error) { return prompt, nil },
 	})
 	if err != nil {
 		return nil, err
