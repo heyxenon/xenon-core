@@ -5,7 +5,6 @@ import (
 	"context"
 	_ "embed"
 	"errors"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,9 +12,6 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/ncruces/go-sqlite3/gormlite"
-	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
@@ -27,6 +23,8 @@ import (
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/adk/v2/tool/mcptoolset"
 	"google.golang.org/genai"
+
+	"github.com/heyxenon/xenon/libxenon/internal/sqlite"
 )
 
 const (
@@ -92,7 +90,7 @@ func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window 
 	if err := os.MkdirAll(c.Dir, 0o700); err != nil {
 		return nil, err
 	}
-	db, err := openChats(c.Dir)
+	db, err := sqlite.Open(filepath.Join(c.Dir, "chats.db"))
 	if err != nil {
 		return nil, err
 	}
@@ -118,30 +116,6 @@ func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window 
 		return nil, err
 	}
 	return &Agent{config: c, chats: chats, runner: r}, nil
-}
-
-// openChats opens chats.db in dir, making it if there is none.
-func openChats(dir string) (*gorm.DB, error) {
-	// gormlite's SQLite reaches files through Go's os package; drivers built
-	// on modernc make raw calls such as lstat, which Android kills on x86_64.
-	// ADK logs "record not found" for every new chat.
-	return gorm.Open(gormlite.Open(sqliteURI(filepath.Join(dir, "chats.db"))), &gorm.Config{Logger: logger.Discard})
-}
-
-// sqliteSettings are how chats.db is opened:
-//   - A turn and a rename may write at once. Taking the write lock as each
-//     transaction begins, rather than on its first write, lets the second
-//     wait for the first, up to 5 seconds, instead of failing.
-//   - Times are kept as microseconds since 1970. ADK orders a chat's events
-//     by time as the database holds it, and text times, such as RFC 3339
-//     with its fractions cut short, don't sort as the times do.
-const sqliteSettings = "_pragma=busy_timeout(5000)&_txlock=immediate&_timefmt=unixepoch_micro"
-
-// sqliteURI is the file: URI that opens the database at path with
-// sqliteSettings, which the driver reads only from a file: URI. It has no
-// "//", so a path on Windows stays C:/… rather than becoming /C:/….
-func sqliteURI(path string) string {
-	return (&url.URL{Scheme: "file", OmitHost: true, Path: filepath.ToSlash(path), RawQuery: sqliteSettings}).String()
 }
 
 // Ask sends text to chat and streams the reply parts to onParts. It returns

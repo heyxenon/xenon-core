@@ -9,10 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ncruces/go-sqlite3/gormlite"
 	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 
+	"github.com/heyxenon/xenon/libxenon/internal/sqlite"
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
@@ -51,7 +50,7 @@ type pairing struct {
 // with. radio has the app's Bluetooth do an op and self has the app press on
 // this device; each returns when it is done.
 func NewBuddy(node *network.Node, dir string, radio func(Op) error, self func(Input) error) (*Buddy, error) {
-	db, err := gorm.Open(gormlite.Open(filepath.Join(dir, "control.db")), &gorm.Config{Logger: logger.Discard})
+	db, err := sqlite.Open(filepath.Join(dir, "control.db"))
 	if err != nil {
 		return nil, err
 	}
