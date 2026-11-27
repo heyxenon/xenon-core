@@ -55,8 +55,13 @@ func (x *Xenon) useModel(args string) (string, error) {
 	}
 	var agent *thinking.Agent
 	if who.Name != "" {
+		typed := who.Key
+		who.Model = x.withSavedKey(who.Model)
 		var err error
 		if agent, _, err = x.newAgent(who.Model); err != nil {
+			return "", err
+		}
+		if err := x.keepKey(who.Provider, typed); err != nil {
 			return "", err
 		}
 	}
@@ -65,6 +70,27 @@ func (x *Xenon) useModel(args string) (string, error) {
 	x.tellStatus()
 	x.tellSources()
 	return "{}", nil
+}
+
+// withSavedKey gives m the key kept for its cloud provider when the app sent
+// none, so the app never keeps keys itself.
+func (x *Xenon) withSavedKey(m thinking.Model) thinking.Model {
+	if m.Key == "" && m.Provider != "" && m.Provider != thinking.Local {
+		m.Key, _ = x.host.Secret(m.Provider)
+	}
+	return m
+}
+
+// keepKey keeps a key the person typed for a cloud provider, once its model
+// works, under the provider's ID, where the sources find it.
+func (x *Xenon) keepKey(provider, key string) error {
+	if key == "" || provider == thinking.Local {
+		return nil
+	}
+	if err := x.host.SetSecret(provider, key); err != nil {
+		return &words.Word{Key: "model.key_save_failed", Args: words.Args{"why": err.Error()}}
+	}
+	return nil
 }
 
 // choose keeps m as the model chosen last and counts it, so a slow load

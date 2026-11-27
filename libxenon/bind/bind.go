@@ -166,7 +166,8 @@ func New(settings string, host Host) (*Xenon, error) {
 		// A local model can take minutes to download and load, and a bad model
 		// setting shouldn't block the network, so load it in the background.
 		x.agentErr = errors.New("model is still loading")
-		go x.load(d.Model.Model, x.choose(d.Model.Model))
+		m := x.withSavedKey(d.Model.Model)
+		go x.load(m, x.choose(m))
 	}
 	x.answered = make(chan struct{})
 	go func() {

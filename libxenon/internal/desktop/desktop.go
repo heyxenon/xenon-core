@@ -38,7 +38,13 @@ func (Host) Secret(name string) (string, error) {
 	return secret, err
 }
 
-// SetSecret keeps secret under name.
+// SetSecret keeps secret under name, or forgets name's secret when secret is "".
 func (Host) SetSecret(name, secret string) error {
+	if secret == "" {
+		if err := keyring.Delete(service, name); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+			return err
+		}
+		return nil
+	}
 	return keyring.Set(service, name, secret)
 }
