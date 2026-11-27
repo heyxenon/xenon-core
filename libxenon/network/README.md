@@ -43,6 +43,64 @@ a device goes offline ──► dropGone forgets its state; back online, it tell
 
 - One ring holds every change since the last wake-up, so a burst of changes wakes OnPeers once.
 
+## Links
+
+Every two devices that are online keep one WebSocket open between them, the link. Whatever one
+device has to tell the other goes over it the moment it happens, in order. Calls that ask for
+something and wait for the answer stay plain HTTP.
+
+```
+tsnet: a device comes online
+└─ the device whose name sorts first opens GET /link on the other
+   ├─ both send "state", then "chats"
+   ├─ each fetches the chat entries it misses (GET /chats/{chat}/events?since=)
+   └─ from then on, every change is one message
+the link closes ──► the device is offline for xenon ──► dial again while tsnet says it is online
+```
+
+| Message | Sent when | Instead of |
+|---|---|---|
+| `{"kind":"state","state":State}` | the link opens, and whenever this device's state changes | `GET` and `PUT /state` |
+| `{"kind":"chats","chats":[Summary]}` | the link opens | `GET /chats`, `POST /chats/pull` |
+| `{"kind":"chat","chat","updated"}` | a chat gets new entries | `POST /chats/{chat}/news` |
+| `{"kind":"step","chat","parts"}` | a reply is being written | `POST /chats/{chat}/step` |
+
+- One link carries one device's messages in order, so a reply's last words can't arrive after the
+  reply itself.
+- A device is online for xenon while its link is open, not whenever tsnet last heard from it.
+
+What stays HTTP, because it asks and waits for an answer, or carries a lot:
+
+| Route | Why |
+|---|---|
+| `GET /chats/{chat}/events?since=` | a chat's entries can be large |
+| `POST /chats/{chat}/messages`, `POST /chats/{chat}/stop`, `DELETE /chats/{chat}/queue/{message}` | the device running the chat answers yes or why not |
+| `POST /screen` | a WebRTC offer, answered by the device that shares |
+| `POST /pair/{target}`, `POST /forget/{target}` | waits for the person on both devices |
+| `GET /press/{target}` | its own WebSocket, to a device or through its buddy |
+| `/mcp` | the model's tools, in MCP's own protocol |
+
+### Removing a device
+
+`State.Removed` lists the devices this device removed. Every device refuses links and calls from a
+device that any device removed. A removed device that comes online and sees itself in a link's
+state leaves the network by itself. No server is involved.
+
+`State.DeviceID` is a hash of the device's stable ID (Android's `ANDROID_ID`, a UUID in the Apple
+keychain, the Mac's hardware UUID, Windows' `MachineGuid`, Linux's `/etc/machine-id`). When two
+devices have the same one, the one that joined earlier counts as removed, so reinstalling xenon
+leaves no copy behind.
+
+### Why links
+
+- **All HTTP**, as before: a device can't push, so chats needed a "news" call followed by a "pull",
+  replies needed rules for words arriving late, and a device stayed online until tsnet noticed it
+  had gone.
+- **Everything over the link**, calls too: every call would need an ID to match its answer, its
+  own timeout, and a big chat history would hold up everything behind it. That is HTTP, rebuilt.
+- **Server-sent events** instead of a WebSocket: they go one way, so two devices would need two
+  streams; presses already use a WebSocket, with `github.com/coder/websocket`.
+
 ## For the features
 
 | Name | File | What it does |
