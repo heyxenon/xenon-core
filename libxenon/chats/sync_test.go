@@ -16,6 +16,7 @@ import (
 	"tailscale.com/tstest/integration/testcontrol"
 
 	"github.com/heyxenon/xenon/libxenon/internal/nettest"
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
@@ -140,6 +141,12 @@ func (d *device) join(t *testing.T, control *testcontrol.Server) {
 	}
 	d.Join(context.Background(), node, testPort)
 	node.OnPeers(d.SeePeers)
+}
+
+// isWord reports whether err is the word key.
+func isWord(err error, key string) bool {
+	var w *words.Word
+	return errors.As(err, &w) && w.Key == key
 }
 
 // said lists the texts of what chat holds on d.
@@ -344,14 +351,14 @@ func TestLeavingKeepsTheChats(t *testing.T) {
 	ctx := t.Context()
 	signedOut := func() error { return nil }
 	alone := newDevice(t, "alone")
-	if err := alone.Leave(ctx, false, signedOut); err == nil || !strings.Contains(err.Error(), "no other device") {
+	if err := alone.Leave(ctx, false, signedOut); err == nil || !isWord(err, "leave.no_one_online") {
 		t.Errorf("leaving alone gave %v", err)
 	}
 	waiting := Queued{ID: "m1", Chat: "c1", Text: "hi", Arrived: time.Now().UTC()}
 	if err := alone.db.Create(&waiting).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := alone.Leave(ctx, false, signedOut); err == nil || !strings.Contains(err.Error(), "being answered") {
+	if err := alone.Leave(ctx, false, signedOut); err == nil || !isWord(err, "leave.busy") {
 		t.Errorf("leaving with a message waiting gave %v", err)
 	}
 

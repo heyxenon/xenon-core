@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -13,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
@@ -139,8 +139,8 @@ func (c *Chats) Leave(ctx context.Context, anyway bool, signOut func() error) er
 	if err == nil && !anyway {
 		err = c.nothingWaits(ctx)
 	}
-	if err == nil {
-		err = signOut()
+	if err == nil && signOut() != nil {
+		err = &words.Word{Key: "leave.couldnt_sign_out"}
 	}
 	if err != nil {
 		c.setLeaving(false)
@@ -158,19 +158,22 @@ func (c *Chats) nothingWaits(ctx context.Context) error {
 		return err
 	}
 	if queued > 0 {
-		return errors.New("messages are still being answered here")
+		return errAnswering
 	}
 	return nil
 }
 
-var errLeaving = errors.New("this device is leaving the network")
+var (
+	errLeaving   error = &words.Word{Key: "chat.device_leaving"}
+	errAnswering error = &words.Word{Key: "leave.busy"}
+)
 
 // handOver has each peer online catch up with this device, after stopping
 // any turn it runs.
 func (c *Chats) handOver(ctx context.Context, anyway bool) error {
 	if !anyway {
 		if c.runningAny() {
-			return errors.New("messages are still being answered here")
+			return errAnswering
 		}
 		if err := c.nothingWaits(ctx); err != nil {
 			return err
@@ -184,7 +187,7 @@ func (c *Chats) handOver(ctx context.Context, anyway bool) error {
 		if anyway {
 			return nil
 		}
-		return errors.New("no other device is online to keep the chats")
+		return &words.Word{Key: "leave.no_one_online"}
 	}
 	var mu sync.Mutex
 	var errs []error
@@ -196,7 +199,7 @@ func (c *Chats) handOver(ctx context.Context, anyway bool) error {
 		}
 	})
 	if len(errs) > 0 && !anyway {
-		return fmt.Errorf("the other devices didn't take this device's chats: %w", errors.Join(errs...))
+		return &words.Word{Key: "leave.not_copied"}
 	}
 	return nil
 }
@@ -261,7 +264,14 @@ type refusal struct {
 	peer, why string
 }
 
-func (r *refusal) Error() string { return r.peer + ": " + r.why }
+// Error is the peer's word as it is, for the app to say, or else its plain
+// answer with its name.
+func (r *refusal) Error() string {
+	if words.Of(r.why) != nil {
+		return r.why
+	}
+	return r.peer + ": " + r.why
+}
 
 // each calls do for every peer at once, and waits for them all.
 func each(peers []string, do func(peer string)) {

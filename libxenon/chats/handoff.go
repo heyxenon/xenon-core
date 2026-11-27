@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"google.golang.org/adk/v2/session"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 const (
@@ -75,7 +77,7 @@ func (c *Chats) deliver(ctx context.Context, m Queued) error {
 	case answer.Yours:
 		return c.takeOver(ctx, net, runner, answer, m)
 	}
-	return fmt.Errorf("%s doesn't run this chat and can't say who does", runner)
+	return &words.Word{Key: "chat.no_runner"}
 }
 
 // takeOver takes on m's chat, which runner handed over: this device first
@@ -86,7 +88,7 @@ func (c *Chats) takeOver(ctx context.Context, net *peers, runner string, answer 
 		return fmt.Errorf("%s handed this chat over without its copy of it", runner)
 	}
 	if err := c.catchUp(ctx, net, runner, *answer.Summary); err != nil {
-		return fmt.Errorf("couldn't catch up with %s's copy of the chat: %w", runner, err)
+		return &words.Word{Key: "chat.couldnt_catch_up", Args: words.Args{"device": runner}}
 	}
 	return c.takeOn(ctx, m, runner)
 }
@@ -122,7 +124,7 @@ func (c *Chats) runnerOrQueue(ctx context.Context, m Queued) (string, error) {
 // no other model starts answering by itself.
 func (c *Chats) takeOnFor(ctx context.Context, m Queued, away string) error {
 	if c.thinkOn() != "" {
-		return fmt.Errorf("%s is offline", away)
+		return &words.Word{Key: "chat.offline", Args: words.Args{"device": away}}
 	}
 	return c.takeOn(ctx, m, away)
 }
@@ -132,12 +134,14 @@ func (c *Chats) takeOnFor(ctx context.Context, m Queued, away string) error {
 func (c *Chats) takeOn(ctx context.Context, m Queued, runner string) error {
 	if !c.canRun() {
 		if runner == "" || runner == c.config.Device() {
-			return errors.New("this device has no model to answer with")
+			return errNothingAnswers
 		}
-		return fmt.Errorf("%s is away, and this device has no model to answer with", runner)
+		return &words.Word{Key: "chat.away_nothing_answers", Args: words.Args{"device": runner}}
 	}
 	return c.queueHere(ctx, m)
 }
+
+var errNothingAnswers error = &words.Word{Key: "model.nothing_answers"}
 
 // canRun reports whether this device has a model to answer with.
 func (c *Chats) canRun() bool {
@@ -172,7 +176,7 @@ func (c *Chats) receive(ctx context.Context, from string, h Handoff) (HandedOff,
 	defer c.handing.Unlock()
 	chat := h.Message.Chat
 	if gone, err := c.deleted(ctx, chat); err != nil || gone {
-		return HandedOff{}, cmp.Or(err, errors.New("that chat was deleted"))
+		return HandedOff{}, cmp.Or(err, errDeleted)
 	}
 	last, _, err := c.lastEvent(ctx, chat)
 	if err != nil {

@@ -116,7 +116,7 @@ func TestThinkingOnAnotherDevice(t *testing.T) {
 	}
 
 	mac.node.Close()
-	if _, err := phone.Send(ctx, chat, "and tomorrow?", ""); err == nil || !strings.Contains(err.Error(), "mac is offline") {
+	if _, err := phone.Send(ctx, chat, "and tomorrow?", ""); err == nil || !isWord(err, "chat.offline") {
 		t.Fatalf("with the mac away, sending says %v", err)
 	}
 	if queue, _ := phone.localQueue(ctx, chat); len(queue) > 0 {

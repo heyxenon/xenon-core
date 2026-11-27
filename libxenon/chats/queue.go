@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"gorm.io/gorm/clause"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 // Queued is a message waiting for its chat's next turn.
@@ -22,6 +24,8 @@ type Queued struct {
 }
 
 func (Queued) TableName() string { return "queue" }
+
+var errDeleted error = &words.Word{Key: "chat.deleted"}
 
 // maxText bounds a message's text: far more than anyone types, and little
 // enough that news of a queue of them stays well under what a device takes.
@@ -38,10 +42,10 @@ type Sent struct {
 // sending it again after an error doesn't get it answered twice.
 func (c *Chats) Send(ctx context.Context, chat, text, message string) (Sent, error) {
 	if strings.TrimSpace(text) == "" {
-		return Sent{}, errors.New("there is nothing to send")
+		return Sent{}, &words.Word{Key: "chat.nothing_to_send"}
 	}
 	if len(text) > maxText {
-		return Sent{}, errors.New("that message is too long; keep it under 64 KB")
+		return Sent{}, &words.Word{Key: "chat.too_long"}
 	}
 	if message == "" {
 		message = rand.Text()
@@ -52,7 +56,7 @@ func (c *Chats) Send(ctx context.Context, chat, text, message string) (Sent, err
 		chat = hashedID("chat/" + message)
 	}
 	if gone, err := c.deleted(ctx, chat); err != nil || gone {
-		return Sent{}, cmp.Or(err, errors.New("that chat was deleted"))
+		return Sent{}, cmp.Or(err, errDeleted)
 	}
 	m := Queued{ID: message, Chat: chat, Text: text, From: c.config.Device(), Arrived: time.Now().UTC()}
 	if err := c.deliver(ctx, m); err != nil {
@@ -147,7 +151,7 @@ func (c *Chats) Unqueue(ctx context.Context, chat, message string) error {
 	return net.call(ctx, peer, "DELETE", "/chats/"+chat+"/queue/"+message, nil, nil)
 }
 
-var errNotWaiting = errors.New("that message isn't waiting")
+var errNotWaiting error = &words.Word{Key: "chat.not_waiting"}
 
 func (c *Chats) unqueueHere(ctx context.Context, chat, message string) error {
 	if err := c.dropQueued(ctx, chat, message); err != nil {
@@ -162,7 +166,7 @@ func (c *Chats) dropQueued(ctx context.Context, chat, message string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.answering(message) {
-		return errors.New("that message is being answered")
+		return &words.Word{Key: "chat.being_answered"}
 	}
 	removed := c.db.WithContext(ctx).Where("id = ? AND chat = ?", message, chat).Delete(&Queued{})
 	if removed.Error != nil {

@@ -21,6 +21,8 @@ import (
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/adk/v2/tool/mcptoolset"
 	"google.golang.org/genai"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 // AppName and UserID are what ADK files the chats under, the app and the
@@ -37,7 +39,7 @@ var (
 	personaSmall string // for local models
 )
 
-var errIdle = errors.New("model stopped responding")
+var errIdle = &words.Word{Key: "chat.model_silent"}
 
 // ErrStopped is the cause to cancel a turn's context with when a person
 // stops it: unlike any other cause, it keeps the reply's text so far as a
