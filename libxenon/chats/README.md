@@ -4,7 +4,8 @@ Chats belong to the network. Every device keeps a copy of every chat, and any
 device can send to any chat. A turn of a chat runs on one device at a time:
 - **The chat's turn is running, or messages wait for it:** the message waits
   on that device, for that device's next turn.
-- **The chat is idle:** the device the message was sent from runs it.
+- **The chat is idle:** the device the message was sent from runs it, or
+  the device that one thinks on (see Who answers).
 - **The running device can't be reached within 10 seconds:** the sender
   takes the chat on.
 
@@ -30,14 +31,7 @@ Fields marked `?` are left out when empty.
 | `rename` | `{"chat","title"}` | `{}` |
 | `delete` | `{"chat"}` | `{}`; deletes the chat on every device |
 | `leave` | `{"anyway"?}` | `{}`; see Leaving |
-| `model` | `{"provider","name","key"}` | `{}`; see below |
-
-`model` takes the model this device answers with from now on, or `{}` for
-none, and answers `{}`. It takes effect at once, with no restart: a turn
-already running ends with the model it began with, and messages that waited
-for a model are answered. When the model can't be used, e.g. its key is
-missing, `model` fails and the model before stays. The app keeps the model
-and passes it to `New` as `"model"` the next time it starts.
+| `model` | `Who` | `{}`; see Who answers |
 
 `message` is the message's ID. An app that makes its own, e.g. a UUID, and
 sends again with the same one after an error, doesn't get it answered
@@ -49,8 +43,11 @@ the chat, so call it off the UI thread. It fails when:
 - the text is blank, or over 64 KB;
 - the chat was deleted;
 - the device is leaving the network;
-- this device has no model and the message needs one here: a new chat, an
-  idle chat, or a chat whose device is away;
+- this device has no model, thinks on no other device, and the message
+  needs a model here: a new chat, an idle chat, or a chat whose device is
+  away;
+- this device thinks on another device, and the device the message must go
+  to can't be reached: it fails with "{device} is offline";
 - the device that runs the chat refuses it, e.g. because it is leaving;
 - the device that runs the chat handed it on and the next one can't say who
   runs it, a short race. Sending again works.
@@ -64,6 +61,7 @@ event.
 ## Shapes
 
 ```
+Who     {"provider"?, "name"?, "key"?, "thinkOn"?}
 Chat    {"id", "title", "updated", "turn"?}
 Entry   {"id", "author", "at", "device", "parts", "stopped"?}
 Queued  {"id", "chat", "text", "from", "arrived"}
@@ -137,6 +135,47 @@ Turn    {"chat", "device", "state", "error"?}
 | `stopped` | Someone stopped it, or its device lost it while away. What it stored stays, and the reply it was writing, if any, comes first as an entry with `"stopped":true` (with `error` set if that couldn't be kept); when the chat's last entry is that one, it already says the turn stopped. |
 | `failed` | It ended with `error`. When the model refused or failed, its messages stay in the history, and the next message's turn answers them too. When there was no model, they stay in the queue. |
 | `away` | The device running it went off the network. When it comes back, the next state is how that turn is, or `stopped` if the device lost it. Meanwhile another device may take the chat on. |
+
+## Who answers
+
+Each device answers chats with a model of its own, or thinks on another
+device: then the chats it would answer itself go to that device, which
+answers them with its model. A device that thinks on another needs no model
+of its own.
+
+`model` takes `Who`, who answers from now on, and the app passes the same
+`Who` to `New` as `"model"` the next time it starts:
+- `{"provider","name","key"}`: this device's own model, from `models`;
+- `{"provider":"local","name"}`: a model that runs on this device, with no
+  key, `name` as `quants` gives it;
+- `{"thinkOn":"mac"}`: the device named `mac` answers. Send the device's
+  own model with it too, if it keeps one: `model` replaces the whole `Who`;
+- `{}`: nothing answers yet.
+
+It takes effect at once, with no restart: a turn already running ends with
+the model it began with, and messages that waited for a model are answered.
+When the model can't be used, e.g. its key is missing, `model` fails and who
+answered before still does. A local model, and the model `New` is given,
+load in the background, since a local one can take minutes: `model`
+answers at once, who answered before answers meanwhile, and the event
+`model`, `{}` or `{"error"}`, says when the new one is in place or why it
+isn't. A local model that is replaced is closed.
+
+Each device's state, in the `state` and `peers` events, has `model`: the ID
+of the model it answers with, as `models` lists it, or `""` when it has
+none. Only a device whose `model` isn't `""` can be thought on.
+
+While this device thinks on another:
+- A new chat, or an idle chat this device ran last, goes to that device,
+  which runs it from then on. Its turns still use this device's tools
+  through `use_device`.
+- A chat another device runs still goes to the device that runs it.
+- When the device it must go to can't be reached within 10 seconds, `send`
+  fails with "{device} is offline", and no other model answers instead.
+  Offer to wait for it, to think on another device, or to choose who
+  answers.
+- Thinking on doesn't chain: the device thought on answers with its own
+  model, or refuses the message when it has none.
 
 ## Leaving
 
