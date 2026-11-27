@@ -13,6 +13,8 @@ import (
 	"github.com/pion/rtp/codecs"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media/samplebuilder"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 // Watch starts watching device's screen, replacing an earlier watch of it:
@@ -81,6 +83,9 @@ func (s *Screen) offer(ctx context.Context, device string, size int, pc *webrtc.
 	}
 	req, _ := http.NewRequestWithContext(ctx, "POST", s.node.URL(device, path), bytes.NewReader(body))
 	resp, err := s.node.HTTPClient().Do(req)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return &words.Word{Key: "watching.not_answering", Args: words.Args{"device": device}}
+	}
 	if err != nil {
 		return err
 	}
