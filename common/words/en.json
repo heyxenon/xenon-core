@@ -211,7 +211,7 @@
     "label": "xenon remote control",
     "mac_about": "Let your devices control this Mac.",
     "mac_turn_on_line": "Remote control",
-    "next": "Next, turn on xenon remote control.",
+    "next": "Next, turn on xenon.",
     "open_app_info": "Open App info",
     "restricted": "App info › ⋮ › Allow restricted settings.",
     "turn_on_line": "Remote control",
@@ -415,7 +415,8 @@
     "unsupported": "Add a shortcut that runs xenon in keyboard settings."
   },
   "accessibility": {
-    "description": "Reads and taps your screen."
+    "description": "Reads and taps your screen.",
+    "description_remote": "Reads and taps your screen. Your devices can control and watch it."
   },
   "screen": {
     "service": "xenon tools"
