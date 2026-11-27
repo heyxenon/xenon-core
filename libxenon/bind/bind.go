@@ -53,13 +53,15 @@ type Xenon struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	tools    *mcp.Server
-	agent    *thinking.Agent // nil if no model is set or it failed to load
-	agentErr error
+	tools *mcp.Server
 
-	mu    sync.Mutex
-	net   *network.Node // nil until Start joins
-	buddy *control.Buddy
+	mu       sync.Mutex
+	net      *network.Node        // nil until Start joins
+	up       chan struct{}        // closed once Start joins
+	agent    *thinking.Agent      // nil until the model loads
+	local    *thinking.LocalModel // set when the model runs on this device
+	agentErr error                // why agent is nil
+	buddy    *control.Buddy
 
 	controller *control.Controller
 	screen     *screen.Screen
@@ -75,6 +77,7 @@ type device struct {
 	Hostname string `json:"hostname"`
 	network.State
 	Zone  string         `json:"zone"`
+	Libs  string         `json:"libs"` // where the app ships llama.cpp, if it does
 	Model thinking.Model `json:"model"`
 	Tools []string       `json:"tools"` // what this app runs, from the tools folder
 }
@@ -98,7 +101,7 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
+	x := &Xenon{host: host, config: c.Network, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, up: make(chan struct{}), toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
 	x.tools, err = tools.Server(tools.Device{
 		Platform: d.Platform,
 		AppTools: d.Tools,
@@ -128,22 +131,90 @@ func New(settings string, host Host) (*Xenon, error) {
 		return nil, err
 	}
 	if d.Model.Name != "" {
-		// A bad model setting shouldn't block the network; report it on the first ask.
-		x.agent, x.agentErr = x.newAgent(c.Thinking, d)
+		// A local model can take minutes to download and load, and a bad model
+		// setting shouldn't block the network, so load it in the background.
+		x.agentErr = errors.New("model is still loading")
+		go x.load(c.Thinking, d)
 	}
 	return x, nil
 }
 
-func (x *Xenon) newAgent(c thinking.Config, d device) (*thinking.Agent, error) {
+// load loads the model and sends "model", with "error" if it failed.
+func (x *Xenon) load(c thinking.Config, d device) {
+	agent, local, err := x.newAgent(c, d)
+	x.mu.Lock()
+	stopped := x.ctx.Err() != nil
+	if !stopped {
+		x.agent, x.local, x.agentErr = agent, local, err
+	}
+	x.mu.Unlock()
+	if stopped {
+		if local != nil {
+			local.Close()
+		}
+		return
+	}
+	state := map[string]string{}
+	if err != nil {
+		state["error"] = err.Error()
+	}
+	x.send("model", state)
+}
+
+func (x *Xenon) newAgent(c thinking.Config, d device) (*thinking.Agent, *thinking.LocalModel, error) {
 	zone, err := time.LoadLocation(d.Zone)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	c.Dir, c.Zone, c.Model = d.Dir, zone, d.Model
 	c.Tools = ownTools{x}
 	c.EssentialTools = tools.Names(tools.Essential)
 	c.StandardTools = tools.Names(tools.Essential, tools.Standard)
-	return thinking.New(c)
+	if d.Model.Provider != thinking.Local {
+		agent, err := thinking.New(c)
+		return agent, nil, err
+	}
+	return x.newLocalAgent(c, d)
+}
+
+// newLocalAgent serves the local model on the network, so the other devices
+// can use it too; this device reaches it the same way, once it has joined.
+func (x *Xenon) newLocalAgent(c thinking.Config, d device) (*thinking.Agent, *thinking.LocalModel, error) {
+	local, err := thinking.LoadLocal(x.ctx, thinking.LocalSource{Dir: d.Dir, Libs: d.Libs, Model: d.Model.Name})
+	if err != nil {
+		return nil, nil, err
+	}
+	select {
+	case <-x.up:
+	case <-x.ctx.Done():
+		local.Close()
+		return nil, nil, x.ctx.Err()
+	}
+	x.mu.Lock()
+	node := x.net
+	x.mu.Unlock()
+	agent, err := thinking.NewLocal(c, thinking.Served{
+		Model:  local,
+		URL:    fmt.Sprintf("http://%s:%d/v1", node.Name, x.config.PeerPort),
+		Client: node.HTTPClient(),
+	})
+	if err != nil {
+		local.Close()
+		return nil, nil, err
+	}
+	return agent, local, nil
+}
+
+// serveModel answers other devices, and this one, with the local model.
+func (x *Xenon) serveModel(w http.ResponseWriter, r *http.Request) {
+	x.mu.Lock()
+	local := x.local
+	x.mu.Unlock()
+	if local == nil {
+		http.Error(w, "No model runs on this device.", http.StatusNotFound)
+		return
+	}
+	local.ServeHTTP(w, r)
 }
 
 // SetBuddy says whether this device can be another device's Bluetooth
@@ -210,6 +281,7 @@ func (x *Xenon) Start() error {
 	routes.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return x.tools },
 		&mcp.StreamableHTTPOptions{Stateless: true}))
 	routes.HandleFunc("PUT /files/{name}", x.receive)
+	routes.HandleFunc("POST /v1/chat/completions", x.serveModel)
 	if err := node.Serve(routes); err != nil {
 		node.Close()
 		return err
@@ -225,6 +297,7 @@ func (x *Xenon) Start() error {
 	app := x.config.State // what the app set while joining, not the buddy's own fields
 	node.SetState(func(s *network.State) { s.Buddy, s.Presses = app.Buddy, app.Presses })
 	x.mu.Unlock()
+	close(x.up)
 
 	x.send("up", node)
 	node.OnPeers(func(peers []network.Peer) {
@@ -254,6 +327,9 @@ func (x *Xenon) Stop() {
 	x.screen.Close()
 	x.net.Close()
 	x.buddy.Close()
+	if x.local != nil {
+		x.local.Close()
+	}
 }
 
 // Call runs one named call with JSON in and JSON out.
@@ -262,8 +338,19 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	case "result":
 		return x.result(args)
 	case "models":
-		body, err := json.Marshal(thinking.Models())
-		return string(body), err
+		return reply(thinking.Models(), nil)
+	case "search_models": // {"query":"qwen"} gives GGUF repos on Hugging Face
+		var in struct{ Query string }
+		if err := json.Unmarshal([]byte(args), &in); err != nil {
+			return "", err
+		}
+		return reply(thinking.SearchModels(x.ctx, in.Query))
+	case "quants": // {"repo":"unsloth/Qwen3.5-0.8B-GGUF"} gives local model names, e.g. "unsloth/Qwen3.5-0.8B-GGUF:Q4_0"
+		var in struct{ Repo string }
+		if err := json.Unmarshal([]byte(args), &in); err != nil {
+			return "", err
+		}
+		return reply(thinking.Quants(x.ctx, in.Repo))
 	case "ask":
 		return x.ask(args)
 	case "stop":
@@ -332,6 +419,15 @@ func (x *Xenon) radio(op control.Op) error {
 func (x *Xenon) press(in control.Input) error {
 	body, _ := json.Marshal(in)
 	return x.host.Press(string(body))
+}
+
+// reply is a call's answer: v as JSON, unless err.
+func reply(v any, err error) (string, error) {
+	if err != nil {
+		return "", err
+	}
+	body, err := json.Marshal(v)
+	return string(body), err
 }
 
 func (x *Xenon) send(topic string, v any) {

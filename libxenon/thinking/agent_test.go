@@ -72,7 +72,7 @@ func ask(t *testing.T, a *Agent, text string) (string, error) {
 
 func TestChatSurvivesRestart(t *testing.T) {
 	c := testConfig(t)
-	a, err := newAgent(c, &fake{}, nil, 10000)
+	a, err := newAgent(c, &fake{}, nil, 10000, persona)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestChatSurvivesRestart(t *testing.T) {
 	}
 
 	llm := &fake{}
-	again, err := newAgent(c, llm, nil, 10000)
+	again, err := newAgent(c, llm, nil, 10000, persona)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestChatSurvivesRestart(t *testing.T) {
 func TestRetryDoesNotDuplicateMessage(t *testing.T) {
 	c := testConfig(t)
 	llm := &fake{fail: true}
-	a, err := newAgent(c, llm, nil, 10000)
+	a, err := newAgent(c, llm, nil, 10000, persona)
 	if err != nil {
 		t.Fatal(err)
 	}

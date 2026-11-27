@@ -54,7 +54,7 @@ func TestModelSeesToolPictures(t *testing.T) {
 	c := testConfig(t)
 	c.Tools = served{phone}
 	llm := &looker{}
-	a, err := newAgent(c, llm, nil, 100000)
+	a, err := newAgent(c, llm, nil, 100000, persona)
 	if err != nil {
 		t.Fatal(err)
 	}

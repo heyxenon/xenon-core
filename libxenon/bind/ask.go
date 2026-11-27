@@ -13,25 +13,26 @@ import (
 // as "step" events (genai parts) and the end as "done", with "error" unless
 // the turn succeeded or was stopped.
 func (x *Xenon) ask(args string) (string, error) {
-	if x.agent == nil {
-		return "", cmp.Or(x.agentErr, errors.New("no model configured"))
-	}
 	var in struct{ Chat, Text string }
 	if err := json.Unmarshal([]byte(args), &in); err != nil {
 		return "", err
 	}
 	x.mu.Lock()
 	defer x.mu.Unlock()
+	if x.agent == nil {
+		return "", cmp.Or(x.agentErr, errors.New("no model configured"))
+	}
 	if x.cancelAsk != nil {
 		return "", errors.New("already answering")
 	}
 	ctx, cancel := context.WithCancel(x.ctx)
 	x.cancelAsk = cancel
+	agent := x.agent
 	go func() {
 		onParts := func(parts []*genai.Part) {
 			x.send("step", map[string]any{"chat": in.Chat, "parts": parts})
 		}
-		err := x.agent.Ask(ctx, in.Chat, in.Text, onParts)
+		err := agent.Ask(ctx, in.Chat, in.Text, onParts)
 		x.mu.Lock()
 		x.cancelAsk = nil
 		x.mu.Unlock()

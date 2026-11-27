@@ -30,7 +30,7 @@ func Models() []catwalk.Provider {
 			usable = append(usable, p)
 		}
 	}
-	return usable
+	return append(usable, localModels...)
 }
 
 func find(m Model) (catwalk.Provider, catwalk.Model, error) {
