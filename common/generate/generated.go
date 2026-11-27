@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"text/template"
@@ -19,15 +20,17 @@ type generated map[string][]byte
 var owned = []string{
 	"android/shared/src/main/res/drawable/icon_*.xml",
 	"apple/Shared/Assets.xcassets/Icons/*.imageset/*",
+	"android/shared/src/main/res/values*/words.xml",
 }
 
 //go:embed templates
 var templateFiles embed.FS
 
 var templates = template.Must(template.New("").Funcs(template.FuncMap{
-	"pascal":  pascal,
-	"number":  number,
-	"seconds": seconds,
+	"pascal":    pascal,
+	"number":    number,
+	"seconds":   seconds,
+	"swiftName": swiftName,
 }).ParseFS(templateFiles, "templates/*"))
 
 // render fills in a template and keeps the result as the file at path.
@@ -114,3 +117,16 @@ func number(n float64) string { return strconv.FormatFloat(n, 'f', -1, 64) }
 
 // seconds turns milliseconds into seconds, such as 150 into 0.15.
 func seconds(milliseconds int) string { return number(float64(milliseconds) / 1000) }
+
+// swiftName puts a name in backticks when it's a Swift keyword, such as continue.
+func swiftName(name string) string {
+	if slices.Contains(swiftKeywords, name) {
+		return "`" + name + "`"
+	}
+	return name
+}
+
+var swiftKeywords = strings.Fields(`as associatedtype break case catch class continue default defer deinit do
+	else enum extension fallthrough false fileprivate for func guard if import in init inout internal is let
+	nil operator private protocol public repeat rethrows return self static struct subscript super switch
+	throw throws true try typealias var where while`)

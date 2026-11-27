@@ -1,4 +1,4 @@
-// Command generate writes every app's look, icons, logo and font from the sources in common/.
+// Command generate writes every app's look, icons, words, logo and font from the sources in common/.
 //
 // Each app's build runs it, so what it writes isn't checked in: Gradle's
 // generate task, the desktop project's Generate target, and Xcode's pre-build
@@ -8,7 +8,9 @@
 //
 // It overwrites the files it writes, so edit the sources instead. An icon is
 // a Fluent UI System Icons 20 px Regular SVG, listed with its Fluent name in
-// common/icons/icons.json.
+// common/icons/icons.json. A word is ICU MessageFormat in
+// common/words/en.json: whole sentences with {holes}, and a plural that covers
+// the whole text.
 package main
 
 import (
@@ -35,6 +37,9 @@ func run() error {
 		return err
 	}
 	if err := files.addIcons(root); err != nil {
+		return err
+	}
+	if err := files.addWords(root); err != nil {
 		return err
 	}
 	if err := files.addLogo(root); err != nil {
