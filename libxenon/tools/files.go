@@ -162,7 +162,7 @@ func plainFileError(err error, kind, given string) error {
 	case errors.Is(err, fs.ErrNotExist):
 		return fmt.Errorf("There is no %s %s.", kind, where)
 	case errors.Is(err, fs.ErrPermission):
-		return fmt.Errorf("Xenon isn't allowed to read the %s %s.", kind, where)
+		return fmt.Errorf("xenon isn't allowed to read the %s %s.", kind, where)
 	}
 	return err
 }
