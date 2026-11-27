@@ -107,6 +107,9 @@ func (d Device) deleteSkill(_ context.Context, _ *mcp.CallToolRequest, in skillN
 	if err := os.RemoveAll(folder); err != nil {
 		return nil, nil, err
 	}
+	// The app's folder goes with its last skill; Remove leaves one that isn't
+	// empty yet.
+	os.Remove(filepath.Join(d.Skills, in.App))
 	return said("Deleted the skill %s for %s.", in.Skill, in.App), nil, nil
 }
 
