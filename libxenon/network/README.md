@@ -15,8 +15,8 @@ bind.Start
 Node
 ├─ Serve(routes) on the peer port (8790), inside the network only
 │  ├─ another network's device ───────────────► 403   (WhoIs, in case the server's rules are ever wrong)
-│  ├─ GET /state, PUT /state ─────────────────► this package
-│  └─ anything else ──────────────────────────► the features: /press/ /pair/ /forget/ /screen
+│  ├─ GET /state, PUT /state ─────────────────► this package's Routes (serve.go)
+│  └─ the other packages' Routes ─────────────► /press/ /pair/ /forget/ /screen /chats /mcp
 ├─ OnRemoved: the server stops accepting it ──► Forget the keys ──► "removed" ──► the app joins again
 └─ Close (keys kept) · Leave (signs out, keys gone) · Forget (keys gone)
 ```
@@ -47,10 +47,10 @@ a device goes offline ──► dropGone forgets its state; back online, it tell
 
 | Name | File | What it does |
 |---|---|---|
-| `URL(device, path)` | serve.go | `http://s26:8790/path`, a device's peer server |
-| `HTTPClient()` | serve.go | calls the other devices through the network |
-| `Caller(r)` | serve.go | the device that made a request to Serve |
-| `ListenPacket()` | serve.go | a UDP port on this device's network address, for screen's WebRTC |
+| `URL(device, path)` | server.go | `http://s26:8790/path`, a device's peer server |
+| `HTTPClient()` | server.go | calls the other devices through the network |
+| `Caller(r)` | server.go | the device that made a request to Serve |
+| `ListenPacket()` | server.go | a UDP port on this device's network address, for screen's WebRTC |
 | `Proxy()` | proxy.go | a SOCKS5 proxy on 127.0.0.1, for apps not written in Go |
 | `Peers()` | peers.go | the other devices, online or not, each with the State it told (empty while offline) |
 

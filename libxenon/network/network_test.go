@@ -38,10 +38,12 @@ func TestTwoDevices(t *testing.T) {
 	}
 
 	// two answers on the peer port; one calls it by name.
-	err := two.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	routes := http.NewServeMux()
+	two.Routes(routes)
+	routes.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("hello " + Caller(r)))
-	}))
-	if err != nil {
+	})
+	if err := two.Serve(routes); err != nil {
 		t.Fatal(err)
 	}
 	if err := one.fetchState(ctx, two.Name); err != nil {

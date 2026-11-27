@@ -1,9 +1,12 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -281,5 +284,23 @@ func (b *Buddy) publish() error {
 		buddyFor = nil
 	}
 	b.node.SetState(func(s *network.State) { s.BuddyFor = buddyFor })
+	return nil
+}
+
+// ask has device do path for this one, e.g. "/pair/iphone" with body
+// "iPhone", and returns its error in its own words, waiting up to pairWait.
+func ask(ctx context.Context, node *network.Node, device, path, body string) error {
+	ctx, cancel := context.WithTimeout(ctx, pairWait)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "POST", node.URL(device, path), strings.NewReader(body))
+	resp, err := node.HTTPClient().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		said, _ := io.ReadAll(resp.Body)
+		return errors.New(string(bytes.TrimSpace(said)))
+	}
 	return nil
 }

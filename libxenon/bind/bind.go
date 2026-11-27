@@ -128,7 +128,6 @@ func New(settings string, host Host) (*Xenon, error) {
 		Reach:    func(device string) mcp.Transport { return toolsOn{x, device} },
 		Files:    x.files,
 		Skills:   filepath.Join(d.Dir, "skills"),
-		Send:     x.sendFile,
 		Allow:    x.allow,
 		Screens: tools.Screens{
 			StopShowing: x.stopShowing,
@@ -259,13 +258,11 @@ func (x *Xenon) Start() error {
 		return err
 	}
 	routes := http.NewServeMux()
+	node.Routes(routes)
 	buddy.Routes(routes)
 	screen.Routes(routes)
 	x.chats.Routes(routes)
-	// Stateless, so there are no sessions to keep or time out.
-	routes.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return x.tools },
-		&mcp.StreamableHTTPOptions{Stateless: true}))
-	routes.HandleFunc("PUT /files/{name}", x.receive)
+	tools.Routes(routes, x.tools)
 	if err := node.Serve(routes); err != nil {
 		node.Close()
 		return err

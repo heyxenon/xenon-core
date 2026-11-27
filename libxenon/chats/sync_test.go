@@ -135,6 +135,7 @@ func (d *device) join(t *testing.T, control *testcontrol.Server) {
 	}
 	d.node = node
 	routes := http.NewServeMux()
+	node.Routes(routes)
 	d.Routes(routes)
 	if err := node.Serve(routes); err != nil {
 		t.Fatal(err)

@@ -8,6 +8,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/tools"
 )
 
 // toolsOn reaches a device's tools: another device's over the network, this
@@ -30,7 +31,7 @@ func (t toolsOn) Connect(ctx context.Context) (mcp.Connection, error) {
 		return client.Connect(ctx)
 	}
 	return (&mcp.StreamableClientTransport{
-		Endpoint:   fmt.Sprintf("http://%s:%d/mcp", t.device, t.x.config.PeerPort),
+		Endpoint:   fmt.Sprintf("http://%s:%d%s", t.device, t.x.config.PeerPort, tools.Path),
 		HTTPClient: node.HTTPClient(),
 	}).Connect(ctx)
 }

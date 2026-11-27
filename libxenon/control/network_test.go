@@ -309,7 +309,9 @@ func TestAskBuddy(t *testing.T) {
 
 // controller is node's controller once it knows the target presses on itself.
 func controller(t *testing.T, node *network.Node, ended func(string)) *Controller {
-	if err := node.Serve(http.NotFoundHandler()); err != nil {
+	routes := http.NewServeMux()
+	node.Routes(routes)
+	if err := node.Serve(routes); err != nil {
 		t.Fatal(err)
 	}
 	for deadline := time.Now().Add(20 * time.Second); !node.StateOf("target").Presses; time.Sleep(50 * time.Millisecond) {
@@ -346,6 +348,7 @@ func take(t *testing.T, pressed chan Input, what string) Input {
 // serveOn has node answer the other devices with b's routes.
 func serveOn(t *testing.T, node *network.Node, b *Buddy) {
 	routes := http.NewServeMux()
+	node.Routes(routes)
 	b.Routes(routes)
 	if err := node.Serve(routes); err != nil {
 		t.Fatal(err)

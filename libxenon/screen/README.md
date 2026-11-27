@@ -53,11 +53,11 @@ the devices: who is watching, WebRTC, the network.
 | `StopShowing()` | share.go | sharer app, `call("stopShowing")` | closes every watcher; a device may watch again |
 | `Frame(frame, micros)` | share.go | sharer app, `ShareFrame` | one encoded frame to the track, so to every watcher |
 | `serve` | serve.go | a watcher's Go, `POST /screen` | `count` + `answer` |
-| `count(pc, watcher)` | serve.go | `serve` | keeps the watcher and tells the app "watchers"; the first one asks the app to encode |
-| `uncount(pc)` | serve.go | the connection closing or failing | forgets the watcher and tells the app "watchers"; the last one gone stops the encoding 10 s later, unless one came back |
-| `answer(pc, offer)` | serve.go | `serve` | adds the track to the connection, answers with this device's address |
-| `estimated(id, bitrate)` | serve.go | WebRTC's congestion control, as a watcher's connection is measured | keeps that watcher's estimate and tells the app the new aim when it moved 10 % or more |
-| `keyFrames(sender)` | serve.go | `answer`, one per watcher | a watcher's "lost one" (PLI, FIR) asks the app for a key frame, at most once every 500 ms |
+| `count(pc, watcher)` | share.go | `serve` | keeps the watcher and tells the app "watchers"; the first one asks the app to encode |
+| `uncount(pc)` | share.go | the connection closing or failing | forgets the watcher and tells the app "watchers"; the last one gone stops the encoding 10 s later, unless one came back |
+| `answer(pc, offer)` | share.go | `serve` | adds the track to the connection, answers with this device's address |
+| `estimated(id, bitrate)` | share.go | WebRTC's congestion control, as a watcher's connection is measured | keeps that watcher's estimate and tells the app the new aim when it moved 10 % or more |
+| `keyFrames(sender)` | share.go | `answer`, one per watcher | a watcher's "lost one" (PLI, FIR) asks the app for a key frame, at most once every 500 ms |
 | `Watch(ctx, device, size)` | watch.go | watcher app, `call("watch")` | a connection to device's screen, saying the largest picture this device shows; a second Watch of it replaces the first |
 | `Unwatch(device)` | watch.go | watcher app, `call("unwatch")` | closes that connection |
 | `offer` | watch.go | `Watch` | `POST /screen` with the offer, sets the answer; 20 s for a device that can't be reached |
