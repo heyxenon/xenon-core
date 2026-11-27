@@ -86,7 +86,7 @@ func argumentProblem(schema *jsonschema.Schema, raw json.RawMessage) string {
 			if problem := listProblem(name, property, args[name]); problem != "" {
 				return problem
 			}
-			return rule(name, property)
+			return rule(name, property, args[name])
 		}
 	}
 	return ""
@@ -149,7 +149,7 @@ func (l listItems) none() string {
 func itemProblem(label, one string, schema *jsonschema.Schema, item any) string {
 	object, ok := item.(map[string]any)
 	if !ok {
-		return rule(label, schema)
+		return rule(label, schema, item)
 	}
 	keys := slices.Sorted(maps.Keys(object))
 	switch {
@@ -160,15 +160,15 @@ func itemProblem(label, one string, schema *jsonschema.Schema, item any) string 
 	}
 	// Each entry's value against what that entry takes, e.g. text for tap.
 	for _, key := range keys {
-		value := schema.AdditionalProperties
+		want := schema.AdditionalProperties
 		if property, ok := schema.Properties[key]; ok {
-			value = property
+			want = property
 		}
-		if value != nil && !fits(value, object[key]) {
-			return fmt.Sprintf("%s's %s takes %s.", label, key, takes(value))
+		if want != nil && !fits(want, object[key]) {
+			return fmt.Sprintf("%s's %s takes %s.", label, key, takes(want, object[key]))
 		}
 	}
-	return rule(label, schema)
+	return rule(label, schema, item)
 }
 
 // fits checks one argument against its own part of the schema.
@@ -178,15 +178,18 @@ func fits(property *jsonschema.Schema, value any) bool {
 }
 
 // rule says what an argument takes, e.g. "x is 0 to 1000."
-func rule(name string, p *jsonschema.Schema) string {
-	return fmt.Sprintf("%s is %s.", name, takes(p))
+func rule(name string, p *jsonschema.Schema, value any) string {
+	return fmt.Sprintf("%s is %s.", name, takes(p, value))
 }
 
-// takes says in words what a schema allows, e.g. "0 to 1000".
-func takes(p *jsonschema.Schema) string {
+// takes says in words what a schema allows, e.g. "0 to 1000". For a value of
+// the wrong kind, such as "x" for a number, it names the kind.
+func takes(p *jsonschema.Schema, value any) string {
 	switch {
 	case len(p.Enum) > 0:
 		return oneOf(p.Enum)
+	case !fits(&jsonschema.Schema{Type: p.Type}, value):
+		return kind(p.Type)
 	case p.Minimum != nil && p.Maximum != nil:
 		return fmt.Sprintf("%v to %v", *p.Minimum, *p.Maximum)
 	case p.Minimum != nil:
@@ -194,6 +197,11 @@ func takes(p *jsonschema.Schema) string {
 	case p.Maximum != nil:
 		return fmt.Sprintf("at most %v", *p.Maximum)
 	}
+	return kind(p.Type)
+}
+
+// kind names a JSON Schema type in words, e.g. "a whole number".
+func kind(schemaType string) string {
 	kinds := map[string]string{
 		"integer": "a whole number",
 		"number":  "a number",
@@ -201,8 +209,8 @@ func takes(p *jsonschema.Schema) string {
 		"array":   "a list",
 		"object":  "an object",
 	}
-	if kind, ok := kinds[p.Type]; ok {
-		return kind
+	if words, ok := kinds[schemaType]; ok {
+		return words
 	}
 	return "text"
 }
