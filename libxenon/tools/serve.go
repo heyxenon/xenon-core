@@ -98,6 +98,9 @@ type Device struct {
 	Send func(ctx context.Context, device, name string, file io.Reader) (string, error)
 	// Allow asks the app's gate for an access, e.g. "files".
 	Allow func(ctx context.Context, access string) error
+
+	Screens   Screens
+	Bluetooth Bluetooth
 }
 
 // Server serves the tools that run on d's platform: Go's own, and those its
@@ -133,6 +136,22 @@ func Server(d Device) (*mcp.Server, error) {
 			mcp.AddTool(s, &t, d.writeSkill)
 		case "delete_skill":
 			mcp.AddTool(s, &t, d.deleteSkill)
+		case "share_screen":
+			mcp.AddTool(s, &t, d.shareScreen)
+		case "bluetooth_pair":
+			mcp.AddTool(s, &t, d.bluetoothPair)
+		case "bluetooth_forget":
+			mcp.AddTool(s, &t, d.bluetoothForget)
+		case "bluetooth_status":
+			mcp.AddTool(s, &t, d.bluetoothStatus)
+		case "bluetooth_tap":
+			mcp.AddTool(s, &t, d.bluetoothTap)
+		case "bluetooth_swipe":
+			mcp.AddTool(s, &t, d.bluetoothSwipe)
+		case "bluetooth_type":
+			mcp.AddTool(s, &t, d.bluetoothType)
+		case "bluetooth_key":
+			mcp.AddTool(s, &t, d.bluetoothKey)
 		default:
 			if slices.Contains(d.AppTools, t.Name) {
 				mcp.AddTool(s, &t, func(ctx context.Context, _ *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, any, error) {

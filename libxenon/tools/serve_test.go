@@ -11,14 +11,18 @@ import (
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
+// bluetoothTools run where a device can be a Bluetooth keyboard.
+var bluetoothTools = []string{"bluetooth_forget", "bluetooth_key", "bluetooth_pair", "bluetooth_status", "bluetooth_swipe", "bluetooth_tap", "bluetooth_type"}
+
 func TestServer(t *testing.T) {
 	for _, c := range []struct {
 		platform  network.Platform
 		app, want []string
 	}{
-		{network.Android, []string{"device_state", "set_timer"}, []string{"delete_skill", "device_state", "devices", "list_files", "list_skills", "read_skill", "send_files", "set_timer", "use_device", "write_skill"}},
-		{network.Android, []string{"device_state"}, []string{"delete_skill", "device_state", "devices", "list_files", "list_skills", "read_skill", "send_files", "use_device", "write_skill"}},
-		{network.MacOS, []string{"set_timer"}, []string{"delete_skill", "devices", "list_files", "list_skills", "read_skill", "send_files", "use_device", "write_skill"}},
+		{network.Android, []string{"device_state", "set_timer"}, append(bluetoothTools, "delete_skill", "device_state", "devices", "list_files", "list_skills", "read_skill", "send_files", "set_timer", "share_screen", "use_device", "write_skill")},
+		{network.Android, []string{"device_state"}, append(bluetoothTools, "delete_skill", "device_state", "devices", "list_files", "list_skills", "read_skill", "send_files", "share_screen", "use_device", "write_skill")},
+		{network.MacOS, []string{"set_timer"}, append(bluetoothTools, "delete_skill", "devices", "list_files", "list_skills", "read_skill", "send_files", "share_screen", "use_device", "write_skill")},
+		{network.IOS, nil, []string{"delete_skill", "devices", "list_files", "list_skills", "read_skill", "send_files", "share_screen", "use_device", "write_skill"}},
 	} {
 		s, err := Server(Device{Platform: c.platform, AppTools: c.app})
 		if err != nil {
