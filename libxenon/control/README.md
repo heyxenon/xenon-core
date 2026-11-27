@@ -104,6 +104,8 @@ The Bluetooth keyboard, mouse and touch part; treat it like vendor code. The des
 | | `"é"` | error `can't type “é”` |
 | `held.key(Key)` | `{ctrl down}` `{c down}` `{c up}` `{ctrl up}` | `[1 0 0 …]` `[1 0 6 …]` `[1 0 0 …]` `[0 0 0 …]`, which is Ctrl+C |
 | | `{home down}` | media id 3, `[0x23 0x02]` |
+| | `{volumeUp down}` | media id 3, `[0xe9 0x00]` |
+| | `{f5 down}` | `[0 0 0x3e …]`, F1 to F12 being keys 0x3a to 0x45 |
 | | `{f13 down}` | error `no key named "f13"` |
 | `handOn(touch, platform)` | `true, android` | finger on a touchscreen |
 | | `true, ios` | absolute pointer (AssistiveTouch) |
@@ -120,5 +122,6 @@ A keyboard report is 8 bytes: `[modifiers, 0, up to six keys]`.
 - Modifier bits: 1 is Ctrl, 2 Shift, 4 Alt, 8 Cmd.
 - Keys: a=4 … z=29, 1=30 … 0=39, enter=40.
 - Text is typed as a US keyboard would type it.
-- A finger or a pen is the left button held while it's down. One finger at a time.
+- A finger or a pen is the left button held while it's down. One finger at a time: Bluetooth touch
+  presses only finger 0, while a target that presses on itself takes several fingers at once.
 - A mouse can't tell where it is, so it goes back to the top-left corner on its first move and whenever a button goes down, then counts from there.

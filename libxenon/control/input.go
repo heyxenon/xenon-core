@@ -14,9 +14,10 @@ type Input struct {
 }
 
 // Key is one key pressed or let go, e.g. {"name":"enter","down":true}.
-// Names: a to z, 0 to 9, enter, escape, backspace, tab, space, up, down,
-// left, right, shift, ctrl, alt and cmd; home goes to the home screen and
-// back goes back.
+// Names: a to z, 0 to 9, f1 to f12, enter, escape, backspace, tab, space,
+// up, down, left, right, shift, ctrl, alt and cmd; home goes to the home
+// screen, back goes back, recents shows the recent apps, and volumeUp and
+// volumeDown turn the sound up and down. Over Bluetooth there is no recents.
 type Key struct {
 	Name string `json:"name"`
 	Down bool   `json:"down"` // true pressed, false let go
@@ -30,7 +31,9 @@ type Mouse struct {
 	Wheel   int     `json:"wheel"`   // pixels scrolled since the last one; more than 0 scrolls up
 }
 
-// Touch is one finger on the target's screen.
+// Touch is one finger on the target's screen. Several fingers may be down at
+// once on a target that presses on itself, each with its own Finger; over
+// Bluetooth only finger 0 presses.
 type Touch struct {
 	Finger uint8   `json:"finger"` // which one, from 0
 	X      float64 `json:"x"`      // 0..1 across

@@ -24,16 +24,16 @@ func TestTyped(t *testing.T) {
 func TestKey(t *testing.T) {
 	var h held
 	var got []Report
-	for _, k := range []Key{{"ctrl", true}, {"c", true}, {"c", false}, {"ctrl", false}, {"home", true}} {
+	for _, k := range []Key{{"ctrl", true}, {"c", true}, {"c", false}, {"ctrl", false}, {"home", true}, {"f5", true}, {"volumeUp", true}} {
 		r, err := h.key(k)
 		if err != nil {
 			t.Fatal(err)
 		}
 		got = append(got, r...)
 	}
-	want := "[{1 [1 0 0 0 0 0 0 0]} {1 [1 0 6 0 0 0 0 0]} {1 [1 0 0 0 0 0 0 0]} {1 [0 0 0 0 0 0 0 0]} {3 [35 2]}]"
+	want := "[{1 [1 0 0 0 0 0 0 0]} {1 [1 0 6 0 0 0 0 0]} {1 [1 0 0 0 0 0 0 0]} {1 [0 0 0 0 0 0 0 0]} {3 [35 2]} {1 [0 0 62 0 0 0 0 0]} {3 [233 0]}]"
 	if fmt.Sprint(got) != want {
-		t.Errorf("ctrl+c, home = %s, want %s", fmt.Sprint(got), want)
+		t.Errorf("ctrl+c, home, f5, volumeUp = %s, want %s", fmt.Sprint(got), want)
 	}
 	if _, err := h.key(Key{"f13", true}); err == nil {
 		t.Error("an unknown key gave no error")
