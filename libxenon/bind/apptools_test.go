@@ -7,20 +7,14 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/heyxenon/xenon/libxenon/bind/bindtest"
 )
-
-// noDevice is the rest of Host, which these tests don't use: they have no
-// Bluetooth, nothing to press and no screens to watch.
-type noDevice struct{}
-
-func (noDevice) Radio(string) error   { return errors.New("no Bluetooth in tests") }
-func (noDevice) Press(string) error   { return errors.New("nothing to press in tests") }
-func (noDevice) Frame(string, []byte) {}
 
 // app answers each "tool" event the way an app does, through Call("result"),
 // and notes each tool it was asked to run.
 type app struct {
-	noDevice
+	bindtest.Host
 	x     *Xenon
 	reply func(name string) string
 	asked sync.Map // the names of the tools it was asked to run
@@ -58,7 +52,7 @@ func TestAppToolRoundTrip(t *testing.T) {
 // slowApp runs each tool before Event returns, as Android's app does, and
 // takes longer than the caller waits.
 type slowApp struct {
-	noDevice
+	bindtest.Host
 	x *Xenon
 }
 

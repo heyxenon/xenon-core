@@ -4,20 +4,16 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/heyxenon/xenon/libxenon/bind/bindtest"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
-
-// quiet is an app that ignores Go's events.
-type quiet struct{ noDevice }
-
-func (quiet) Event(string, string) {}
 
 // A model that finishes loading after another was chosen doesn't replace
 // it, and the status says the model is loading until the last one chosen is
 // in place.
 func TestTheLastModelChosenWins(t *testing.T) {
 	settings, _ := json.Marshal(map[string]any{"dir": t.TempDir(), "hostname": "mac", "zone": "UTC"})
-	x, err := New(string(settings), quiet{})
+	x, err := New(string(settings), bindtest.Host{})
 	if err != nil {
 		t.Fatal(err)
 	}
