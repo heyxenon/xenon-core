@@ -181,6 +181,7 @@
   },
   "watching": {
     "asking": "Asking {device}…",
+    "asking_share": "{device} is asking the person there to share.",
     "click": "Click",
     "didnt_arrive": "{device}'s screen didn't arrive. Try again.",
     "ended": "{device} stopped showing.",
@@ -188,6 +189,7 @@
     "full_screen": "Full screen",
     "hover": "Hover",
     "keyboard": "Keyboard",
+    "needs_plugins": "Seeing screens needs GStreamer's H.264 plugins: gstreamer1.0-plugins-ugly and gstreamer1.0-libav.",
     "not_answering": "{device} isn't answering.",
     "screen": "{device}'s screen",
     "scroll": "Scroll",
