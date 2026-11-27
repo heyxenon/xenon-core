@@ -134,7 +134,7 @@
     "stop_showing": "Stop showing"
   },
   "asks": {
-    "channel": "Asks to watch",
+    "channel": "Asks from your devices",
     "text": "Tap to share it.",
     "title": "{device} wants to see this screen"
   },
