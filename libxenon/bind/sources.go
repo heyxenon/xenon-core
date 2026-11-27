@@ -5,20 +5,32 @@ import (
 	"errors"
 	"strings"
 
+	"charm.land/catwalk/v3/pkg/catwalk"
+
+	"github.com/heyxenon/xenon/libxenon/providers"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
 // source is one way this device can answer, as the Model page lists it: a
-// model downloaded here, or the model in use.
+// model downloaded here, an account signed in, a cloud provider with a saved
+// key, or the model in use.
 type source struct {
-	ID       string `json:"id"`       // e.g. "local:unsloth/Qwen3.5-0.8B-GGUF:Q4_0"
-	Kind     string `json:"kind"`     // "local" or "cloud"
+	ID       string `json:"id"`       // e.g. "local:unsloth/Qwen3.5-0.8B-GGUF:Q4_0", "account:chatgpt", "cloud:anthropic"
+	Kind     string `json:"kind"`     // "local", "account" or "cloud"
 	Provider string `json:"provider"` // as the call "model" takes it
-	Name     string `json:"name"`     // what the page shows, e.g. "Qwen3.5 0.8B"
-	Model    string `json:"model"`    // the name the call "model" takes
-	State    string `json:"state"`    // "ready", "loading" or "failed"
+	Name     string `json:"name"`     // what the page shows, e.g. "Qwen3.5 0.8B" or "Anthropic"
+	Email    string `json:"email,omitempty"`
+	Model    string `json:"model"` // the name the call "model" takes; for an account or a provider, the one in use, or ""
+	State    string `json:"state"` // "ready", "loading" or "failed"
 	Why      string `json:"why,omitempty"`
 	InUse    bool   `json:"inUse"`
+}
+
+// have is what this device has to answer with.
+type have struct {
+	downloaded []string           // the local models' names
+	accounts   []providers.Status // the accounts signed in
+	keyed      []catwalk.Provider // the cloud providers with a saved key
 }
 
 // inUse is the model chosen last, which may still be loading or have
@@ -29,20 +41,29 @@ type inUse struct {
 	why   string // with "failed"
 }
 
-// sourcesOf lists the models downloaded here, then the model in use if it
-// isn't one of them, as a cloud model or a local one still downloading.
-func sourcesOf(downloaded []string, use inUse) []source {
+// sourcesOf lists the local models, then the accounts, then the cloud
+// providers, and last the model in use if none of them is it, as a local one
+// still downloading.
+func sourcesOf(h have, use inUse) []source {
 	list := []source{}
-	listed := false
-	for _, name := range downloaded {
-		s := source{ID: "local:" + name, Kind: "local", Provider: thinking.Local, Name: modelName(thinking.Local, name), Model: name, State: "ready"}
-		if use.model.Provider == thinking.Local && use.model.Name == name {
-			s.State, s.Why, s.InUse = use.state, use.why, true
-			listed = true
-		}
-		list = append(list, s)
+	for _, name := range h.downloaded {
+		list = append(list, source{ID: "local:" + name, Kind: "local", Provider: thinking.Local, Name: modelName(thinking.Local, name), Model: name})
 	}
-	if listed || use.model.Name == "" {
+	for _, a := range h.accounts {
+		list = append(list, source{ID: "account:" + a.Provider, Kind: "account", Provider: a.Provider, Name: a.Name, Email: a.Email})
+	}
+	for _, p := range h.keyed {
+		list = append(list, source{ID: "cloud:" + string(p.ID), Kind: "cloud", Provider: string(p.ID), Name: p.Name})
+	}
+	inList := false
+	for i := range list {
+		list[i].State = "ready"
+		if uses(list[i], use.model) {
+			list[i].Model, list[i].State, list[i].Why, list[i].InUse = use.model.Name, use.state, use.why, true
+			inList = true
+		}
+	}
+	if inList || use.model.Name == "" {
 		return list
 	}
 	kind := "cloud"
@@ -54,6 +75,15 @@ func sourcesOf(downloaded []string, use inUse) []source {
 		Name: modelName(use.model.Provider, use.model.Name), Model: use.model.Name,
 		State: use.state, Why: use.why, InUse: true,
 	})
+}
+
+// uses reports whether m is source s: the same local model, or a model of
+// the same account or provider.
+func uses(s source, m thinking.Model) bool {
+	if s.Kind == "local" {
+		return m.Provider == thinking.Local && m.Name == s.Model
+	}
+	return m.Provider == s.Provider && m.Name != ""
 }
 
 // modelName is how the page names a model: its name in the list of models,
@@ -86,11 +116,36 @@ func (x *Xenon) tellSources() {
 }
 
 func (x *Xenon) sourceList() ([]source, error) {
-	downloaded, err := thinking.Downloaded(x.dir)
+	h, err := x.have()
 	if err != nil {
 		return nil, err
 	}
-	return sourcesOf(downloaded, x.inUse()), nil
+	return sourcesOf(h, x.inUse()), nil
+}
+
+// have finds what this device has: the local models downloaded here, the
+// accounts signed in, and the cloud providers whose key the app keeps
+// under the provider's ID.
+func (x *Xenon) have() (have, error) {
+	var h have
+	var err error
+	if h.downloaded, err = thinking.Downloaded(x.dir); err != nil {
+		return have{}, err
+	}
+	for _, a := range x.accounts {
+		if s := a.Status(); s.Email != "" {
+			h.accounts = append(h.accounts, s)
+		}
+	}
+	for _, p := range thinking.Models() {
+		if p.ID == thinking.Local {
+			continue
+		}
+		if key, err := x.host.Secret(string(p.ID)); err == nil && key != "" {
+			h.keyed = append(h.keyed, p)
+		}
+	}
+	return h, nil
 }
 
 // inUse is the model chosen last and how it is.
@@ -107,21 +162,34 @@ func (x *Xenon) inUse() inUse {
 	return use
 }
 
-// removeSource takes {"id":"local:…"} and deletes that downloaded model,
-// unless it is in use.
+// removeSource takes {"id"} and lets go of that source, unless it is in
+// use: it deletes a downloaded model, signs out of an account, or forgets a
+// cloud provider's key.
 func (x *Xenon) removeSource(args string) (string, error) {
 	var in struct{ ID string }
 	if err := json.Unmarshal([]byte(args), &in); err != nil {
 		return "", err
 	}
-	name, local := strings.CutPrefix(in.ID, "local:")
-	if !local {
-		return "", errors.New("Only a downloaded model can be removed here.")
-	}
-	if use := x.inUse(); use.model.Provider == thinking.Local && use.model.Name == name {
+	kind, name, _ := strings.Cut(in.ID, ":")
+	use := x.inUse().model
+	if (kind == "local" && use.Provider == thinking.Local && use.Name == name) || (kind != "local" && use.Provider == name) {
 		return "", errors.New("That model is in use. Choose another one first.")
 	}
-	if err := thinking.RemoveDownloaded(x.dir, name); err != nil {
+	var err error
+	switch kind {
+	case "local":
+		err = thinking.RemoveDownloaded(x.dir, name)
+	case "account":
+		var a *providers.Account
+		if a, err = x.account(name); err == nil {
+			err = a.SignOut()
+		}
+	case "cloud":
+		err = x.host.SetSecret(name, "")
+	default:
+		err = errors.New("There is no source " + in.ID + ".")
+	}
+	if err != nil {
 		return "", err
 	}
 	x.tellSources()

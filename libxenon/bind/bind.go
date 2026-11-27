@@ -125,7 +125,10 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
 	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, thinkOn: d.Model.ThinkOn, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
-	x.accounts = providers.Open(c.Accounts, host, func(s providers.Status) { x.send("account", s) })
+	x.accounts = providers.Open(c.Accounts, host, func(s providers.Status) {
+		x.send("account", s)
+		x.tellSources() // a sign-in or sign-out changes the accounts listed
+	})
 	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.thinker, ThinkOn: x.thinksOn, Tell: x.send})
 	if err != nil {
 		cancel()
