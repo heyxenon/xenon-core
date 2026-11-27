@@ -1,11 +1,11 @@
 // Package words is how Go tells the person something: by a word's key in
-// shared/words/en.json and the values of its holes, so each app says it in
+// common/words/en.json and the values of its holes, so each app says it in
 // the person's language.
 package words
 
 import "encoding/json"
 
-// Word is a word from shared/words/en.json with its holes filled in, e.g.
+// Word is a word from common/words/en.json with its holes filled in, e.g.
 // {"word":"chat.offline","args":{"device":"mac"}}, or {} for nothing to say.
 type Word struct {
 	Key  string `json:"word,omitempty"`

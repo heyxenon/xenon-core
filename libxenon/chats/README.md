@@ -18,7 +18,7 @@ takes JSON and answers JSON, or an error. Events come to `Host.Event(topic,
 body)`, with a JSON body, on a background thread. Times are RFC 3339 strings.
 Fields marked `?` are left out when empty.
 
-What Go says to the person comes as a `Word` from `shared/words/en.json`, so
+What Go says to the person comes as a `Word` from `common/words/en.json`, so
 each app says it in the person's language: e.g.
 `{"word":"chat.offline","args":{"device":"mac"}}`, where `args` fills the
 word's holes by name. A call's error, and a turn's `error`, is a `Word` as
