@@ -9,51 +9,51 @@ import androidx.compose.ui.unit.sp
 // Pick Look.light or Look.dark by the system's dark mode.
 object Look {
     val light = Colors(
-{{- range .Colors}}
-        {{.Name}} = Color(0x{{.Value.Light.ARGB}}),
+{{- range $name, $color := .Colors}}
+        {{$name}} = Color(0x{{$color.Light.ARGB}}),
 {{- end}}
     )
 
     val dark = Colors(
-{{- range .Colors}}
-        {{.Name}} = Color(0x{{.Value.Dark.ARGB}}),
+{{- range $name, $color := .Colors}}
+        {{$name}} = Color(0x{{$color.Dark.ARGB}}),
 {{- end}}
     )
 
     class Colors(
-{{- range .Colors}}
-        val {{.Name}}: Color,
+{{- range $name, $color := .Colors}}
+        val {{$name}}: Color,
 {{- end}}
     )
 
     object Space {
-{{- range .Space}}
-        val {{.Name}} = {{.Value}}.dp
+{{- range $name, $value := .Space}}
+        val {{$name}} = {{$value}}.dp
 {{- end}}
     }
 
     object Radius {
-{{- range .Radius}}
-        val {{.Name}} = {{.Value}}.dp
+{{- range $name, $value := .Radius}}
+        val {{$name}} = {{$value}}.dp
 {{- end}}
     }
 
     // The smallest a control may be on each kind of device.
     object Target {
-{{- range .Target}}
-        val {{.Name}} = {{.Value}}.dp
+{{- range $name, $value := .Target}}
+        val {{$name}} = {{$value}}.dp
 {{- end}}
     }
 
     object Size {
-{{- range .Size}}
-        val {{.Name}} = {{.Value}}.dp
+{{- range $name, $value := .Size}}
+        val {{$name}} = {{$value}}.dp
 {{- end}}
     }
 
     object TextSize {
-{{- range .TextSize}}
-        val {{.Name}} = {{.Value}}.sp
+{{- range $name, $value := .TextSize}}
+        val {{$name}} = {{$value}}.sp
 {{- end}}
     }
 
@@ -61,14 +61,14 @@ object Look {
 
     // In milliseconds.
     object Motion {
-{{- range .Motion}}
-        const val {{.Name}} = {{.Value}}
+{{- range $name, $value := .Motion}}
+        const val {{$name}} = {{$value}}
 {{- end}}
     }
 
     object Curve {
-{{- range .Curves}}
-        val {{.Name}} = CubicBezierEasing({{number (index .Value 0)}}f, {{number (index .Value 1)}}f, {{number (index .Value 2)}}f, {{number (index .Value 3)}}f)
+{{- range $name, $curve := .Curves}}
+        val {{$name}} = CubicBezierEasing({{number (index $curve 0)}}f, {{number (index $curve 1)}}f, {{number (index $curve 2)}}f, {{number (index $curve 3)}}f)
 {{- end}}
     }
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,6 +15,7 @@ import (
 // Word is one entry of common/words, parsed from its ICU MessageFormat text.
 type Word struct {
 	Key   string // where it sits in the file, such as "chat.send"
+	Text  string // the ICU MessageFormat text, as written
 	Count string // the number a plural varies by, such as "count"; empty for a word that isn't plural
 	Forms []Form // the text: one form, or one per plural category
 }
@@ -38,12 +40,9 @@ type Language struct {
 
 // Words are English, the source, and its translations.
 type Words struct {
-	English      []Word     // in en.json's order
+	English      []Word     // sorted by key
 	Translations []Language // by tag
 }
-
-// pseudoTag is the pseudo-language's tag, the one Android uses for its own.
-const pseudoTag = "en-XA"
 
 var (
 	pluralStart     = regexp.MustCompile(`^\{\s*(\w+)\s*,\s*plural\s*,`)
@@ -102,17 +101,18 @@ func readLanguage(file string) ([]Word, error) {
 	if err != nil {
 		return nil, err
 	}
-	var groups Ordered[Ordered[string]]
+	var groups map[string]map[string]string
 	if err := json.Unmarshal(data, &groups); err != nil {
 		return nil, fmt.Errorf("%s: %w", filepath.Base(file), err)
 	}
 	var words []Word
-	for _, group := range groups {
-		for _, entry := range group.Value {
-			if entry.Value == "" {
+	for _, group := range slices.Sorted(maps.Keys(groups)) {
+		for _, key := range slices.Sorted(maps.Keys(groups[group])) {
+			text := groups[group][key]
+			if text == "" {
 				continue // Weblate writes a word it hasn't translated yet as empty
 			}
-			word, err := parse(group.Name+"."+entry.Name, entry.Value)
+			word, err := parse(group+"."+key, text)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", filepath.Base(file), err)
 			}
@@ -148,7 +148,7 @@ func holeList(holes []string) string {
 }
 
 func parse(key, text string) (Word, error) {
-	word := Word{Key: key}
+	word := Word{Key: key, Text: text}
 	start := pluralStart.FindStringSubmatchIndex(text)
 	if start == nil {
 		pieces, err := piecesOf(text, "")
@@ -253,40 +253,4 @@ func (w Word) Holes() []string {
 		}
 	}
 	return holes
-}
-
-// pseudo accents, lengthens and brackets English, so debug builds show text that isn't from the word list or gets cut off.
-func pseudo(english []Word) Language {
-	language := Language{Tag: pseudoTag, Words: map[string]Word{}}
-	for _, word := range english {
-		accented := Word{Key: word.Key, Count: word.Count}
-		for _, form := range word.Forms {
-			var pieces []Piece
-			letters := 0
-			for _, piece := range form.Pieces {
-				if piece.Hole == "" {
-					letters += len([]rune(piece.Text))
-					piece.Text = strings.Map(accent, piece.Text)
-				}
-				pieces = append(pieces, piece)
-			}
-			pieces = append([]Piece{{Text: "["}}, pieces...)
-			pieces = append(pieces, Piece{Text: " " + strings.Repeat("~", (letters*2+4)/5) + "]"})
-			accented.Forms = append(accented.Forms, Form{Category: form.Category, Pieces: pieces})
-		}
-		language.Words[word.Key] = accented
-	}
-	return language
-}
-
-var (
-	plainLetters    = []rune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
-	accentedLetters = []rune("áƀçðéƒĝĥíĵķĺɱñóþǫŕšţúṽŵẋýžÅƁÇÐÉƑĜĤÎĴĶĻṀÑÖÞǪŔŠŢÛṼŴẊÝŽ")
-)
-
-func accent(r rune) rune {
-	if i := slices.Index(plainLetters, r); i >= 0 {
-		return accentedLetters[i]
-	}
-	return r
 }

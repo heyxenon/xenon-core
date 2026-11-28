@@ -3,10 +3,6 @@ package chats
 import (
 	"context"
 	"slices"
-	"time"
-
-	"google.golang.org/adk/v2/session"
-	"google.golang.org/genai"
 )
 
 // News is what a device tells the others when one of its chats changes:
@@ -19,52 +15,23 @@ type News struct {
 // Status is what a device runs of a chat: how its last turn of it is,
 // running or ended, and the messages waiting there for the next.
 type Status struct {
-	Turn   TurnState `json:"turn"`   // "" when it ran none since it opened
-	TurnID string    `json:"turnId"` // that turn's
-	Error  string    `json:"error,omitempty"`
-	Queue  []Queued  `json:"queue"`
+	Turn  TurnState `json:"turn"` // "" when it ran none since it opened
+	Error string    `json:"error,omitempty"`
+	Queue []Queued  `json:"queue"`
 }
 
-// tellPeers tells each peer online that chat changed. Changes that come
-// while news of the chat is on its way to a peer go to it together once
-// that news has arrived, so a turn storing event after event doesn't flood
-// the peers, and a slow peer holds up no one but itself.
+// tellPeers tells each linked peer that chat changed. A link keeps its
+// messages in order, so a reply's steps reach a peer before the news of it.
 func (c *Chats) tellPeers(chat string) {
-	net, online := c.onlinePeers()
-	for _, peer := range online {
-		c.tellPeer(net, peer, chat)
+	if news, err := c.news(context.Background(), chat); err == nil {
+		c.sendAll("chat", news)
 	}
 }
 
-func (c *Chats) tellPeer(net *peers, peer, chat string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	to := peer + " " + chat
-	if c.telling[to] {
-		c.retell[to] = true
-		return
-	}
-	c.telling[to] = true
-	go c.sendNews(net, peer, chat)
-}
-
-// sendNews sends peer news of chat until no change is left untold.
-func (c *Chats) sendNews(net *peers, peer, chat string) {
-	to := peer + " " + chat
-	for {
-		if news, err := c.news(net.life, chat); err == nil {
-			net.call(net.life, peer, "POST", "/chats/"+chat+"/news", news, nil)
-		}
-		c.mu.Lock()
-		again := c.retell[to]
-		delete(c.retell, to)
-		if !again {
-			delete(c.telling, to)
-		}
-		c.mu.Unlock()
-		if !again {
-			return
-		}
+// sendAll sends v to each linked peer, once this device has joined.
+func (c *Chats) sendAll(kind string, v any) {
+	if node := c.joined(); node != nil {
+		node.SendAll(kind, v)
 	}
 }
 
@@ -79,20 +46,15 @@ func (c *Chats) news(ctx context.Context, chat string) (News, error) {
 		return News{}, err
 	}
 	last := c.lastTurn(chat)
-	status := Status{Turn: last.State, TurnID: last.id, Error: last.Error, Queue: queue}
+	status := Status{Turn: last.State, Error: last.Error, Queue: queue}
 	return News{Summary: s, Status: status}, nil
 }
 
 // hear takes news a peer sent: this device catches up with the peer's copy
 // of the chat, and the app hears what the peer runs of it.
-func (c *Chats) hear(ctx context.Context, peer string, news News) error {
-	net, _ := c.onlinePeers()
-	if net == nil {
-		return nil
-	}
-	err := c.catchUp(ctx, net, peer, news.Summary)
+func (c *Chats) hear(ctx context.Context, peer string, news News) {
+	c.catchUp(ctx, c.joined(), peer, news.Summary)
 	c.setStatus(ctx, news.Summary.Chat, peer, news.Status)
-	return err
 }
 
 // setStatus keeps what peer runs of chat, and tells the app what changed.
@@ -152,123 +114,4 @@ func (c *Chats) tellChange(ctx context.Context, chat, peer string, was, now Stat
 			c.config.Tell("queue", queueNews{Chat: chat, Queue: queue})
 		}
 	}
-}
-
-// relay passes the steps of a turn to the peers online, each in order, so
-// they can show the reply as it streams. Steps a slow peer can't keep up
-// with are dropped; it gets the whole reply once the chat stores it.
-type relay struct {
-	chats *Chats
-	turn  string                      // the turn's ID
-	peers map[string]chan relayedStep // the steps on their way to each peer
-}
-
-// relayedStep is a step a device passes the others, of its turn named
-// Turn. It comes after the chat's event named After, the last the turn had
-// stored, so a peer that holds later events of the chat holds the step's
-// reply already.
-type relayedStep struct {
-	Parts   []*genai.Part `json:"parts"`
-	Turn    string        `json:"turn"`
-	After   string        `json:"after"`
-	AfterAt time.Time     `json:"afterAt"`
-}
-
-// relay starts passing on the steps of chat's turn to the peers online.
-func (c *Chats) relay(chat, turn string) *relay {
-	net, online := c.onlinePeers()
-	r := &relay{chats: c, turn: turn, peers: map[string]chan relayedStep{}}
-	for _, peer := range online {
-		steps := make(chan relayedStep, 64)
-		r.peers[peer] = steps
-		go passSteps(net, peer, chat, steps)
-	}
-	return r
-}
-
-func (r *relay) send(parts []*genai.Part) {
-	s := relayedStep{Parts: parts, Turn: r.turn}
-	if last := r.chats.lastStored(); last != nil {
-		s.After, s.AfterAt = last.ID, last.Timestamp
-	}
-	for _, steps := range r.peers {
-		select {
-		case steps <- s:
-		default: // the peer is behind; drop it
-		}
-	}
-}
-
-func (r *relay) close() {
-	for _, steps := range r.peers {
-		close(steps)
-	}
-}
-
-// passSteps sends peer the steps of chat's turn as they come.
-func passSteps(net *peers, peer, chat string, steps <-chan relayedStep) {
-	for s := range steps {
-		net.call(net.life, peer, "POST", "/chats/"+chat+"/step", s, nil)
-	}
-}
-
-// noteStored keeps e as the last event the running turn stored, if it is
-// of the turn's chat.
-func (c *Chats) noteStored(chat string, e *session.Event) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.running != nil && c.running.chat == chat {
-		c.running.stored = e
-	}
-}
-
-// lastStored is the last event the running turn stored, or nil.
-func (c *Chats) lastStored() *session.Event {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.running == nil {
-		return nil
-	}
-	return c.running.stored
-}
-
-// takeStep tells the app a step peer relayed of its turn of chat, unless it
-// comes too late. It holds the chat's lock, so a catch-up can't copy in the
-// step's reply between the check and the telling.
-func (c *Chats) takeStep(ctx context.Context, chat, peer string, s relayedStep) {
-	lock := c.chatLock(chat)
-	lock.Lock()
-	defer func() {
-		lock.Unlock()
-		c.ring() // a turn of the chat may be waiting for this
-	}()
-	if c.ended(chat, peer, s.Turn) || c.late(ctx, chat, s) {
-		return
-	}
-	c.config.Tell("step", step{Chat: chat, Parts: s.Parts})
-}
-
-// ended reports whether peer said its turn of chat named turn has ended,
-// as when it was stopped: the app holds what it stored, and no more steps
-// of it come.
-func (c *Chats) ended(chat, peer, turn string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	status, ok := c.statuses[chat][peer]
-	return ok && status.TurnID == turn && status.Turn != Running
-}
-
-// late reports whether a step relayed for chat comes too late: this device
-// holds the event it comes after and more since, so the app has the stored
-// reply of the step already.
-func (c *Chats) late(ctx context.Context, chat string, s relayedStep) bool {
-	if s.After == "" {
-		return false
-	}
-	events, err := c.eventsSince(ctx, chat, s.AfterAt)
-	if err != nil {
-		return false
-	}
-	i := slices.IndexFunc(events, func(e *session.Event) bool { return e.ID == s.After })
-	return i >= 0 && i < len(events)-1
 }

@@ -10,6 +10,7 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/heyxenon/xenon/libxenon/internal/secrets"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
@@ -17,19 +18,15 @@ import (
 type App interface {
 	// OpenURL shows the sign-in page in a browser.
 	OpenURL(url string) error
-	// Secret returns what SetSecret kept under name, or "" if nothing is.
-	Secret(name string) (string, error)
-	// SetSecret keeps secret under name where only this app can read it.
-	SetSecret(name, secret string) error
+	secrets.Store
 }
 
-// Status is an account as the app shows it: who is signed in, if anyone,
-// and why the last sign-in or renewal failed, if it did.
+// Status is an account as the app shows it.
 type Status struct {
 	Provider string      `json:"provider"`
 	Name     string      `json:"name"`
-	Email    string      `json:"email,omitempty"`
-	Problem  *words.Word `json:"problem,omitempty"`
+	Email    string      `json:"email,omitempty"`   // who is signed in; "" for no one
+	Problem  *words.Word `json:"problem,omitempty"` // why the last sign-in or renewal failed
 }
 
 // kept is a sign-in as the app keeps it.
@@ -40,8 +37,7 @@ type kept struct {
 	Refresh  string `json:"refresh,omitempty"` // "" while signed out
 }
 
-// Account is this device's sign-in to one provider, and a token source for
-// its API.
+// Account is this device's sign-in to one provider, and its API's token source.
 type Account struct {
 	Provider Config
 
@@ -58,8 +54,7 @@ type Account struct {
 	cancel  context.CancelFunc // ends the sign-in under way
 }
 
-// Open opens an account for each provider as the app keeps it, telling
-// changed of every sign-in, sign-out and failure.
+// Open opens each provider's account as the app keeps it, telling changed of every change.
 func Open(configs []Config, app App, changed func(Status)) []*Account {
 	var opened []*Account
 	for _, p := range configs {
@@ -87,14 +82,23 @@ func (a *Account) Status() Status {
 // status is Status for a caller that holds mu.
 func (a *Account) status() Status {
 	s := Status{Provider: a.Provider.ID, Name: a.Provider.Name, Problem: a.problem}
-	if a.kept.Refresh != "" {
+	if a.signedIn() {
 		s.Email = a.kept.Email
 	}
 	return s
 }
 
-// said is the account word key, such as "cancelled", with the provider's
-// name as its {provider}.
+// SignedIn reports whether someone is signed in.
+func (a *Account) SignedIn() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.signedIn()
+}
+
+// signedIn is SignedIn for a caller that holds mu.
+func (a *Account) signedIn() bool { return a.kept.Refresh != "" }
+
+// said is the word account.<key> with the provider's name as its {provider}.
 func (a *Account) said(key string) *words.Word {
 	return &words.Word{Key: "account." + key, Args: words.Args{"provider": a.Provider.Name}}
 }

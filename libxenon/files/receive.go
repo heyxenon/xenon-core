@@ -1,0 +1,182 @@
+package files
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// largestFile is the biggest file a device takes from another.
+const largestFile = 512 << 20
+
+// piece is how much of a file goes in one call, so neither device holds a
+// whole file in memory; in base64 it stays under go-sdk's 4 MiB request cap.
+const piece = 2 << 20
+
+// partPrefix hides from list_files a file still arriving, or one a sender dropped midway.
+const partPrefix = ".receiving-"
+
+// ReceiveTool is how a device takes a file another device sends, a piece at
+// a time. It isn't in the catalogue, so no model is offered it.
+var ReceiveTool = &mcp.Tool{Name: "receive_file", Description: "Takes a piece of a file another device sends."}
+
+type receiveArgs struct {
+	Name string `json:"name"`           // the file's name on the sender
+	Data string `json:"data"`           // the piece, in base64
+	Part string `json:"part,omitempty"` // the file kept so far, empty for the first piece
+	Last bool   `json:"last,omitempty"`
+}
+
+type received struct {
+	Part string `json:"part,omitempty"`
+	As   string `json:"as,omitempty"` // the name it was kept under, once the last piece came
+}
+
+// Receive keeps one piece of a file another device sends. Once the last
+// piece came, the file takes its own name or, if that is taken,
+// "name (2).ext" and so on.
+func (f Folder) Receive(_ context.Context, _ *mcp.CallToolRequest, in receiveArgs) (*mcp.CallToolResult, any, error) {
+	if !plainName(in.Name) {
+		return nil, nil, fmt.Errorf("%q is not a file name.", in.Name)
+	}
+	data, err := base64.StdEncoding.DecodeString(in.Data)
+	if err != nil {
+		return nil, nil, err
+	}
+	part, err := f.add(in.Part, data)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !in.Last {
+		return nil, received{Part: part}, nil
+	}
+	as, err := keep(f.Dir, in.Name, part)
+	if err != nil {
+		os.Remove(filepath.Join(f.Dir, part))
+		return nil, nil, err
+	}
+	return nil, received{As: as}, nil
+}
+
+// add writes data to the end of part, or to a new part when part is "", and
+// returns the part's name. A part that would grow over largestFile is gone.
+func (f Folder) add(part string, data []byte) (string, error) {
+	file, err := f.openPart(part)
+	if err != nil {
+		return "", err
+	}
+	info, err := file.Stat()
+	if err == nil && info.Size()+int64(len(data)) > largestFile {
+		err = errors.New("The file is over 512 MB, the most a device takes.")
+	}
+	if err == nil {
+		_, err = file.Write(data)
+	}
+	if err = errors.Join(err, file.Close()); err != nil {
+		os.Remove(file.Name())
+		return "", err
+	}
+	return filepath.Base(file.Name()), nil
+}
+
+// openPart opens a part to add to, only one this device is receiving, or
+// makes a new one when part is "".
+func (f Folder) openPart(part string) (*os.File, error) {
+	if part == "" {
+		if err := os.MkdirAll(f.Dir, 0o755); err != nil {
+			return nil, err
+		}
+		return os.CreateTemp(f.Dir, partPrefix+"*")
+	}
+	if !plainName(part) || !strings.HasPrefix(part, partPrefix) {
+		return nil, fmt.Errorf("%q is not a file being received.", part)
+	}
+	return os.OpenFile(filepath.Join(f.Dir, part), os.O_WRONLY|os.O_APPEND, 0)
+}
+
+// keep gives the whole part its name in folder, never replacing a file
+// there, and returns that name.
+func keep(folder, name, part string) (string, error) {
+	f, err := create(folder, name)
+	if err != nil {
+		return "", err
+	}
+	f.Close()
+	if err := os.Rename(filepath.Join(folder, part), f.Name()); err != nil {
+		os.Remove(f.Name())
+		return "", err
+	}
+	return filepath.Base(f.Name()), os.Chmod(f.Name(), 0o644)
+}
+
+// send sends the file at path through a device's ReceiveTool, a piece at a
+// time, and returns its name there.
+func send(ctx context.Context, session *mcp.ClientSession, path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	in := receiveArgs{Name: filepath.Base(path)}
+	buf := make([]byte, piece)
+	for {
+		n, err := io.ReadFull(file, buf)
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			return "", err
+		}
+		in.Data, in.Last = base64.StdEncoding.EncodeToString(buf[:n]), err != nil
+		got, err := call(ctx, session, in)
+		if err != nil || in.Last {
+			return got.As, err
+		}
+		in.Part = got.Part
+	}
+}
+
+// call sends one piece.
+func call(ctx context.Context, session *mcp.ClientSession, in receiveArgs) (received, error) {
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: ReceiveTool.Name, Arguments: in})
+	if err != nil {
+		return received{}, err
+	}
+	var text string
+	if len(result.Content) > 0 {
+		if t, ok := result.Content[0].(*mcp.TextContent); ok {
+			text = t.Text
+		}
+	}
+	if result.IsError {
+		return received{}, errors.New(text)
+	}
+	var got received
+	return got, json.Unmarshal([]byte(text), &got)
+}
+
+// plainName says whether name is a file directly in a folder, so a sender
+// can't write anywhere else.
+func plainName(name string) bool {
+	return name != "." && filepath.IsLocal(name) && filepath.Base(name) == name
+}
+
+// create makes a new file for name in folder, never replacing one there.
+func create(folder, name string) (*os.File, error) {
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	try := name
+	for n := 2; ; n++ {
+		f, err := os.OpenFile(filepath.Join(folder, try), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if !errors.Is(err, fs.ErrExist) {
+			return f, err
+		}
+		try = fmt.Sprintf("%s (%d)%s", stem, n, ext)
+	}
+}
