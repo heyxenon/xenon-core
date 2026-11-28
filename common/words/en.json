@@ -183,7 +183,7 @@
   },
   "watching": {
     "asking": "Asking {device}…",
-    "asking_share": "{device} is asking the person there to share.",
+    "asking_share": "Waiting for {device} to share…",
     "click": "Click",
     "didnt_arrive": "{device}'s screen didn't arrive. Try again.",
     "ended": "{device} stopped showing.",
