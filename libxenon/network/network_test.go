@@ -197,3 +197,33 @@ func get(t *testing.T, client *http.Client, url string) string {
 	body, _ := io.ReadAll(resp.Body)
 	return string(body)
 }
+
+// A device that drops off without closing its link, as when its app is
+// killed, loses its link within seconds, so a new one can open when it comes
+// back.
+func TestDeadLinkCloses(t *testing.T) {
+	linkPing = 100 * time.Millisecond
+	control := nettest.Control(t)
+	one, _ := ask(t, control, "one")
+	two, _ := ask(t, control, "two")
+	for _, n := range []*Node{one, two} {
+		routes := http.NewServeMux()
+		n.Routes(routes)
+		if err := n.Serve(routes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for deadline := time.Now().Add(30 * time.Second); len(one.Linked()) == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s never linked to %s", one.Name, two.Name)
+		}
+	}
+	dropped := time.Now()
+	two.Close()
+	for len(one.Linked()) > 0 {
+		if time.Since(dropped) > 30*time.Second {
+			t.Fatalf("%s still holds its link to %s", one.Name, two.Name)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

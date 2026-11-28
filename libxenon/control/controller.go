@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
@@ -49,9 +50,9 @@ func (c *Controller) Control(ctx context.Context, target string) error {
 	tries, by := route(me.Name, target, append(peers, me))
 	switch {
 	case by != "":
-		return fmt.Errorf("%s is pressing on %s now", by, target)
+		return &words.Word{Key: "control.someone_pressing", Args: words.Args{"controller": by, "device": target}}
 	case len(tries) == 0:
-		return fmt.Errorf("nothing can press on %s now", target)
+		return &words.Word{Key: "control.cant_press", Args: words.Args{"device": target}}
 	}
 	for _, to := range tries {
 		err = c.start(ctx, target, to)
