@@ -57,7 +57,7 @@ type Xenon struct {
 
 	chats    *chats.Chats
 	answered chan struct{} // closed when chats.Run returns
-	tools    *mcp.Server
+	tools    *tools.Tools
 	thinking thinking.Config // xenon.json's, which every model's agent starts from
 	zone     string          // the device's time zone, e.g. "Asia/Kolkata"
 	dir      string          // the device's folder, where local models are kept
@@ -262,7 +262,7 @@ func (x *Xenon) Start() error {
 	buddy.Routes(routes)
 	screen.Routes(routes)
 	x.chats.Routes(routes)
-	tools.Routes(routes, x.tools)
+	x.tools.Routes(routes)
 	x.chats.Join(x.ctx, node)
 	if err := node.Serve(routes); err != nil {
 		node.Close()
