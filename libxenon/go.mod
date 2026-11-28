@@ -232,4 +232,4 @@ tool (
 	golang.org/x/mobile/cmd/gomobile
 )
 
-replace github.com/hybridgroup/yzma => github.com/indreshp135/yzma v1.32.1-0.20261123090137-b2eafd87cc2a
+replace github.com/hybridgroup/yzma => github.com/indreshp135/yzma v1.32.1-0.20261128073620-3df36aec81e3
