@@ -319,7 +319,9 @@
     "who_answers": "Who answers",
     "runs_on": "Runs on",
     "answers": "{device} answers",
-    "add": "Add"
+    "add": "Add",
+    "add_file": "Add a model file",
+    "copying": "Copying the model file…"
   },
   "chat": {
     "actions": "Rename or delete",
