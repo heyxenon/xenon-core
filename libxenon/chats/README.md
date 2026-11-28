@@ -121,9 +121,8 @@ Word    {"word", "args"?}
     the entry holds all of it, tool calls too. Clear it too when the turn
     ends.
 
-  On every device, a reply's entry comes after its last step: Go drops a
-  step relayed from another device that would come after the entry, or
-  after its turn ended.
+  On every device, a reply's entry comes after its last step, and no step
+  comes after its turn ended.
 - **Turn events can skip.** Another device's quick turn may arrive as `done`
   with no `running` before it.
 - **`whole:true` comes after a fork.** Two devices that wrote a chat while

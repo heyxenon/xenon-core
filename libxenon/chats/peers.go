@@ -2,7 +2,7 @@ package chats
 
 import (
 	"context"
-	"maps"
+	"encoding/json"
 	"sync"
 	"time"
 
@@ -17,102 +17,79 @@ const (
 	// turnEndWait bounds how long a device leaving the network waits for
 	// the turn it stopped to end.
 	turnEndWait = 10 * time.Second
-
-	// catchUpEvery is how often a device catches up with every peer online,
-	// in case news of a change went astray. Each catch-up lists every chat;
-	// listing only those changed since would cost a phone less.
-	catchUpEvery = 2 * time.Minute
 )
 
-// peers are the other devices as this device's chats know them since Join.
-type peers struct {
-	node   *network.Node
-	life   context.Context // ends when the device leaves or closes
-	online map[string]bool // the peers that were online when last seen; guarded by Chats.mu
-}
-
-// Join keeps the chats in sync with the peers until ctx ends, and makes the
-// chats Ready once it has caught up with those online.
+// Join keeps the chats in sync with the linked peers until ctx ends, and
+// makes them Ready once caught up with the peers online now, so a message
+// one of them answered meanwhile isn't answered twice. Call it before
+// node.Serve.
 func (c *Chats) Join(ctx context.Context, node *network.Node) {
-	peers := &peers{node: node, life: ctx, online: map[string]bool{}}
+	behind := map[string]bool{}
+	if peers, err := node.Peers(ctx); err == nil {
+		for _, p := range peers {
+			if p.Online {
+				behind[p.Name] = true
+			}
+		}
+	}
 	c.mu.Lock()
-	c.peers = peers
+	c.node, c.behind = node, behind
 	c.mu.Unlock()
-	go func() {
-		c.catchUpFirst(peers)
+	if len(behind) == 0 {
 		c.Ready()
-		c.keepUp(peers)
-	}()
+	}
+	time.AfterFunc(catchUpWait, c.Ready) // in case a peer never links
+
+	node.Handle("chats", heard(ctx, c.catchUpWith))
+	node.Handle("chat", heard(ctx, c.hear))
+	node.Handle("step", heard(ctx, func(_ context.Context, _ string, s step) { c.config.Tell("step", s) }))
+	node.OnLink(c.linked, c.unlinked)
 }
 
-// catchUpFirst catches up with each peer online as this device joins.
-func (c *Chats) catchUpFirst(peers *peers) {
-	ctx, cancel := context.WithTimeout(peers.life, catchUpWait)
-	defer cancel()
-	list, err := peers.node.Peers(ctx)
-	if err != nil {
-		return
-	}
-	var online []string
-	c.mu.Lock()
-	for _, p := range list {
-		if p.Online {
-			online = append(online, p.Name)
-			peers.online[p.Name] = true // so SeePeers doesn't catch up with it again
-		}
-	}
-	c.mu.Unlock()
-	each(online, func(peer string) { c.pullFrom(ctx, peer) })
-}
-
-// SeePeers catches up with each peer in list that came online, and forgets
-// what each one that went away said it was running.
-func (c *Chats) SeePeers(list []network.Peer) {
-	online := map[string]bool{}
-	for _, p := range list {
-		if p.Online {
-			online[p.Name] = true
-		}
-	}
-	c.mu.Lock()
-	peers := c.peers
-	var was map[string]bool
-	if peers != nil {
-		// A copy, so this goroutine reads online and was alone.
-		was, peers.online = peers.online, maps.Clone(online)
-	}
-	c.mu.Unlock()
-	if peers == nil {
-		return
-	}
-
-	for peer := range online {
-		if !was[peer] {
-			go c.pullFrom(peers.life, peer)
-		}
-	}
-	for peer := range was {
-		if !online[peer] {
-			c.forgetStatuses(peer)
-		}
-	}
-}
-
-// keepUp catches up with every peer online, every catchUpEvery, until the
-// device leaves or closes.
-func (c *Chats) keepUp(peers *peers) {
-	tick := time.NewTicker(catchUpEvery)
-	defer tick.Stop()
-	for {
-		select {
-		case <-tick.C:
-		case <-peers.life.Done():
+// heard decodes each message of a link into a T for handle, with a context
+// that bounds catching up.
+func heard[T any](ctx context.Context, handle func(ctx context.Context, from string, v T)) func(string, json.RawMessage) {
+	return func(from string, body json.RawMessage) {
+		var v T
+		if json.Unmarshal(body, &v) != nil {
 			return
 		}
-		_, online := c.onlinePeers()
-		for _, peer := range online {
-			c.pullFrom(peers.life, peer)
-		}
+		ctx, cancel := context.WithTimeout(ctx, catchUpWait)
+		defer cancel()
+		handle(ctx, from, v)
+	}
+}
+
+// linked sends a peer whose link just opened this device's copy of every
+// chat, to catch up with.
+func (c *Chats) linked(peer string) {
+	if all, err := c.summaries(context.Background()); err == nil {
+		c.joined().Send(peer, "chats", all)
+	}
+}
+
+// unlinked forgets what a peer whose link closed said it runs, and stops
+// waiting to catch up with it.
+func (c *Chats) unlinked(peer string) {
+	c.forgetStatuses(peer)
+	c.caughtUpWith(peer)
+}
+
+// catchUpWith catches up with the copies a peer sent as their link opened.
+func (c *Chats) catchUpWith(ctx context.Context, peer string, theirs []Summary) {
+	c.catchUpAll(ctx, c.joined(), peer, theirs)
+	c.caughtUpWith(peer)
+}
+
+// caughtUpWith makes the chats Ready once no peer online at Join is left
+// to catch up with.
+func (c *Chats) caughtUpWith(peer string) {
+	c.mu.Lock()
+	delete(c.behind, peer)
+	none := len(c.behind) == 0
+	c.mu.Unlock()
+	if none {
+		c.Ready()
 	}
 }
 
@@ -167,17 +144,25 @@ func (c *Chats) handOver(ctx context.Context, anyway bool) error {
 	stopping, cancel := context.WithTimeout(ctx, turnEndWait)
 	c.stopRunning(stopping) // so the peers take what it stores as it ends
 	cancel()
-	peers, online := c.onlinePeers()
+	node := c.joined()
+	var online []string
+	if node != nil {
+		online = node.Linked()
+	}
 	if len(online) == 0 {
 		if anyway {
 			return nil
 		}
 		return &words.Word{Key: "leave.no_one_online"}
 	}
+	all, err := c.summaries(ctx)
+	if err != nil {
+		return err
+	}
 	var mu sync.Mutex
 	var errs []error
 	each(online, func(peer string) {
-		if err := peers.node.Call(ctx, peer, "POST", "/chats/pull", nil, nil); err != nil {
+		if err := node.Call(ctx, peer, "POST", "/chats/pull", all, nil); err != nil {
 			mu.Lock()
 			errs = append(errs, err)
 			mu.Unlock()
@@ -195,18 +180,11 @@ func (c *Chats) setLeaving(leaving bool) {
 	c.leaving = leaving
 }
 
-// onlinePeers names the peers online, or none before Join.
-func (c *Chats) onlinePeers() (*peers, []string) {
+// joined is the node this device's chats joined, or nil before Join.
+func (c *Chats) joined() *network.Node {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.peers == nil {
-		return nil, nil
-	}
-	var names []string
-	for peer := range c.peers.online {
-		names = append(names, peer)
-	}
-	return c.peers, names
+	return c.node
 }
 
 // each calls do for every peer at once, and waits for them all.

@@ -57,7 +57,7 @@ type Xenon struct {
 
 	chats    *chats.Chats
 	answered chan struct{} // closed when chats.Run returns
-	tools    *mcp.Server
+	tools    *tools.Tools
 	thinking thinking.Config // xenon.json's, which every model's agent starts from
 	zone     string          // the device's time zone, e.g. "Asia/Kolkata"
 
@@ -121,7 +121,6 @@ func New(settings string, host Host) (*Xenon, error) {
 		Reach:    func(device string) mcp.Transport { return toolsOn{x, device} },
 		Files:    x.files,
 		Skills:   filepath.Join(d.Dir, "skills"),
-		Send:     x.sendFile,
 		Allow:    x.allow,
 		Screens: tools.Screens{
 			StopShowing: x.stopShowing,
@@ -229,13 +228,12 @@ func (x *Xenon) Start() error {
 		return err
 	}
 	routes := http.NewServeMux()
+	node.Routes(routes)
 	buddy.Routes(routes)
 	screen.Routes(routes)
 	x.chats.Routes(routes)
-	// Stateless, so there are no sessions to keep or time out.
-	routes.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return x.tools },
-		&mcp.StreamableHTTPOptions{Stateless: true}))
-	routes.HandleFunc("PUT /files/{name}", x.receive)
+	x.tools.Routes(routes)
+	x.chats.Join(x.ctx, node)
 	if err := node.Serve(routes); err != nil {
 		node.Close()
 		return err
@@ -252,7 +250,6 @@ func (x *Xenon) Start() error {
 	node.SetState(func(s *network.State) { s.Buddy, s.Presses, s.Model = app.Buddy, app.Presses, app.Model })
 	x.mu.Unlock()
 
-	x.chats.Join(x.ctx, node)
 	x.send("up", node)
 	node.OnPeers(func(peers []network.Peer) {
 		own := node.StateOf(node.Name)
@@ -260,7 +257,6 @@ func (x *Xenon) Start() error {
 		x.send("state", own)
 		x.send("control", control.ViewOf(node.Name, own, peers))
 		x.send("status", x.status(peers))
-		x.chats.SeePeers(peers)
 	})
 	node.OnRemoved(func() {
 		x.forget(node)

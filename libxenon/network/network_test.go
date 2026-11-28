@@ -2,11 +2,13 @@ package network
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/netip"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 
@@ -16,39 +18,36 @@ import (
 
 // Two devices sign in to the same person's network on a control server
 // running inside the test, so no real server or person is needed. The first
-// hears about the second and calls it; then
+// links to the second and learns its state; then
 // the first leaves, and the second is cut off and notices.
 func TestTwoDevices(t *testing.T) {
 	control := nettest.Control(t)
 	ctx := context.Background()
 
 	one, oneConfig := ask(t, control, "one")
+	two, twoConfig := ask(t, control, "two")
+	for _, n := range []*Node{one, two} {
+		routes := http.NewServeMux()
+		n.Routes(routes)
+		routes.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte("hello " + Caller(r)))
+		})
+		if err := n.Serve(routes); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// one links to two, which tells it its state over the link.
 	lists := make(chan []Peer, 10)
 	one.OnPeers(func(peers []Peer) { lists <- peers })
-
-	two, twoConfig := ask(t, control, "two")
 	timeout := time.After(30 * time.Second)
 	for seen := false; !seen; {
 		select {
 		case peers := <-lists:
-			seen = len(peers) == 1 && peers[0].Name == two.Name && peers[0].Online
+			seen = len(peers) == 1 && peers[0].Online && reflect.DeepEqual(peers[0].State, twoConfig.State)
 		case <-timeout:
-			t.Fatalf("%s never saw %s online", one.Name, two.Name)
+			t.Fatalf("%s never saw %s online with its state", one.Name, two.Name)
 		}
-	}
-
-	// two answers on the peer port; one calls it by name.
-	err := two.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("hello " + Caller(r)))
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := one.fetchState(ctx, two.Name); err != nil {
-		t.Fatal(err)
-	}
-	if state := one.StateOf(two.Name); !reflect.DeepEqual(state, twoConfig.State) {
-		t.Fatalf("%s says its state is %+v", two.Name, state)
 	}
 
 	said := get(t, one.HTTPClient(), "http://"+two.Name+":8790/")
@@ -90,6 +89,50 @@ func TestTwoDevices(t *testing.T) {
 	}
 	if err := two.Forget(twoConfig); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Changes of a device's state reach a linked device in the order they were
+// made, however fast they come.
+func TestStatesArriveInOrder(t *testing.T) {
+	control := nettest.Control(t)
+	one, _ := ask(t, control, "one")
+	two, _ := ask(t, control, "two")
+	heard := make(chan string, 200)
+	two.Handle("state", func(from string, body json.RawMessage) {
+		var s State
+		json.Unmarshal(body, &s)
+		heard <- s.Label
+		two.hearState(from, body)
+	})
+	for _, n := range []*Node{one, two} {
+		routes := http.NewServeMux()
+		n.Routes(routes)
+		if err := n.Serve(routes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for deadline := time.Now().Add(30 * time.Second); len(one.Linked()) == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s never linked to %s", one.Name, two.Name)
+		}
+	}
+	const changes = 100
+	for i := 1; i <= changes; i++ {
+		one.SetState(func(s *State) { s.Label = strconv.Itoa(i) })
+	}
+	last := 0
+	for last < changes {
+		select {
+		case label := <-heard:
+			i, _ := strconv.Atoi(label)
+			if label != "Test one" && i <= last {
+				t.Fatalf("%s heard change %d after %d", two.Name, i, last)
+			}
+			last = max(last, i)
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s heard changes up to %d of %d", two.Name, last, changes)
+		}
 	}
 }
 

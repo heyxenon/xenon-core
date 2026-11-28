@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -33,33 +34,39 @@ type device struct {
 	node   *network.Node // nil until it joins
 }
 
-// app keeps what a device's chats told it. When holdSteps is set, the next
-// step told closes heldStep and waits until the test closes holdSteps.
+// app keeps what a device's chats told it.
 type app struct {
-	mu        sync.Mutex
-	steps     map[string]int    // the steps told of each chat
-	turns     map[string]string // the last turn told of each chat, as "device state"
-	holdSteps chan struct{}
-	heldStep  chan struct{}
+	mu    sync.Mutex
+	steps map[string]int      // the steps told of each chat
+	turns map[string]string   // the last turn told of each chat, as "device state"
+	told  map[string][]string // each chat's steps and xenon's entries, as "step 1" and "entry 1", in the order told
 }
 
 func (a *app) tell(topic string, v any) {
 	a.mu.Lock()
-	var hold, held chan struct{}
+	defer a.mu.Unlock()
 	switch topic {
 	case "step":
-		a.steps[v.(step).Chat]++
-		hold, held = a.holdSteps, a.heldStep
-		a.holdSteps, a.heldStep = nil, nil
+		s := v.(step)
+		a.steps[s.Chat]++
+		a.told[s.Chat] = append(a.told[s.Chat], "step "+s.Parts[0].Text)
+	case "history":
+		h := v.(historyNews)
+		for _, e := range h.Entries {
+			if e.Author == thinking.AppName {
+				a.told[h.Chat] = append(a.told[h.Chat], "entry "+e.Parts[0].Text)
+			}
+		}
 	case "turn":
 		t := v.(turnNews)
 		a.turns[t.Chat] = t.Device + " " + string(t.State)
 	}
-	a.mu.Unlock()
-	if hold != nil {
-		close(held)
-		<-hold
-	}
+}
+
+func (a *app) toldOf(chat string) []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.told[chat])
 }
 
 func (a *app) turnOf(chat string) string {
@@ -89,7 +96,7 @@ func newWaitingDevice(t *testing.T, name string) *device {
 // openDevice opens a device's chats, answered by p, or by the device
 // thinkOn when it names one.
 func openDevice(t *testing.T, name string, p *parrot, thinkOn string) *device {
-	d := &device{name: name, app: &app{steps: map[string]int{}, turns: map[string]string{}}, parrot: p}
+	d := &device{name: name, app: &app{steps: map[string]int{}, turns: map[string]string{}, told: map[string][]string{}}, parrot: p}
 	c, err := Open(Config{
 		Dir:     t.TempDir(),
 		Device:  func() string { return d.name },
@@ -134,13 +141,13 @@ func (d *device) join(t *testing.T, control *testcontrol.Server) {
 		t.Fatalf("%s joined as %s", d.name, node.Name)
 	}
 	d.node = node
+	d.Join(context.Background(), node)
 	routes := http.NewServeMux()
+	node.Routes(routes)
 	d.Routes(routes)
 	if err := node.Serve(routes); err != nil {
 		t.Fatal(err)
 	}
-	d.Join(context.Background(), node)
-	node.OnPeers(d.SeePeers)
 }
 
 // isWord reports whether err is the word key.
@@ -190,10 +197,7 @@ func TestChatsReachEveryDevice(t *testing.T) {
 	for _, d := range []*device{mac, phone, pc} {
 		d.join(t, control)
 	}
-	eventually(t, "mac sees the others online", func() bool {
-		_, online := mac.onlinePeers()
-		return len(online) == 2
-	})
+	eventually(t, "mac links to the others", func() bool { return len(mac.node.Linked()) == 2 })
 
 	sent, err := mac.Send(t.Context(), "", "turn on the lights", "")
 	if err != nil {
@@ -397,105 +401,47 @@ func TestLeavingKeepsTheChats(t *testing.T) {
 	}
 }
 
-// A step relayed after this device stored its reply is late, as the app
-// shows the stored reply already; one that comes after the chat's last
-// event, or after one this device hasn't copied yet, isn't.
-func TestLateStepsAreDropped(t *testing.T) {
-	pc := newDevice(t, "pc")
-	ctx := t.Context()
-	now := time.Now().UTC()
-	hi := asked(now, thinking.Message{ID: "m1", Text: "hi"})
-	ok := replied(now.Add(time.Second), genai.NewPartFromText("ok"))
-	if err := pc.add(ctx, "c1", []*session.Event{hi, ok}); err != nil {
-		t.Fatal(err)
+// talker replies to a message with many short entries in a row, each one
+// after its step.
+type talker struct{ chats *Chats }
+
+const talks = 20
+
+func (a talker) Answer(ctx context.Context, chat string, messages []thinking.Message, onParts func([]*genai.Part)) error {
+	if err := storeIn(ctx, a.chats.Service(), chat, asked(time.Now(), messages...)); err != nil {
+		return err
 	}
-	notYet := replied(now.Add(2*time.Second), genai.NewPartFromText("later"))
-	for _, tc := range []struct {
-		after *session.Event
-		late  bool
-	}{
-		{hi, true},
-		{ok, false},
-		{notYet, false},
-	} {
-		s := relayedStep{After: tc.after.ID, AfterAt: tc.after.Timestamp}
-		if got := pc.late(ctx, "c1", s); got != tc.late {
-			t.Errorf("a step after %q: late %v, want %v", tc.after.Content.Parts[0].Text, got, tc.late)
+	for i := range talks {
+		text := strconv.Itoa(i)
+		onParts([]*genai.Part{genai.NewPartFromText(text)})
+		if err := storeIn(ctx, a.chats.Service(), chat, replied(time.Now(), genai.NewPartFromText(text))); err != nil {
+			return err
 		}
 	}
+	return nil
 }
 
-// A step relayed while this device copies in the reply it belongs to waits
-// for the copy, then is dropped as late: the app never hears a step after
-// its reply.
-func TestAStepWaitsForACatchUp(t *testing.T) {
-	pc := newDevice(t, "pc")
-	ctx := t.Context()
-	now := time.Now().UTC()
-	hi := asked(now, thinking.Message{ID: "m1", Text: "hi"})
-	if err := pc.add(ctx, "c1", []*session.Event{hi}); err != nil {
+// Another device hears each step of a reply before the reply's entry, and
+// none after it, though entries follow their steps closely.
+func TestStepsComeBeforeTheirEntry(t *testing.T) {
+	control := nettest.Control(t)
+	mac, phone := newDevice(t, "mac"), newDevice(t, "phone")
+	mac.config.Agent = func() (Agent, error) { return talker{mac.Chats}, nil }
+	mac.join(t, control)
+	phone.join(t, control)
+	eventually(t, "the mac links to the phone", func() bool { return len(mac.node.Linked()) == 1 })
+
+	sent, err := mac.Send(t.Context(), "", "talk", "")
+	if err != nil {
 		t.Fatal(err)
 	}
-	lock := pc.chatLock("c1")
-	lock.Lock() // as a catch-up of the chat does
-	took := make(chan struct{})
-	go func() {
-		defer close(took)
-		step := relayedStep{Parts: []*genai.Part{genai.NewPartFromText("o")}, Turn: "t1", After: hi.ID, AfterAt: hi.Timestamp}
-		pc.takeStep(ctx, "c1", "mac", step)
-	}()
-	time.Sleep(100 * time.Millisecond) // while the step waits
-	if err := pc.add(ctx, "c1", []*session.Event{replied(now.Add(time.Second), genai.NewPartFromText("ok"))}); err != nil {
-		t.Fatal(err)
+	eventually(t, "the phone holds every entry", func() bool { return len(phone.said(sent.Chat)) == 1+talks })
+	told := phone.app.toldOf(sent.Chat)
+	for i := range talks {
+		step := slices.Index(told, "step "+strconv.Itoa(i))
+		entry := slices.Index(told, "entry "+strconv.Itoa(i))
+		if step < 0 || step > entry {
+			t.Fatalf("the phone heard %q", told)
+		}
 	}
-	lock.Unlock()
-	<-took
-	if n := pc.app.stepsOf("c1"); n != 0 {
-		t.Errorf("the app heard %d steps after their reply", n)
-	}
-}
-
-// A step of a turn its device said has ended, as when it was stopped, is
-// dropped; one of its next turn isn't.
-func TestStepsOfAnEndedTurnAreDropped(t *testing.T) {
-	pc := newDevice(t, "pc")
-	ctx := t.Context()
-	pc.setStatus(ctx, "c1", "mac", Status{Turn: Stopped, TurnID: "t1"})
-	step := func(turn string) relayedStep {
-		return relayedStep{Parts: []*genai.Part{genai.NewPartFromText("o")}, Turn: turn}
-	}
-	pc.takeStep(ctx, "c1", "mac", step("t1"))
-	if n := pc.app.stepsOf("c1"); n != 0 {
-		t.Errorf("the app heard %d steps of the ended turn", n)
-	}
-	pc.takeStep(ctx, "c1", "mac", step("t2"))
-	if n := pc.app.stepsOf("c1"); n != 1 {
-		t.Errorf("the app heard %d steps of the next turn, want 1", n)
-	}
-}
-
-// A message queued while a relayed step holds its chat starts its turn as
-// soon as the step is told, not at the next message.
-func TestATurnStartsAfterAStep(t *testing.T) {
-	mac := newWaitingDevice(t, "mac")
-	mac.Ready()
-	ctx := t.Context()
-	hold, held := make(chan struct{}), make(chan struct{})
-	mac.app.mu.Lock()
-	mac.app.holdSteps, mac.app.heldStep = hold, held
-	mac.app.mu.Unlock()
-	go mac.takeStep(ctx, "c1", "phone", relayedStep{Parts: []*genai.Part{genai.NewPartFromText("o")}, Turn: "t1"})
-	<-held // the step holds c1 while the app takes it
-
-	if _, err := mac.Send(ctx, "c1", "hi", ""); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(100 * time.Millisecond) // the turn tries c1 and waits
-	close(hold)
-	select {
-	case <-mac.parrot.started:
-	case <-time.After(3 * time.Second):
-		t.Fatal("the turn didn't start once the step was told")
-	}
-	mac.parrot.reply <- struct{}{}
 }

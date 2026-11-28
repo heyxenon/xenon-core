@@ -37,14 +37,8 @@ func (f *fakeDevice) done() []string {
 // fakeNetwork runs a tool server for each device, all online, each reaching
 // the others in memory, and returns a session with the tools of the first.
 func fakeNetwork(t *testing.T, names []string, devices map[string]*fakeDevice) *mcp.ClientSession {
-	servers := map[string]*mcp.Server{}
-	reach := func(name string) mcp.Transport {
-		client, server := mcp.NewInMemoryTransports()
-		if _, err := servers[name].Connect(t.Context(), server, nil); err != nil {
-			t.Fatal(err)
-		}
-		return client
-	}
+	servers := map[string]*Tools{}
+	reach := func(name string) mcp.Transport { return servers[name] }
 	for _, name := range names {
 		f := devices[name]
 		var peers []network.Peer
