@@ -1,13 +1,14 @@
 package network
 
-// Config says how to join. The last three differ per device, so the app
+// Config says how to join. The last four differ per device, so the app
 // sets them; the rest comes from xenon.json.
 type Config struct {
 	ControlURL  string `json:"controlUrl"`
 	JoinSeconds int    `json:"joinSeconds"`
 	PeerPort    uint16 `json:"peerPort"`
 
-	Hostname string `json:"-"`
-	Dir      string `json:"-"` // where the device keeps its keys
-	State    State  `json:"-"` // what it tells the others at first
+	Hostname string  `json:"-"`
+	Dir      string  `json:"-"` // where tsnet keeps its files
+	Secrets  Secrets `json:"-"` // where the device keeps its keys across reinstalls; nil keeps them in Dir
+	State    State   `json:"-"` // what it tells the others at first
 }

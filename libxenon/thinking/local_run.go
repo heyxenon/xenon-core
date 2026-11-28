@@ -1,7 +1,7 @@
 // Local models run through Kronk, whose FFI library is loaded as the program
-// starts and exists only on 64-bit systems; iOS can't load it at all.
+// starts and exists only on 64-bit systems.
 //
-//go:build (linux || windows || darwin) && (amd64 || arm64) && !ios && !nolocal
+//go:build (linux || windows || darwin) && (amd64 || arm64) && !nolocal
 
 package thinking
 
@@ -124,8 +124,9 @@ func NewLocal(c Config, m *LocalModel) (*Agent, error) {
 	return newAgent(c, llm, gen, m.Window, personaSmall)
 }
 
-// loadLibs loads llama.cpp from dir. Phone apps ship it; on desktops dir is
-// empty and the build for this machine's hardware is downloaded into base.
+// loadLibs loads llama.cpp from dir, which phone apps ship (on iPhone, the
+// one file of llama.framework); on desktops dir is empty and the build for
+// this machine's hardware is downloaded into base.
 // It runs once per process, but a failed download is retried next time.
 func loadLibs(ctx context.Context, base, dir string) error {
 	libsMu.Lock()

@@ -1,4 +1,4 @@
-//go:build !((linux || windows || darwin) && (amd64 || arm64) && !ios && !nolocal)
+//go:build !((linux || windows || darwin) && (amd64 || arm64) && !nolocal)
 
 package thinking
 
