@@ -27,6 +27,13 @@ const (
 	// bitrateStep is how much, as a fraction, the bitrate must change before
 	// the app is told.
 	bitrateStep = 0.1
+
+	// quietLimit and quietMore: a device not heard from for both together has
+	// dropped off, as when its app was killed, and its watch ends, rather than
+	// after WebRTC's own 30 s; keepAlive keeps a quiet but live one heard.
+	quietLimit = 3 * time.Second
+	quietMore  = 5 * time.Second
+	keepAlive  = time.Second
 )
 
 // idleShare is how long the app keeps capturing after the last watcher left,
