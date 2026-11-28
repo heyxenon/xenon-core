@@ -50,7 +50,7 @@ func TestShareAndWatch(t *testing.T) {
 			if !bytes.Contains(frame, picture) {
 				t.Fatalf("the watcher got %x", frame)
 			}
-			sharer.StopShowing()
+			sharer.StopShowing("")
 			if got := fmt.Sprint(waitFor(t, told, "watchers")); got != "map[devices:[]]" {
 				t.Fatalf("after stopping, the sharer's app heard watchers %s", got)
 			}
@@ -194,6 +194,59 @@ func TestStillScreen(t *testing.T) {
 		case <-timeout:
 			t.Fatal("the watcher didn't see the screen's latest change")
 		}
+	}
+}
+
+// A watch for share_screen returns only once the first frame shows.
+func TestWatchShown(t *testing.T) {
+	control := networktest.Control(t)
+	sharer, _ := start(t, control, "sharer", func(string, any) {}, nil)
+	watcher, _ := start(t, control, "watcher", func(string, any) {}, func(string, []byte) {})
+	shown := make(chan error, 1)
+	go func() { shown <- watcher.WatchShown(t.Context(), "sharer", 0) }()
+	key := []byte{0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1f, 0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80, 0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21, 0xa0} // SPS, PPS, key frame
+	timeout := time.After(20 * time.Second)
+	for micros := int64(0); ; micros += 33_000 {
+		select {
+		case err := <-shown:
+			if err != nil {
+				t.Fatal(err)
+			}
+			return
+		case <-timeout:
+			t.Fatal("the watch never returned")
+		case <-time.After(33 * time.Millisecond):
+			sharer.Frame(key, micros)
+		}
+	}
+}
+
+// A sharer whose app couldn't capture tells its watchers why, and the watch
+// for share_screen fails with it rather than as a stop.
+func TestCaptureFails(t *testing.T) {
+	control := networktest.Control(t)
+	encoding := make(chan struct{}, 1)
+	sharer, _ := start(t, control, "sharer", func(topic string, _ any) {
+		if topic == "encode" {
+			select {
+			case encoding <- struct{}{}:
+			default:
+			}
+		}
+	}, nil)
+	watcherTold := make(chan news, 10)
+	watcher, _ := start(t, control, "watcher", func(topic string, v any) { watcherTold <- news{topic, v} }, func(string, []byte) {})
+	go func() {
+		<-encoding
+		sharer.StopShowing("Screen Recording is off.")
+	}()
+
+	want := `{"word":"watching.not_shared","args":{"device":"sharer","why":"Screen Recording is off."}}`
+	if err := watcher.WatchShown(t.Context(), "sharer", 0); err == nil || err.Error() != want {
+		t.Fatalf("the watch gave %v; want %s", err, want)
+	}
+	if got := fmt.Sprint(waitFor(t, watcherTold, "unwatched")); got != "map[device:sharer error:"+want+"]" {
+		t.Fatalf("the watcher's app heard unwatched %s", got)
 	}
 }
 
