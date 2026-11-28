@@ -14,15 +14,15 @@ type source struct {
 	InUse    bool   `json:"inUse"`
 }
 
-// inUse is the model this device answers with, or the one it couldn't.
-type inUse struct {
+// using is the model this device answers with, or the one it couldn't.
+type using struct {
 	model thinking.Model
 	state string // "ready" or "failed"
 	why   string // with "failed"
 }
 
 // sourcesOf lists the model in use, if there is one.
-func sourcesOf(use inUse) []source {
+func sourcesOf(use using) []source {
 	if use.model.Name == "" {
 		return []source{}
 	}
@@ -60,10 +60,10 @@ func (x *Xenon) tellSources() {
 }
 
 // inUse is the model this device answers with and how it is.
-func (x *Xenon) inUse() inUse {
+func (x *Xenon) inUse() using {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	use := inUse{model: x.model, state: "ready"}
+	use := using{model: x.model, state: "ready"}
 	if x.agentErr != nil {
 		use.state, use.why = "failed", x.agentErr.Error()
 	}

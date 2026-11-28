@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,10 +29,18 @@ const testPort = 8790
 // parrot answers.
 type device struct {
 	*Chats
-	name   string
-	app    *app
-	parrot *parrot
-	node   *network.Node // nil until it joins
+	name     string
+	app      *app
+	parrot   *parrot
+	node     *network.Node // nil until it joins
+	answerer atomic.Value  // the device that answers for it, or ""
+	noModel  atomic.Bool   // its parrot is put away
+}
+
+// thinkOn has answerer answer for d, which keeps no model of its own.
+func (d *device) thinkOn(answerer string) {
+	d.noModel.Store(true)
+	d.answerer.Store(answerer)
 }
 
 // app keeps what a device's chats told it.
@@ -94,15 +103,21 @@ func newWaitingDevice(t *testing.T, name string) *device {
 }
 
 // openDevice opens a device's chats, answered by p, or by the device
-// thinkOn when it names one.
-func openDevice(t *testing.T, name string, p *parrot, thinkOn string) *device {
+// answerer when it names one.
+func openDevice(t *testing.T, name string, p *parrot, answerer string) *device {
 	d := &device{name: name, app: &app{steps: map[string]int{}, turns: map[string]string{}, told: map[string][]string{}}, parrot: p}
+	d.answerer.Store(answerer)
 	c, err := Open(Config{
-		Dir:     t.TempDir(),
-		Device:  func() string { return d.name },
-		Agent:   func() (Agent, error) { return p, nil },
-		ThinkOn: func() string { return thinkOn },
-		Tell:    d.app.tell,
+		Dir:    t.TempDir(),
+		Device: func() string { return d.name },
+		Agent: func() (Agent, error) {
+			if d.noModel.Load() {
+				return nil, errNothingAnswers
+			}
+			return p, nil
+		},
+		Answerer: func() string { return d.answerer.Load().(string) },
+		Tell:     d.app.tell,
 	})
 	if err != nil {
 		t.Fatal(err)

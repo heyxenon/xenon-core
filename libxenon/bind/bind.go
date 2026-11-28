@@ -66,7 +66,7 @@ type Xenon struct {
 	agent    *thinking.Agent // nil when nothing answers
 	agentErr error           // why agent is nil
 	model    thinking.Model  // the model agent answers with, or the one that failed
-	thinkOn  string          // the device that answers the chats this one would, or ""
+	answerer string          // the device that answers the chats this one would, or ""
 	buddy    *control.Buddy
 
 	controller *control.Controller
@@ -106,8 +106,8 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, thinkOn: d.Model.ThinkOn, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
-	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.thinker, ThinkOn: x.thinksOn, Tell: x.send})
+	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
+	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send})
 	if err != nil {
 		cancel()
 		return nil, err
@@ -139,9 +139,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		x.chats.Close()
 		return nil, err
 	}
-	if d.Model.Name != "" {
-		x.startWith(d.Model.Model)
-	}
+	x.startWith(d.Model)
 	x.answered = make(chan struct{})
 	go func() {
 		defer close(x.answered)
@@ -303,7 +301,7 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	case "models":
 		return reply(thinking.Models(), nil)
 	case "model":
-		return x.useModel(args)
+		return x.setWhoAnswers(args)
 	case "sources":
 		return x.sources()
 	}
