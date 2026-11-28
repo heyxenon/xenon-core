@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net"
 	"net/http"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -61,6 +63,68 @@ func TestShareAndWatch(t *testing.T) {
 		case <-time.After(33 * time.Millisecond):
 		}
 	}
+}
+
+// A screen streamed for seconds over a link that loses one packet in 50
+// stays whole and keeps its bitrate: lost packets are resent in time, and
+// not taken for a link too slow.
+func TestLosingLink(t *testing.T) {
+	control := networktest.Control(t)
+	var bitrate atomic.Int64
+	bitrate.Store(startBitrate)
+	asked := make(chan struct{}, 1)
+	sharer, _ := startLosing(t, control, "sharer", 50, func(topic string, v any) {
+		switch topic {
+		case "encode":
+			bitrate.Store(int64(v.(encoding).Bitrate))
+		case "keyframe":
+			select {
+			case asked <- struct{}{}:
+			default:
+			}
+		}
+	}, nil)
+	var shown atomic.Int64
+	watcher, _ := start(t, control, "watcher", func(string, any) {}, func(string, []byte) { shown.Add(1) })
+	if err := watcher.Watch(context.Background(), "sharer", 0); err != nil {
+		t.Fatal(err)
+	}
+	<-asked // the first ask comes once connected
+
+	const frames = 300 // 10 s at 30 a second
+	for i := range frames {
+		key := i == 0
+		select {
+		case <-asked:
+			key = true
+		default:
+		}
+		sharer.Frame(encoded(int(bitrate.Load()), key), int64(i)*33_333)
+		time.Sleep(33 * time.Millisecond)
+	}
+	time.Sleep(time.Second)
+	if got := shown.Load(); got < frames*9/10 {
+		t.Errorf("the watcher saw %d of %d frames", got, frames)
+	}
+	if got := bitrate.Load(); got < startBitrate {
+		t.Errorf("the bitrate fell to %d", got)
+	}
+}
+
+// encoded is a frame as an encoder aiming at bitrate makes it, in four
+// slices: a key frame worth a quarter second, any other a thirtieth.
+func encoded(bitrate int, key bool) []byte {
+	size, unit := bitrate/8/30/4, byte(0x41)
+	var frame []byte
+	if key {
+		size, unit = bitrate/8/4/4, 0x65
+		frame = []byte{0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1f, 0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80} // SPS, PPS
+	}
+	for range 4 {
+		frame = append(frame, 0, 0, 0, 1, unit)
+		frame = append(frame, bytes.Repeat([]byte{0x88}, size)...)
+	}
+	return frame
 }
 
 // A watcher that drops off the network without a word, as when its app is
@@ -134,8 +198,18 @@ func TestStillScreen(t *testing.T) {
 }
 
 func start(t *testing.T, control *testcontrol.Server, hostname string, told func(string, any), shown func(string, []byte)) (*Screen, *network.Node) {
+	return startLosing(t, control, hostname, 0, told, shown)
+}
+
+// startLosing is start on a device that loses every nth packet it sends, or
+// none for 0.
+func startLosing(t *testing.T, control *testcontrol.Server, hostname string, nth int64, told func(string, any), shown func(string, []byte)) (*Screen, *network.Node) {
 	node := networktest.Join(t, control, hostname)
-	s, err := New(node, told, shown)
+	conn, err := node.ListenPacket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := newScreen(node, &losing{PacketConn: conn, nth: nth}, told, shown)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,6 +220,20 @@ func start(t *testing.T, control *testcontrol.Server, hostname string, told func
 		t.Fatal(err)
 	}
 	return s, node
+}
+
+// losing is a connection that loses every nth packet it sends, or none for 0.
+type losing struct {
+	net.PacketConn
+	nth  int64
+	sent atomic.Int64
+}
+
+func (l *losing) WriteTo(p []byte, addr net.Addr) (int, error) {
+	if l.nth > 0 && l.sent.Add(1)%l.nth == 0 {
+		return len(p), nil
+	}
+	return l.PacketConn.WriteTo(p, addr)
 }
 
 // news is one event the app was told.
