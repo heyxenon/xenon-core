@@ -248,8 +248,9 @@ func (x *Xenon) Start() error {
 	config := x.config
 	x.mu.Unlock()
 	node, err := network.Up(x.ctx, config)
-	// No internet or no server yet: Up gave up waiting, so try again.
-	for err != nil && !errors.Is(err, network.ErrSignIn) && x.ctx.Err() == nil {
+	// No internet or no server yet: Up gave up waiting, so try again. Any
+	// other failure, such as keys that can't be read, would fail again.
+	for errors.Is(err, context.DeadlineExceeded) && x.ctx.Err() == nil {
 		time.Sleep(time.Second)
 		node, err = network.Up(x.ctx, config)
 	}
