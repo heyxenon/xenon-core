@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/pion/rtcp"
+	"github.com/pion/rtp"
 	"github.com/pion/rtp/codecs"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media/samplebuilder"
@@ -102,7 +103,7 @@ func (s *Screen) offer(ctx context.Context, device string, size int, pc *webrtc.
 func (s *Screen) receive(device string, pc *webrtc.PeerConnection, track *webrtc.TrackRemote) {
 	lost := []rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(track.SSRC())}}
 	pc.WriteRTCP(lost)
-	frames := samplebuilder.New(packetsHeld, &codecs.H264Packet{}, track.Codec().ClockRate, samplebuilder.WithMaxTimeDelay(frameWait))
+	frames := newFrames(track.Codec().ClockRate)
 	// A frame after a lost one says what changed since a picture this device
 	// doesn't have, and the app would draw it as noise: until a key frame
 	// comes, the picture holds and the sharer is asked again.
@@ -112,7 +113,7 @@ func (s *Screen) receive(device string, pc *webrtc.PeerConnection, track *webrtc
 		if err != nil {
 			return
 		}
-		frames.Push(packet)
+		frames.push(packet)
 		for frame := frames.Pop(); frame != nil; frame = frames.Pop() {
 			if frame.PrevDroppedPackets > 0 {
 				broken = true
@@ -124,6 +125,33 @@ func (s *Screen) receive(device string, pc *webrtc.PeerConnection, track *webrtc
 			broken = false
 			s.shown(device, frame.Data)
 		}
+	}
+}
+
+// frames rebuilds a watched screen's frames from its packets, in order and
+// with lost ones resent, and lets each frame out as soon as it is whole.
+type frames struct {
+	*samplebuilder.SampleBuilder
+	latest uint16 // the sequence number of the newest packet in
+	begun  bool   // a packet is in
+}
+
+func newFrames(clockRate uint32) *frames {
+	return &frames{SampleBuilder: samplebuilder.New(packetsHeld, &codecs.H264Packet{}, clockRate, samplebuilder.WithMaxTimeDelay(frameWait))}
+}
+
+// push adds packet. The sample builder lets a frame out only once a packet
+// after it is in, and a still screen sends none, so after a frame's last
+// packet an empty stand-in for the next one goes in too, unless a later one
+// is in already; the real one takes its place when it comes.
+func (f *frames) push(packet *rtp.Packet) {
+	newest := !f.begun || int16(packet.SequenceNumber-f.latest) > 0
+	if newest {
+		f.latest, f.begun = packet.SequenceNumber, true
+	}
+	f.Push(packet)
+	if packet.Marker && newest {
+		f.Push(&rtp.Packet{Header: rtp.Header{SequenceNumber: packet.SequenceNumber + 1, Timestamp: packet.Timestamp + 1}})
 	}
 }
 

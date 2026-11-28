@@ -77,6 +77,53 @@ func TestWatcherDropsOff(t *testing.T) {
 	}
 }
 
+// A watcher of a still screen sees it at once and sees its latest change,
+// though the sharer's app sends a frame only when the screen changes or when
+// asked for a key frame.
+func TestStillScreen(t *testing.T) {
+	control := networktest.Control(t)
+	asked := make(chan struct{}, 10)
+	sharer, _ := start(t, control, "sharer", func(topic string, _ any) {
+		if topic == "keyframe" {
+			asked <- struct{}{}
+		}
+	}, nil)
+	frames := make(chan []byte, 10)
+	watcher, _ := start(t, control, "watcher", func(string, any) {}, func(_ string, frame []byte) { frames <- frame })
+	if err := watcher.Watch(context.Background(), "sharer", 0); err != nil {
+		t.Fatal(err)
+	}
+	micros := int64(0)
+	send := func(last byte) {
+		micros += 33_000
+		sharer.Frame([]byte{0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21, last}, micros)
+	}
+	timeout := time.After(20 * time.Second)
+	for shown := false; !shown; {
+		select {
+		case <-asked:
+			send(0xa0)
+		case <-frames:
+			shown = true
+		case <-timeout:
+			t.Fatal("the watcher never saw the still screen")
+		}
+	}
+	send(0xa1) // the screen changes once, then stays still
+	timeout = time.After(2 * time.Second)
+	for {
+		select {
+		case <-asked:
+		case frame := <-frames:
+			if frame[len(frame)-1] == 0xa1 {
+				return
+			}
+		case <-timeout:
+			t.Fatal("the watcher didn't see the screen's latest change")
+		}
+	}
+}
+
 func start(t *testing.T, control *testcontrol.Server, hostname string, told func(string, any), shown func(string, []byte)) (*Screen, *network.Node) {
 	node := networktest.Join(t, control, hostname)
 	s, err := New(node, told, shown)

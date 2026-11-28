@@ -60,7 +60,12 @@ func (s *Screen) count(pc *webrtc.PeerConnection, w watcher) {
 	}
 	s.tellEncoding()
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
-		if state == webrtc.PeerConnectionStateFailed || state == webrtc.PeerConnectionStateClosed {
+		switch state {
+		case webrtc.PeerConnectionStateConnected:
+			// A still screen sends no frames, so without one the new watcher
+			// would see nothing until the screen changed.
+			s.told("keyframe", nil)
+		case webrtc.PeerConnectionStateFailed, webrtc.PeerConnectionStateClosed:
 			s.uncount(pc)
 		}
 	})
