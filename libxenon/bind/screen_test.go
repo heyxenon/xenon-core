@@ -17,7 +17,7 @@ func TestToolControlThatFailsIsReleased(t *testing.T) {
 	}
 	m := mac.host.(*member)
 	got, _ := m.told.Load("released")
-	if got != `{"target":"tv","why":"nothing can press on tv now"}` {
+	if got != `{"target":"tv","why":"{\"word\":\"control.cant_press\",\"args\":{\"device\":\"tv\"}}"}` {
 		t.Errorf("the app was told %v", got)
 	}
 }

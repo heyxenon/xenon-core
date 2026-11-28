@@ -27,11 +27,11 @@ import (
 // Config says where the chats are kept, who answers them and whom to tell
 // about them.
 type Config struct {
-	Dir     string                    // chats.db is kept here
-	Device  func() string             // this device's name on the network
-	Agent   func() (Agent, error)     // this device's agent, or why it has none
-	ThinkOn func() string             // the device whose model answers for this one, or "" for this one
-	Tell    func(topic string, v any) // tells the app what changed
+	Dir      string                    // chats.db is kept here
+	Device   func() string             // this device's name on the network
+	Agent    func() (Agent, error)     // this device's agent, or why it has none
+	Answerer func() string             // the device whose model answers for this one, or "" for this one
+	Tell     func(topic string, v any) // tells the app what changed
 }
 
 // Agent answers a chat's messages: a *thinking.Agent, or a stand-in in
@@ -168,7 +168,11 @@ func (c *Chats) titles(ctx context.Context) (map[string]string, error) {
 
 // Rename gives chat a title of the person's choosing.
 func (c *Chats) Rename(ctx context.Context, chat, title string) error {
-	if _, err := c.get(ctx, chat, 1); err != nil {
+	_, err := c.get(ctx, chat, 1)
+	if errors.Is(err, session.ErrNotFound) {
+		return errDeleted // the app renames only chats it listed, so another device deleted it
+	}
+	if err != nil {
 		return err
 	}
 	if err := c.setTitle(ctx, chat, title, time.Now()); err != nil {
