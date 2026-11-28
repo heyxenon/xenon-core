@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// addWords makes each app's words in every language, and the pseudo-language for debug builds.
+// addWords makes each app's words in every language.
 func (g generated) addWords(root string) error {
 	words, err := readWords(root)
 	if err != nil {
@@ -17,7 +17,7 @@ func (g generated) addWords(root string) error {
 	}
 	for _, language := range words.Translations {
 		if missing := len(words.English) - len(language.Words); missing > 0 {
-			fmt.Printf("design: %s lacks %d of %d words, which show in English\n", language.Tag, missing, len(words.English))
+			fmt.Printf("generate: %s lacks %d of %d words, which show in English\n", language.Tag, missing, len(words.English))
 		}
 	}
 	groups, err := accessors(words.English)
@@ -54,10 +54,6 @@ func (g generated) addAndroidWords(words Words, groups []group) error {
 	if err := g.render(res+"xml/locales_config.xml", "locales_config.xml", tags); err != nil {
 		return err
 	}
-	debug := "android/shared/src/debug/res/" + androidFolder(pseudoTag) + "/words.xml"
-	if err := g.render(debug, "words.xml", androidStrings(words.English, pseudo(words.English))); err != nil {
-		return err
-	}
 	return g.render("android/shared/src/main/kotlin/dev/xenon/design/Words.kt", "Words.kt", groups)
 }
 
@@ -73,9 +69,8 @@ func (g generated) addAppleWords(words Words, groups []group) error {
 func (g generated) addDesktopWords(words Words, groups []group) error {
 	var languages []desktopLanguage
 	for _, language := range words.languages() {
-		languages = append(languages, desktopWords(words.English, language, false))
+		languages = append(languages, desktopWords(words.English, language))
 	}
-	languages = append(languages, desktopWords(words.English, pseudo(words.English), true))
 	return g.render("desktop/Design/Words.g.cs", "Words.g.cs", struct {
 		Groups    []group
 		Languages []desktopLanguage
@@ -297,15 +292,14 @@ func camel(key string) string {
 // desktopLanguage is one language's words in Words.g.cs.
 type desktopLanguage struct {
 	Tag   string
-	Debug bool // only in debug builds, as the pseudo-language is
 	Words []desktopWord
 }
 
 type desktopWord struct{ Key, Text string }
 
 // desktopWords leaves out the words a language lacks, so the app shows English's.
-func desktopWords(english []Word, language Language, debug bool) desktopLanguage {
-	out := desktopLanguage{Tag: language.Tag, Debug: debug}
+func desktopWords(english []Word, language Language) desktopLanguage {
+	out := desktopLanguage{Tag: language.Tag}
 	for _, source := range english {
 		if word, ok := language.Words[source.Key]; ok {
 			out.Words = append(out.Words, desktopWord{word.Key, csharpString(messageFormat(word))})
@@ -314,39 +308,13 @@ func desktopWords(english []Word, language Language, debug bool) desktopLanguage
 	return out
 }
 
-// messageFormat writes a word for MessageFormat.NET, which formats only the words with holes.
+// messageFormat writes a word for MessageFormat.NET, which formats only the
+// words with holes and reads each ' as the start of a quote.
 func messageFormat(word Word) string {
 	if len(word.Holes()) == 0 {
-		var b strings.Builder
-		for _, piece := range word.Forms[0].Pieces {
-			b.WriteString(piece.Text)
-		}
-		return b.String()
+		return word.Text
 	}
-	if word.Count == "" {
-		return icuText(word.Forms[0], "")
-	}
-	var forms []string
-	for _, form := range word.Forms {
-		forms = append(forms, form.Category+" {"+icuText(form, word.Count)+"}")
-	}
-	return "{" + word.Count + ", plural, " + strings.Join(forms, " ") + "}"
-}
-
-// icuText writes a form as ICU MessageFormat, doubling each ' so none starts a quote.
-func icuText(form Form, count string) string {
-	var b strings.Builder
-	for _, piece := range form.Pieces {
-		switch {
-		case piece.Hole == "":
-			b.WriteString(strings.ReplaceAll(piece.Text, "'", "''"))
-		case piece.Hole == count:
-			b.WriteString("#")
-		default:
-			b.WriteString("{" + piece.Hole + "}")
-		}
-	}
-	return b.String()
+	return strings.ReplaceAll(word.Text, "'", "''")
 }
 
 var csharpEscape = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`, "\t", `\t`)

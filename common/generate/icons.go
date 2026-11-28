@@ -1,12 +1,13 @@
 package main
 
 import (
-	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -22,34 +23,28 @@ func (i Icon) Snake() string { return strings.ReplaceAll(i.Name, "-", "_") }
 
 // readIcons reads every icon that common/icons/icons.json lists.
 func readIcons(root string) ([]Icon, error) {
-	folder := filepath.Join(root, "common/icons")
-	data, err := os.ReadFile(filepath.Join(folder, "icons.json"))
-	if err != nil {
-		return nil, err
-	}
-	var list Ordered[struct {
+	var list map[string]struct {
 		Fluent   string `json:"fluent"` // the icon's name in Fluent's set, for people who update it
 		Mirrored bool   `json:"mirrored"`
-	}]
-	if err := json.Unmarshal(data, &list); err != nil {
-		return nil, fmt.Errorf("common/icons/icons.json: %w", err)
 	}
+	if err := readJSON(root, "common/icons/icons.json", &list); err != nil {
+		return nil, err
+	}
+	folder := filepath.Join(root, "common/icons")
 	var icons []Icon
-	listed := map[string]bool{}
-	for _, entry := range list {
-		path, err := pathOf(filepath.Join(folder, entry.Name+".svg"))
+	for _, name := range slices.Sorted(maps.Keys(list)) {
+		path, err := pathOf(filepath.Join(folder, name+".svg"))
 		if err != nil {
-			return nil, fmt.Errorf("common/icons/%s.svg: %w", entry.Name, err)
+			return nil, fmt.Errorf("common/icons/%s.svg: %w", name, err)
 		}
-		icons = append(icons, Icon{Name: entry.Name, Mirrored: entry.Value.Mirrored, Path: path})
-		listed[entry.Name+".svg"] = true
+		icons = append(icons, Icon{Name: name, Mirrored: list[name].Mirrored, Path: path})
 	}
 	files, err := filepath.Glob(filepath.Join(folder, "*.svg"))
 	if err != nil {
 		return nil, err
 	}
 	for _, file := range files {
-		if !listed[filepath.Base(file)] {
+		if _, ok := list[strings.TrimSuffix(filepath.Base(file), ".svg")]; !ok {
 			return nil, fmt.Errorf("common/icons/%s isn't in icons.json", filepath.Base(file))
 		}
 	}

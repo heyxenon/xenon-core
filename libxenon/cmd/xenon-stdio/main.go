@@ -48,7 +48,6 @@ import (
 	"log"
 	"os"
 	"sync"
-	"sync/atomic"
 
 	"github.com/heyxenon/xenon/libxenon/bind"
 	"github.com/heyxenon/xenon/libxenon/internal/desktop"
@@ -127,9 +126,8 @@ func main() {
 // goroutines, so they write one message at a time.
 type app struct {
 	desktop.Host
-	mu      sync.Mutex
-	out     *json.Encoder
-	presses atomic.Bool // the app said it can press on this device
+	mu  sync.Mutex
+	out *json.Encoder
 }
 
 func (a *app) Event(topic, body string) {
@@ -140,12 +138,8 @@ func (a *app) Radio(string) error {
 	return errors.New("This device can't be a Bluetooth keyboard.")
 }
 
-// Press hands input to the app, once it said it can press here, and returns
-// before it is pressed.
+// Press hands input to the app and returns before it is pressed.
 func (a *app) Press(input string) error {
-	if !a.presses.Load() {
-		return errors.New("xenon can't press on this device.")
-	}
 	a.send(press{input})
 	return nil
 }
@@ -162,7 +156,6 @@ func (a *app) run(x *bind.Xenon, r request) {
 		body, err := x.Call(r.Name, r.Args)
 		a.reply(r.ID, body, err)
 	case "setPresses":
-		a.presses.Store(r.On)
 		x.SetPresses(r.On)
 		a.reply(r.ID, "", nil)
 	default:

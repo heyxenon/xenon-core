@@ -182,7 +182,6 @@
     "watching": "Watching {device}"
   },
   "watching": {
-    "asking": "Asking {device}…",
     "asking_share": "Waiting for {device} to share…",
     "click": "Click",
     "didnt_arrive": "{device}'s screen didn't arrive. Try again.",
@@ -196,7 +195,8 @@
     "screen": "{device}'s screen",
     "scroll": "Scroll",
     "stop_controlling": "Stop controlling",
-    "take_control": "Take control"
+    "take_control": "Take control",
+    "taking_control": "Taking control of {device}…"
   },
   "pair": {
     "how": "On {device}, open Bluetooth settings and wait to pair.",
