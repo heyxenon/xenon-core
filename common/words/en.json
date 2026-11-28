@@ -140,7 +140,8 @@
     "showing_computer": "Showing this computer on {devices}",
     "showing_mac": "Showing this Mac on {devices}",
     "showing_phone": "Showing this phone on {devices}",
-    "stop_showing": "Stop showing"
+    "stop_showing": "Stop showing",
+    "iphone_cannot": "This iPhone can't share its screen yet."
   },
   "asks": {
     "channel": "Asks to watch",
@@ -274,7 +275,9 @@
     "show_screen_about": "Your devices can see it.",
     "title": "Permissions",
     "turn_on_click_and_type": "Turn on Click and type",
-    "turn_on_read_windows": "Turn on Read windows"
+    "turn_on_read_windows": "Turn on Read windows",
+    "may_use_iphone": "What xenon may use",
+    "may_use_mac": "What xenon may use"
   },
   "access": {
     "accessibility_off": "Turn on accessibility, then Continue.",
@@ -330,7 +333,8 @@
     "answers": "{device} answers",
     "add": "Add",
     "add_model": "Add a model",
-    "another_device": "Another device"
+    "another_device": "Another device",
+    "local_none_found": "No models found."
   },
   "chat": {
     "actions": "Rename or delete",
@@ -428,7 +432,8 @@
     "unsupported": "Add a shortcut that runs xenon in keyboard settings."
   },
   "accessibility": {
-    "description": "Reads and taps your screen."
+    "description": "Reads and taps your screen.",
+    "description_remote": "Reads and taps your screen. Your devices can control and watch it."
   },
   "screen": {
     "service": "xenon tools"

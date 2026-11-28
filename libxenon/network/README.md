@@ -7,7 +7,7 @@ server (Headscale). Every device of one person is on one network; nothing else c
 
 ```
 bind.Start
-└─ Up: comes back with the keys in Dir
+└─ Up: comes back with the keys it kept
    ├─ joined within joinSeconds ──────────────► Node
    ├─ no internet or no server ───────────────► bind tries again every second
    └─ ErrSignIn: a new device, removed, or signed out elsewhere
@@ -55,4 +55,9 @@ a device goes offline ──► dropGone forgets its state; back online, it tell
 | `Peers()` | peers.go | the other devices, online or not, each with the State it told (empty while offline) |
 
 `Config` (`config.go`) comes from `xenon.json` (`controlUrl`, `joinSeconds`, `peerPort`), except
-`Hostname`, `Dir` and the first `State`, which the app sets.
+`Hostname`, `Dir`, `Secrets` and the first `State`, which the app sets.
+
+The device's keys are tsnet's state, kept in the app's `Secrets` under `network.state`
+(`store.go`), so a reinstalled app joins as the device it was rather than adding a new one: the
+Keychain and the desktop's credential store outlive the app, and Android keeps it in Block Store.
+State files left in `Dir` from before move into the secret once, and `Forget` clears it.
