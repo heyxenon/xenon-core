@@ -11,6 +11,7 @@ import (
 	"github.com/pion/webrtc/v4"
 	"tailscale.com/tstest/integration/testcontrol"
 
+	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/network/networktest"
 )
 
@@ -22,9 +23,9 @@ func TestShareAndWatch(t *testing.T) {
 	idleShare = 100 * time.Millisecond
 	control := networktest.Control(t)
 	told := make(chan news, 10)
-	sharer := start(t, control, "sharer", func(topic string, v any) { told <- news{topic, v} }, nil)
+	sharer, _ := start(t, control, "sharer", func(topic string, v any) { told <- news{topic, v} }, nil)
 	frames := make(chan []byte, 10)
-	watcher := start(t, control, "watcher", func(string, any) {}, func(_ string, frame []byte) { frames <- frame })
+	watcher, _ := start(t, control, "watcher", func(string, any) {}, func(_ string, frame []byte) { frames <- frame })
 
 	if err := watcher.Watch(context.Background(), "sharer", 1920); err != nil {
 		t.Fatal(err)
@@ -59,18 +60,36 @@ func TestShareAndWatch(t *testing.T) {
 	}
 }
 
-func start(t *testing.T, control *testcontrol.Server, hostname string, told func(string, any), shown func(string, []byte)) *Screen {
+// A watcher that drops off the network without a word, as when its app is
+// killed, stops counting within seconds, so the sharer stops capturing.
+func TestWatcherDropsOff(t *testing.T) {
+	control := networktest.Control(t)
+	told := make(chan news, 10)
+	start(t, control, "sharer", func(topic string, v any) { told <- news{topic, v} }, nil)
+	watcher, node := start(t, control, "watcher", func(string, any) {}, func(string, []byte) {})
+	if err := watcher.Watch(context.Background(), "sharer", 0); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, told, "watchers")
+	node.Close() // its connection stays open, unheard
+	if got := fmt.Sprint(waitFor(t, told, "watchers")); got != "map[devices:[]]" {
+		t.Fatalf("after the watcher dropped off, the sharer's app heard watchers %s", got)
+	}
+}
+
+func start(t *testing.T, control *testcontrol.Server, hostname string, told func(string, any), shown func(string, []byte)) (*Screen, *network.Node) {
 	node := networktest.Join(t, control, hostname)
 	s, err := New(node, told, shown)
 	if err != nil {
 		t.Fatal(err)
 	}
 	routes := http.NewServeMux()
+	node.Routes(routes)
 	s.Routes(routes)
 	if err := node.Serve(routes); err != nil {
 		t.Fatal(err)
 	}
-	return s
+	return s, node
 }
 
 // news is one event the app was told.

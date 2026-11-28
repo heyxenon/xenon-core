@@ -5,76 +5,33 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/heyxenon/xenon/libxenon/chats"
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
-// history answers {"chat":"…"} with what the chat holds, e.g.
-// [{"id":"…","author":"user","at":"…","device":"mac","parts":[{"text":"hi"}]}].
-func (x *Xenon) history(args string) (string, error) {
-	var in struct{ Chat string }
-	if err := json.Unmarshal([]byte(args), &in); err != nil {
-		return "", err
+// chatCall is the chats call named name, or nil if there's none.
+func chatCall(ctx context.Context, name string, c *chats.Chats) func(args string) (string, error) {
+	switch name {
+	case "chats": // {}; gives the chats, the one updated last first
+		return answering(func(struct{}) ([]chats.Chat, error) { return c.List(ctx) })
+	case "history": // e.g. {"chat":"…"}; gives [{"id":"…","author":"user","at":"…","device":"mac","parts":[{"text":"hi"}]}]
+		return answering(func(a struct{ Chat string }) ([]chats.Entry, error) { return c.History(ctx, a.Chat) })
+	case "queue": // e.g. {"chat":"…"}; gives the messages waiting for its next turn, [{"id":"…","chat":"…","text":"and the kitchen","from":"phone","arrived":"…"}]
+		return answering(func(a struct{ Chat string }) ([]chats.Queued, error) { return c.Queue(ctx, a.Chat) })
+	case "send": // e.g. {"chat":"…","text":"…","message":"…"}, chat "" starting one and message "" letting Go name it; gives {"chat":"…","message":"…"}, then the events "turn", "step" and "history"
+		return answering(func(a struct{ Chat, Text, Message string }) (chats.Sent, error) {
+			return c.Send(ctx, a.Chat, a.Text, a.Message)
+		})
+	case "stop": // e.g. {"chat":"…"}; stops its turn on whichever device runs it, and its queue stays
+		return with(func(a struct{ Chat string }) error { return c.Stop(ctx, a.Chat) })
+	case "unqueue": // e.g. {"chat":"…","message":"…"}
+		return with(func(a struct{ Chat, Message string }) error { return c.Unqueue(ctx, a.Chat, a.Message) })
+	case "rename": // e.g. {"chat":"…","title":"…"}
+		return with(func(a struct{ Chat, Title string }) error { return c.Rename(ctx, a.Chat, a.Title) })
+	case "delete": // e.g. {"chat":"…"}
+		return with(func(a struct{ Chat string }) error { return c.Delete(ctx, a.Chat) })
 	}
-	return reply(x.chats.History(x.ctx, in.Chat))
-}
-
-// queue answers {"chat":"…"} with the messages waiting for the chat's next
-// turn, e.g. [{"id":"…","chat":"…","text":"and the kitchen","from":"phone","arrived":"…"}].
-func (x *Xenon) queue(args string) (string, error) {
-	var in struct{ Chat string }
-	if err := json.Unmarshal([]byte(args), &in); err != nil {
-		return "", err
-	}
-	return reply(x.chats.Queue(x.ctx, in.Chat))
-}
-
-// sendMessage takes {"chat":"…","text":"…","message":"…"} and answers
-// with where it went, {"chat":"…","message":"…"}; with no chat, it starts
-// one, and with no message, Go names the message. The turn that answers it
-// is told as "turn", "step" and "history" events.
-func (x *Xenon) sendMessage(args string) (string, error) {
-	var in struct{ Chat, Text, Message string }
-	if err := json.Unmarshal([]byte(args), &in); err != nil {
-		return "", err
-	}
-	return reply(x.chats.Send(x.ctx, in.Chat, in.Text, in.Message))
-}
-
-// stop takes {"chat":"…"} and stops its turn, on whichever device it
-// runs; its queue stays.
-func (x *Xenon) stop(args string) (string, error) {
-	var in struct{ Chat string }
-	if err := json.Unmarshal([]byte(args), &in); err != nil {
-		return "", err
-	}
-	return "{}", x.chats.Stop(x.ctx, in.Chat)
-}
-
-// unqueue takes {"chat":"…","message":"…"} off the chat's queue.
-func (x *Xenon) unqueue(args string) (string, error) {
-	var in struct{ Chat, Message string }
-	if err := json.Unmarshal([]byte(args), &in); err != nil {
-		return "", err
-	}
-	return "{}", x.chats.Unqueue(x.ctx, in.Chat, in.Message)
-}
-
-// rename takes {"chat":"…","title":"…"}.
-func (x *Xenon) rename(args string) (string, error) {
-	var in struct{ Chat, Title string }
-	if err := json.Unmarshal([]byte(args), &in); err != nil {
-		return "", err
-	}
-	return "{}", x.chats.Rename(x.ctx, in.Chat, in.Title)
-}
-
-// deleteChat takes {"chat":"…"}.
-func (x *Xenon) deleteChat(args string) (string, error) {
-	var in struct{ Chat string }
-	if err := json.Unmarshal([]byte(args), &in); err != nil {
-		return "", err
-	}
-	return "{}", x.chats.Delete(x.ctx, in.Chat)
+	return nil
 }
 
 // leave takes the device off the network for good, e.g. {"anyway":true}.
