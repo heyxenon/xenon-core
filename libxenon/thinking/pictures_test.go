@@ -7,7 +7,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
 
@@ -17,7 +16,7 @@ import (
 
 // phoneTools are a phone's tools, whose app answers screen with a picture
 // of a clock. "/9j/" is base64 for FF D8 FF, the start of a JPEG.
-func phoneTools(t *testing.T) *mcp.Server {
+func phoneTools(t *testing.T) *tools.Tools {
 	phone, err := tools.Server(tools.Device{
 		Platform: network.Android,
 		AppTools: []string{"screen"},
@@ -59,9 +58,9 @@ func (l *looker) GenerateContent(_ context.Context, req *model.LLMRequest, _ boo
 func TestModelSeesToolPictures(t *testing.T) {
 	jpeg := []byte{0xff, 0xd8, 0xff}
 	c := testConfig()
-	c.Tools = served{phoneTools(t)}
+	c.Tools = phoneTools(t)
 	llm := &looker{}
-	a, err := newAgent(c, llm, nil, 100000, persona)
+	a, err := newAgent(c, llm, nil, 100000)
 	if err != nil {
 		t.Fatal(err)
 	}

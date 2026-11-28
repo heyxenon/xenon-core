@@ -9,10 +9,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"regexp"
 
-	"github.com/srwiley/oksvg"
-	"github.com/srwiley/rasterx"
 	"golang.org/x/image/draw"
 )
 
@@ -59,7 +56,7 @@ func readMark(file string) (mark, error) {
 }
 
 // addLogo makes each app's icon from common/logo: Android's adaptive and
-// notification icons, Apple's app icon, and the desktop's window icon.
+// notification icons, Apple's app and menu bar icons, and the desktop's window icon.
 func (g generated) addLogo(root string) error {
 	logo := filepath.Join(root, "common/logo")
 	colored, err := readMark(filepath.Join(logo, "mark.svg"))
@@ -113,24 +110,13 @@ func (g generated) addLogo(root string) error {
 		return err
 	}
 
+	// The menu bar shows the mark alone, cropped to its lines by the SVG's
+	// viewBox, in black that macOS recolours as a template image.
 	menuBar := "apple/Shared/Assets.xcassets/MenuBarIcon.imageset/"
-	if err := g.render(menuBar+"Contents.json", "menubar.json", nil); err != nil {
+	if err := g.render(menuBar+"Contents.json", "imageset.json", Icon{Name: "menu-bar-icon"}); err != nil {
 		return err
 	}
-	monoSVG, err := os.ReadFile(filepath.Join(logo, "mark-mono.svg"))
-	if err != nil {
-		return err
-	}
-	// The menu bar shows the mark alone, cropped to its lines, in black that
-	// macOS recolours as a template image.
-	if g[menuBar+"menu-bar-icon.png"], err = renderMark(monoSVG, "#000000", 20, 10, true); err != nil {
-		return err
-	}
-	if g[menuBar+"menu-bar-icon@2x.png"], err = renderMark(monoSVG, "#000000", 40, 20, true); err != nil {
-		return err
-	}
-	// The tray shows it in a grey that reads on light and dark panels alike.
-	if g["desktop/Assets/tray-icon.png"], err = renderMark(monoSVG, trayGrey, 64, 64, false); err != nil {
+	if err := g.render(menuBar+"menu-bar-icon.svg", "menu-bar-icon.svg", mono); err != nil {
 		return err
 	}
 
@@ -139,69 +125,6 @@ func (g generated) addLogo(root string) error {
 	}
 	g["desktop/Assets/app-icon.ico"], err = windowsIcon(icon, 256, 64, 48, 32, 24, 16)
 	return err
-}
-
-// trayGrey is the desktop tray icon's colour.
-const trayGrey = "#7F7F7F"
-
-var (
-	svgTag = regexp.MustCompile(`<svg[^>]*>`)
-	paint  = regexp.MustCompile(` (fill|stroke|stroke-width|stroke-linecap)="[^"]*"`)
-)
-
-// renderMark draws an SVG mark in one colour at width by height pixels:
-// either its whole view box, or cropped to its lines.
-func renderMark(svg []byte, color string, width, height int, cropped bool) ([]byte, error) {
-	svg = bytes.ReplaceAll(svg, []byte("currentColor"), []byte(color))
-	// oksvg doesn't pass the root's paint on to its paths, so a group does.
-	root := svgTag.Find(svg)
-	group := append([]byte("<g"), bytes.Join(paint.FindAll(root, -1), nil)...)
-	svg = bytes.Replace(svg, root, append(append(root, group...), '>'), 1)
-	svg = bytes.Replace(svg, []byte("</svg>"), []byte("</g></svg>"), 1)
-	icon, err := oksvg.ReadIconStream(bytes.NewReader(svg))
-	if err != nil {
-		return nil, err
-	}
-	// oksvg keeps line widths in pixels, so draw at the view box's own size
-	// and scale the picture instead.
-	w, h := int(icon.ViewBox.W), int(icon.ViewBox.H)
-	icon.SetTarget(0, 0, float64(w), float64(h))
-	drawn := image.NewNRGBA(image.Rect(0, 0, w, h))
-	icon.Draw(rasterx.NewDasher(w, h, rasterx.NewScannerGV(w, h, drawn, drawn.Bounds())), 1)
-	area := drawn.Bounds()
-	if cropped {
-		area = widen(ink(drawn), width, height)
-	}
-	out := image.NewNRGBA(image.Rect(0, 0, width, height))
-	draw.CatmullRom.Scale(out, out.Bounds(), drawn, area, draw.Src, nil)
-	var b bytes.Buffer
-	err = png.Encode(&b, out)
-	return b.Bytes(), err
-}
-
-// ink is the smallest rectangle holding everything drawn.
-func ink(img *image.NRGBA) image.Rectangle {
-	var lines image.Rectangle
-	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y++ {
-		for x := img.Rect.Min.X; x < img.Rect.Max.X; x++ {
-			if img.NRGBAAt(x, y).A > 0 {
-				lines = lines.Union(image.Rect(x, y, x+1, y+1))
-			}
-		}
-	}
-	return lines
-}
-
-// widen grows an area about its centre to width:height, so scaling keeps its shape.
-func widen(area image.Rectangle, width, height int) image.Rectangle {
-	w, h := area.Dx(), area.Dy()
-	if w*height > h*width {
-		h = (w*height + width - 1) / width
-	} else {
-		w = (h*width + height - 1) / height
-	}
-	centre := area.Min.Add(area.Size().Div(2))
-	return image.Rect(centre.X-w/2, centre.Y-h/2, centre.X-w/2+w, centre.Y-h/2+h)
 }
 
 // launcher is the data of an Android vector of the mark.

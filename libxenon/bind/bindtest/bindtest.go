@@ -6,8 +6,7 @@ import (
 	"sync"
 )
 
-// Host is a bind.Host with no device behind it: no Bluetooth, nothing to
-// press, no screens to watch and no browser. It keeps secrets in memory.
+// Host is a bind.Host with no device behind it, keeping secrets in memory.
 type Host struct {
 	secrets sync.Map
 }
