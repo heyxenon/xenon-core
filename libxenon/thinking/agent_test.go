@@ -160,7 +160,7 @@ func TestOnlyTextStreams(t *testing.T) {
 		{"a tool call in a piece", &teller{}, []string{"Let me look."}},
 	} {
 		c := testConfig()
-		c.Tools = served{phoneTools(t)}
+		c.Tools = phoneTools(t)
 		a, err := newAgent(c, tc.llm, nil, 100000, persona)
 		if err != nil {
 			t.Fatal(err)

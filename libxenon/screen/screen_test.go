@@ -66,6 +66,7 @@ func start(t *testing.T, control *testcontrol.Server, hostname string, told func
 		t.Fatal(err)
 	}
 	routes := http.NewServeMux()
+	node.Routes(routes)
 	s.Routes(routes)
 	if err := node.Serve(routes); err != nil {
 		t.Fatal(err)

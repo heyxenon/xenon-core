@@ -48,19 +48,19 @@ func (c *Chats) deliver(ctx context.Context, m Queued) error {
 	if err != nil || runner == "" {
 		return err
 	}
-	peers, _ := c.onlinePeers()
-	if peers == nil {
+	node := c.joined()
+	if node == nil {
 		return c.takeOnFor(ctx, m, runner) // off the network, no other device can be reached
 	}
 	f := Forwarded{Message: m, CanRun: c.canRun() && c.thinkingPeer() == ""}
-	receipt, err := c.forward(ctx, peers.node, runner, f)
+	receipt, err := c.forward(ctx, node, runner, f)
 	if err == nil && receipt.Runner != "" && receipt.Runner != runner {
 		// The runner handed the chat on already: try the one it names, once.
 		runner = receipt.Runner
 		if runner == c.config.Device() {
 			return c.takeOn(ctx, m, runner)
 		}
-		receipt, err = c.forward(ctx, peers.node, runner, f)
+		receipt, err = c.forward(ctx, node, runner, f)
 	}
 	var refused *network.Refusal
 	switch {
@@ -73,7 +73,7 @@ func (c *Chats) deliver(ctx context.Context, m Queued) error {
 	case receipt.Queued:
 		return nil
 	case receipt.Yours:
-		return c.takeOver(ctx, peers.node, runner, receipt, m)
+		return c.takeOver(ctx, node, runner, receipt, m)
 	}
 	return &words.Word{Key: "chat.no_runner"}
 }

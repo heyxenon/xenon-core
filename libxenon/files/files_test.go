@@ -1,0 +1,122 @@
+package files
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// sender is a Folder whose Open reaches to's ReceiveTool in memory, and whose
+// gate refuses files.
+func sender(t *testing.T, to Folder) Folder {
+	s := mcp.NewServer(&mcp.Implementation{Name: "test"}, nil)
+	mcp.AddTool(s, ReceiveTool, to.Receive)
+	return Folder{
+		Dir:   t.TempDir(),
+		Allow: func(context.Context, string) error { return errors.New("xenon needs files") },
+		Open: func(ctx context.Context, _ string) (*mcp.ClientSession, error) {
+			client, server := mcp.NewInMemoryTransports()
+			if _, err := s.Connect(ctx, server, nil); err != nil {
+				return nil, err
+			}
+			return mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, client, nil)
+		},
+	}
+}
+
+// A file sent in several pieces lands whole under its own name, and a second
+// one of that name beside it.
+func TestSend(t *testing.T) {
+	phone := Folder{Dir: t.TempDir()}
+	mac := sender(t, phone)
+	body := strings.Repeat("xenon", piece/2)
+	os.WriteFile(filepath.Join(mac.Dir, "notes.txt"), []byte(body), 0o644)
+	for _, want := range []string{"notes.txt", "notes (2).txt"} {
+		_, got, err := mac.Send(t.Context(), nil, sendFilesArgs{Files: []string{"notes.txt"}, To: "phone"})
+		if err != nil || got.(sentList).Sent[0].As != want {
+			t.Fatalf("got %+v, %v; want %s", got, err, want)
+		}
+		if kept, _ := os.ReadFile(filepath.Join(phone.Dir, want)); string(kept) != body {
+			t.Errorf("%s holds %d bytes, want %d", want, len(kept), len(body))
+		}
+	}
+	if entries, _ := os.ReadDir(phone.Dir); len(entries) != 2 {
+		t.Errorf("the phone kept %v", entries)
+	}
+}
+
+// A file the gate refuses, one that isn't there or one too big stops the
+// send before any file goes.
+func TestSendChecksFirst(t *testing.T) {
+	phone := Folder{Dir: t.TempDir()}
+	mac := sender(t, phone)
+	os.WriteFile(filepath.Join(mac.Dir, "notes.txt"), nil, 0o644)
+	os.WriteFile(filepath.Join(mac.Dir, "film.mp4"), nil, 0o644)
+	os.Truncate(filepath.Join(mac.Dir, "film.mp4"), largestFile+1)
+	for bad, want := range map[string]string{
+		filepath.Join(t.TempDir(), "notes.txt"): "xenon needs files",
+		"missing.txt":                           "There is no file called missing.txt in xenon's folder.",
+		"film.mp4":                              "film.mp4 is over 512 MB, the most a device takes.",
+	} {
+		_, _, err := mac.Send(t.Context(), nil, sendFilesArgs{Files: []string{"notes.txt", bad}, To: "phone"})
+		if entries, _ := os.ReadDir(phone.Dir); err == nil || err.Error() != want || len(entries) != 0 {
+			t.Errorf("sending %s gave %v after %d files", bad, err, len(entries))
+		}
+	}
+}
+
+// The receiver keeps files to plain names in its folder, adds only to parts
+// it is receiving, and drops a part that grows over the cap.
+func TestReceive(t *testing.T) {
+	f := Folder{Dir: t.TempDir()}
+	for _, name := range []string{"", ".", "..", "../evil", "a/b", "/etc/passwd"} {
+		if _, _, err := f.Receive(t.Context(), nil, receiveArgs{Name: name, Last: true}); err == nil {
+			t.Errorf("%q was taken as a file name", name)
+		}
+	}
+	os.WriteFile(filepath.Join(f.Dir, "notes.txt"), nil, 0o644)
+	if _, err := f.add("notes.txt", []byte("x")); err == nil {
+		t.Error("a file that isn't arriving was added to")
+	}
+	part, err := f.add("", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Truncate(filepath.Join(f.Dir, part), largestFile)
+	if _, err := f.add(part, []byte("x")); err == nil {
+		t.Error("a part grew over the cap")
+	}
+	if entries, _ := os.ReadDir(f.Dir); len(entries) != 1 {
+		t.Errorf("the folder holds %v", entries)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(f.Dir)); len(entries) != 1 {
+		t.Errorf("files landed outside the folder: %v", entries)
+	}
+}
+
+// Only paths outside the xenon folder ask the app's gate.
+func TestResolve(t *testing.T) {
+	asked := 0
+	f := Folder{Dir: t.TempDir(), Allow: func(context.Context, string) error {
+		asked++
+		return errors.New("xenon needs files")
+	}}
+	for _, path := range []string{"", "report.pdf", "photos/cat.jpg", filepath.Join(f.Dir, "report.pdf")} {
+		if _, err := f.resolve(t.Context(), path); err != nil {
+			t.Errorf("%q: %v", path, err)
+		}
+	}
+	for _, path := range []string{"../report.pdf", filepath.Dir(f.Dir)} {
+		if _, err := f.resolve(t.Context(), path); err == nil {
+			t.Errorf("%q was reached without asking", path)
+		}
+	}
+	if asked != 2 {
+		t.Errorf("the gate was asked %d times, want 2", asked)
+	}
+}
