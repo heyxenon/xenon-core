@@ -23,11 +23,7 @@ func (t toolsOn) Connect(ctx context.Context) (mcp.Connection, error) {
 		return nil, err
 	}
 	if t.device == node.Name {
-		client, server := mcp.NewInMemoryTransports()
-		if _, err := t.x.tools.Connect(ctx, server, nil); err != nil {
-			return nil, err
-		}
-		return client.Connect(ctx)
+		return t.x.tools.Connect(ctx)
 	}
 	return (&mcp.StreamableClientTransport{
 		Endpoint:   node.URL(t.device, tools.Path),

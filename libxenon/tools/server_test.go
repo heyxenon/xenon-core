@@ -28,11 +28,7 @@ func TestServer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		client, server := mcp.NewInMemoryTransports()
-		if _, err := s.Connect(t.Context(), server, nil); err != nil {
-			t.Fatal(err)
-		}
-		session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), client, nil)
+		session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), s, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -66,11 +62,7 @@ func TestPlainArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, server := mcp.NewInMemoryTransports()
-	if _, err := s.Connect(t.Context(), server, nil); err != nil {
-		t.Fatal(err)
-	}
-	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), client, nil)
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), s, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
