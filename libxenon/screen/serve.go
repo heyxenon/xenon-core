@@ -119,7 +119,8 @@ func (s *Screen) estimated(id string, bitrate int) {
 	defer s.mu.Unlock()
 	for pc, w := range s.watchers {
 		if pc.ID() == id {
-			w.bitrate = bitrate
+			// pion's estimate after a loss can fall below the minimum it was given.
+			w.bitrate = max(bitrate, minBitrate)
 			s.watchers[pc] = w
 			s.tellEncoding()
 			return
