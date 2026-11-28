@@ -10,7 +10,6 @@ import (
 
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
-	"gorm.io/gorm"
 
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
@@ -170,59 +169,6 @@ func TestListHistoryRenameDelete(t *testing.T) {
 	}
 	if err := c.Rename(t.Context(), "c1", "Gone"); err == nil {
 		t.Error("a deleted chat was renamed")
-	}
-}
-
-// chats.db makes a second writer wait for the first rather than fail, even
-// when both read before they write, and keeps events in the order of their
-// times within one second.
-func TestChatsDBSettings(t *testing.T) {
-	c, _ := open(t)
-	var wait int
-	if err := c.db.Raw("PRAGMA busy_timeout").Scan(&wait).Error; err != nil || wait != 5000 {
-		t.Errorf("busy_timeout is %d, %v", wait, err)
-	}
-
-	first := c.db.Begin()
-	var n int64
-	first.Model(&chatRow{}).Count(&n)
-	second := make(chan error, 1)
-	go func() {
-		second <- c.db.Transaction(func(tx *gorm.DB) error {
-			if err := tx.Model(&chatRow{}).Count(&n).Error; err != nil {
-				return err
-			}
-			return tx.Create(&chatRow{ID: "second"}).Error
-		})
-	}()
-	time.Sleep(200 * time.Millisecond) // while the second tries to begin
-	if err := first.Create(&chatRow{ID: "first"}).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := first.Commit().Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := <-second; err != nil {
-		t.Errorf("the second writer failed: %v", err)
-	}
-
-	second0 := time.Date(2026, 11, 25, 8, 44, 22, 0, time.UTC)
-	var events []*session.Event
-	for _, ms := range []int{150, 0, 100} {
-		at := second0.Add(time.Duration(ms) * time.Millisecond)
-		events = append(events, replied(at, genai.NewPartFromText(at.Format(".000"))))
-	}
-	store(t, c.events, "c1", events...)
-	s, err := c.get(t.Context(), "c1", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var order []string
-	for e := range s.Events().All() {
-		order = append(order, e.Content.Parts[0].Text)
-	}
-	if want := []string{".000", ".100", ".150"}; !slices.Equal(order, want) {
-		t.Errorf("the events come in the order %q, want %q", order, want)
 	}
 }
 

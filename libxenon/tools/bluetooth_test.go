@@ -47,7 +47,7 @@ func TestBluetoothStatus(t *testing.T) {
 		t.Fatal(err, res)
 	}
 	var got pairings
-	if err := json.Unmarshal([]byte(textOf(res)), &got); err != nil {
+	if err := json.Unmarshal([]byte(firstText(res)), &got); err != nil {
 		t.Fatal(err)
 	}
 	want := []pairing{

@@ -82,7 +82,6 @@ type (
 // bluetoothDone is the result of a tool that did what it was asked.
 type bluetoothDone struct {
 	Device string `json:"device"`
-	Done   bool   `json:"done"`
 }
 
 func (d Device) bluetoothPair(ctx context.Context, _ *mcp.CallToolRequest, in bluetoothPairArgs) (*mcp.CallToolResult, any, error) {
@@ -92,7 +91,7 @@ func (d Device) bluetoothPair(ctx context.Context, _ *mcp.CallToolRequest, in bl
 	if err := d.Bluetooth.Pair(ctx, in.Device, in.BluetoothName, in.Via); err != nil {
 		return nil, nil, err
 	}
-	return nil, bluetoothDone{Device: in.Device, Done: true}, nil
+	return nil, bluetoothDone{Device: in.Device}, nil
 }
 
 func (d Device) bluetoothForget(ctx context.Context, _ *mcp.CallToolRequest, in bluetoothForgetArgs) (*mcp.CallToolResult, any, error) {
@@ -102,7 +101,7 @@ func (d Device) bluetoothForget(ctx context.Context, _ *mcp.CallToolRequest, in 
 	if err := d.Bluetooth.Forget(ctx, in.Device, in.Via); err != nil {
 		return nil, nil, err
 	}
-	return nil, bluetoothDone{Device: in.Device, Done: true}, nil
+	return nil, bluetoothDone{Device: in.Device}, nil
 }
 
 func (d Device) bluetoothStatus(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
@@ -156,7 +155,7 @@ func (d Device) press(ctx context.Context, device string, inputs ...control.Inpu
 	if err := d.Bluetooth.Press(ctx, device, inputs); err != nil {
 		return nil, nil, err
 	}
-	return nil, bluetoothDone{Device: device, Done: true}, nil
+	return nil, bluetoothDone{Device: device}, nil
 }
 
 // paired fails unless a keyboard of the network that is online is paired
