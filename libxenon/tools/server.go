@@ -105,7 +105,7 @@ type Device struct {
 
 // Server serves the tools that run on d's platform: Go's own, and those its
 // app runs. Go tools return any, so go-sdk derives no output schema for them.
-func Server(d Device) (*mcp.Server, error) {
+func Server(d Device) (*Tools, error) {
 	for _, name := range d.AppTools {
 		if !slices.ContainsFunc(catalogue, func(e entry) bool { return e.Name == name }) {
 			return nil, fmt.Errorf("no tool named %q", name)
@@ -115,54 +115,49 @@ func Server(d Device) (*mcp.Server, error) {
 	s.AddReceivingMiddleware(plainArguments, unlisted)
 	folder := files.Folder{Dir: d.Files, Allow: d.Allow, Open: d.open}
 	mcp.AddTool(s, files.ReceiveTool, folder.Receive)
+	goTools := d.goTools(folder)
 	for _, e := range catalogue {
 		if !slices.Contains(e.Platforms, d.Platform) {
 			continue
 		}
 		t := e.Tool
 		t.Description = cmp.Or(e.Descriptions[d.Platform], t.Description)
-		switch t.Name {
-		case "devices":
-			mcp.AddTool(s, &t, d.devices)
-		case "use_device":
-			mcp.AddTool(s, &t, d.useDevice)
-		case "list_files":
-			mcp.AddTool(s, &t, folder.List)
-		case "send_files":
-			mcp.AddTool(s, &t, folder.Send)
-		case "list_skills":
-			mcp.AddTool(s, &t, d.listSkills)
-		case "read_skill":
-			mcp.AddTool(s, &t, d.readSkill)
-		case "write_skill":
-			mcp.AddTool(s, &t, d.writeSkill)
-		case "delete_skill":
-			mcp.AddTool(s, &t, d.deleteSkill)
-		case "share_screen":
-			mcp.AddTool(s, &t, d.shareScreen)
-		case "bluetooth_pair":
-			mcp.AddTool(s, &t, d.bluetoothPair)
-		case "bluetooth_forget":
-			mcp.AddTool(s, &t, d.bluetoothForget)
-		case "bluetooth_status":
-			mcp.AddTool(s, &t, d.bluetoothStatus)
-		case "bluetooth_tap":
-			mcp.AddTool(s, &t, d.bluetoothTap)
-		case "bluetooth_swipe":
-			mcp.AddTool(s, &t, d.bluetoothSwipe)
-		case "bluetooth_type":
-			mcp.AddTool(s, &t, d.bluetoothType)
-		case "bluetooth_key":
-			mcp.AddTool(s, &t, d.bluetoothKey)
-		default:
-			if slices.Contains(d.AppTools, t.Name) {
-				mcp.AddTool(s, &t, func(ctx context.Context, _ *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, any, error) {
-					return d.appToolResult(ctx, t.Name, args)
-				})
-			}
+		if add, ok := goTools[t.Name]; ok {
+			add(s, &t)
+		} else if slices.Contains(d.AppTools, t.Name) {
+			mcp.AddTool(s, &t, func(ctx context.Context, _ *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, any, error) {
+				return d.appToolResult(ctx, t.Name, args)
+			})
 		}
 	}
-	return s, nil
+	return &Tools{server: s}, nil
+}
+
+// goTools are the tools Go runs, by name, each ready to add to a server.
+func (d Device) goTools(folder files.Folder) map[string]func(*mcp.Server, *mcp.Tool) {
+	return map[string]func(*mcp.Server, *mcp.Tool){
+		"devices":          add(d.devices),
+		"use_device":       add(d.useDevice),
+		"list_files":       add(folder.List),
+		"send_files":       add(folder.Send),
+		"list_skills":      add(d.listSkills),
+		"read_skill":       add(d.readSkill),
+		"write_skill":      add(d.writeSkill),
+		"delete_skill":     add(d.deleteSkill),
+		"share_screen":     add(d.shareScreen),
+		"bluetooth_pair":   add(d.bluetoothPair),
+		"bluetooth_forget": add(d.bluetoothForget),
+		"bluetooth_status": add(d.bluetoothStatus),
+		"bluetooth_tap":    add(d.bluetoothTap),
+		"bluetooth_swipe":  add(d.bluetoothSwipe),
+		"bluetooth_type":   add(d.bluetoothType),
+		"bluetooth_key":    add(d.bluetoothKey),
+	}
+}
+
+// add adds a tool with handler h to a server.
+func add[In, Out any](h mcp.ToolHandlerFor[In, Out]) func(*mcp.Server, *mcp.Tool) {
+	return func(s *mcp.Server, t *mcp.Tool) { mcp.AddTool(s, t, h) }
 }
 
 // appToolResult runs one of the app's tools. Its result may carry a picture,
