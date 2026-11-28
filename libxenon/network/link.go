@@ -3,6 +3,7 @@ package network
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sync"
 	"time"
 
@@ -10,16 +11,35 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
-// How often this device checks for online devices it has no link to yet.
-const linkCheck = 2 * time.Second
+const (
+	// linkCheck is how often this device checks for online devices it has no
+	// link to yet.
+	linkCheck = 2 * time.Second
 
-// links holds the WebSocket to each device this one is linked to, and what
-// to do with each kind of message that arrives on them.
+	// linkBacklog is how many messages may wait for one link. A device that
+	// falls that far behind loses its link, and gets everything again once it
+	// opens anew.
+	linkBacklog = 256
+
+	// linkWait bounds opening a link, and writing one message on it.
+	linkWait = 10 * time.Second
+)
+
+// links holds the link to each device this one is linked to, and what to
+// do with each kind of message that arrives on them.
 type links struct {
 	mu       sync.Mutex
-	open     map[string]*websocket.Conn // by device name
+	open     map[string]*link // by device name
 	dialing  map[string]bool
 	handlers map[string]func(from string, body json.RawMessage)
+	opened   func(device string) // OnLink's
+	closed   func(device string)
+}
+
+// link is the WebSocket to one device, and the messages waiting to go on it.
+type link struct {
+	conn *websocket.Conn
+	out  chan message // closed once the link is no longer in links.open
 }
 
 // message is one thing a device tells another over their link.
@@ -29,48 +49,84 @@ type message struct {
 }
 
 // Handle calls handle with each message of kind that arrives, from any
-// device. Call it before Serve.
+// device, one at a time in the order each device sent them. Call it before
+// Serve.
 func (n *Node) Handle(kind string, handle func(from string, body json.RawMessage)) {
 	n.links.mu.Lock()
 	defer n.links.mu.Unlock()
 	n.links.handlers[kind] = handle
 }
 
-// Send tells device v, as a message of kind, if they are linked.
-func (n *Node) Send(device, kind string, v any) error {
+// OnLink calls opened with each device a link opens to, before any of its
+// messages is handled, and closed once that link closes. Call it before
+// Serve.
+func (n *Node) OnLink(opened, closed func(device string)) {
 	n.links.mu.Lock()
-	conn := n.links.open[device]
-	n.links.mu.Unlock()
-	if conn == nil {
-		return nil // it gets everything it needs when the link opens
-	}
+	defer n.links.mu.Unlock()
+	n.links.opened, n.links.closed = opened, closed
+}
+
+// Send sends device v as a message of kind, after every message sent to it
+// before, if they are linked.
+func (n *Node) Send(device, kind string, v any) error {
 	body, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(n.life, 10*time.Second)
-	defer cancel()
-	return wsjson.Write(ctx, conn, message{Kind: kind, Body: body})
+	n.links.mu.Lock()
+	defer n.links.mu.Unlock()
+	if l := n.links.open[device]; l != nil {
+		l.send(message{Kind: kind, Body: body})
+	}
+	return nil // a device not linked gets everything it needs when the link opens
 }
 
-// SendAll tells every linked device v, as a message of kind.
-func (n *Node) SendAll(kind string, v any) {
+// SendAll sends every linked device v as a message of kind.
+func (n *Node) SendAll(kind string, v any) error {
+	body, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
 	n.links.mu.Lock()
+	defer n.links.mu.Unlock()
+	for _, l := range n.links.open {
+		l.send(message{Kind: kind, Body: body})
+	}
+	return nil
+}
+
+// Linked names the devices this one is linked to.
+func (n *Node) Linked() []string {
+	n.links.mu.Lock()
+	defer n.links.mu.Unlock()
 	devices := make([]string, 0, len(n.links.open))
 	for device := range n.links.open {
 		devices = append(devices, device)
 	}
-	n.links.mu.Unlock()
-	for _, device := range devices {
-		go n.Send(device, kind, v)
+	slices.Sort(devices)
+	return devices
+}
+
+// send queues m behind what waits for l. The caller holds links.mu.
+func (l *link) send(m message) {
+	select {
+	case l.out <- m:
+	default:
+		l.conn.CloseNow() // too far behind
 	}
 }
 
-// Linked says whether this device has a link to device.
-func (n *Node) Linked(device string) bool {
-	n.links.mu.Lock()
-	defer n.links.mu.Unlock()
-	return n.links.open[device] != nil
+// write writes what is queued for l, in order, until the link closes.
+func (n *Node) write(l *link) {
+	for m := range l.out {
+		ctx, cancel := context.WithTimeout(n.life, linkWait)
+		err := wsjson.Write(ctx, l.conn, m)
+		cancel()
+		if err != nil {
+			l.conn.CloseNow()
+			return
+		}
+	}
 }
 
 // keepLinked opens a link to each online device that has none, until the
@@ -97,8 +153,8 @@ func (n *Node) keepLinked() {
 	}
 }
 
-// startDialing says whether to open a link to device now: it has no link and nobody
-// is dialing it yet.
+// startDialing says whether to open a link to device now: it has no link
+// and nobody is dialing it yet.
 func (n *Node) startDialing(device string) bool {
 	n.links.mu.Lock()
 	defer n.links.mu.Unlock()
@@ -110,7 +166,7 @@ func (n *Node) startDialing(device string) bool {
 }
 
 func (n *Node) openLink(device string) {
-	ctx, cancel := context.WithTimeout(n.life, 10*time.Second)
+	ctx, cancel := context.WithTimeout(n.life, linkWait)
 	conn, _, err := websocket.Dial(ctx, n.URL(device, "/link"), &websocket.DialOptions{HTTPClient: n.HTTPClient()})
 	cancel()
 
@@ -122,19 +178,19 @@ func (n *Node) openLink(device string) {
 	}
 }
 
-// useLink keeps conn as the link to device: it tells device this device's
-// state, then hands each message that arrives to its handler until the link
-// closes. A newer link to the same device replaces this one.
+// useLink keeps conn as the link to device until it closes, replacing an
+// older one, and hands each message that arrives to its handler.
 func (n *Node) useLink(device string, conn *websocket.Conn) {
 	conn.SetReadLimit(1 << 20)
+	l := &link{conn: conn, out: make(chan message, linkBacklog)}
+	n.addLink(device, l)
+	go n.write(l)
 	n.links.mu.Lock()
-	if old := n.links.open[device]; old != nil {
-		old.Close(websocket.StatusNormalClosure, "replaced")
-	}
-	n.links.open[device] = conn
+	opened := n.links.opened
 	n.links.mu.Unlock()
-
-	n.Send(device, "state", n.StateOf(n.Name))
+	if opened != nil {
+		opened(device)
+	}
 	for {
 		var m message
 		if err := wsjson.Read(n.life, conn, &m); err != nil {
@@ -147,15 +203,42 @@ func (n *Node) useLink(device string, conn *websocket.Conn) {
 			handle(device, m.Body)
 		}
 	}
+	n.dropLink(device, l)
+}
 
-	conn.CloseNow()
+// addLink keeps l as the link to device, with this device's state as its
+// first message: under the state's lock, so no change of it goes ahead.
+func (n *Node) addLink(device string, l *link) {
+	n.table.mu.Lock()
+	body, _ := json.Marshal(n.table.states[n.Name])
+	l.out <- message{Kind: "state", Body: body}
 	n.links.mu.Lock()
-	replaced := n.links.open[device] != conn
-	if !replaced {
+	old := n.links.open[device]
+	n.links.open[device] = l
+	n.links.mu.Unlock()
+	n.table.mu.Unlock()
+	if old != nil {
+		old.conn.Close(websocket.StatusNormalClosure, "replaced")
+	}
+}
+
+// dropLink lets go of l, and of what device told over it unless a newer
+// link replaced it.
+func (n *Node) dropLink(device string, l *link) {
+	l.conn.CloseNow()
+	n.links.mu.Lock()
+	current := n.links.open[device] == l
+	if current {
 		delete(n.links.open, device)
 	}
+	close(l.out)
+	closed := n.links.closed
 	n.links.mu.Unlock()
-	if !replaced {
-		n.forgetState(device)
+	if !current {
+		return
+	}
+	n.forgetState(device)
+	if closed != nil {
+		closed(device)
 	}
 }

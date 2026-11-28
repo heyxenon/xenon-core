@@ -27,15 +27,16 @@ func (n *Node) StateOf(device string) State {
 // SetState(func(s *State) { s.Label = "My Mac" }).
 func (n *Node) SetState(change func(*State)) {
 	n.table.mu.Lock()
+	defer n.table.mu.Unlock()
 	state := n.table.states[n.Name]
 	before := state
 	change(&state)
 	n.table.states[n.Name] = state
-	n.table.mu.Unlock()
 	if reflect.DeepEqual(state, before) { // nothing changed: nobody to tell
 		return
 	}
 	n.table.ring() // OnPeers hears this device's own change too
+	// Under the lock, so every device hears the changes in order.
 	n.SendAll("state", state)
 }
 

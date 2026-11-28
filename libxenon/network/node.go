@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/coder/websocket"
 	"tailscale.com/client/local"
 	"tailscale.com/envknob"
 	"tailscale.com/ipn"
@@ -132,7 +131,7 @@ func join(ctx context.Context, c Config, heard func(ipn.Notify)) (*Node, error) 
 		suffix:   suffix,
 		peerPort: c.PeerPort,
 		table:    table{states: map[string]State{name: c.State}, stateArrived: make(chan struct{}, 1)},
-		links:    links{open: map[string]*websocket.Conn{}, dialing: map[string]bool{}, handlers: map[string]func(string, json.RawMessage){}},
+		links:    links{open: map[string]*link{}, dialing: map[string]bool{}, handlers: map[string]func(string, json.RawMessage){}},
 	}
 	node.Handle("state", node.hearState)
 	return node, nil

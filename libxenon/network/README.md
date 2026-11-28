@@ -42,29 +42,32 @@ device has to tell the other goes over it the moment it happens, in order. Calls
 something and wait for the answer stay plain HTTP.
 
 ```
-tsnet: a device comes online
+tsnet: a device comes online (checked every 2 s)
 └─ the device whose name sorts first opens GET /link on the other
-   ├─ both send "state", then "chats"
+   ├─ both send "state", then "chats" (OnLink)
    ├─ each fetches the chat entries it misses (GET /chats/{chat}/events?since=)
    └─ from then on, every change is one message
-the link closes ──► forget its state ──► dial again while tsnet says it is online
+the link closes ──► forget its state and what it runs ──► dial again while tsnet says it is online
 ```
 
 | Message | Sent when | Instead of |
 |---|---|---|
 | `{"kind":"state","body":State}` | the link opens, and whenever this device's state changes | `GET` and `PUT /state` |
-| `{"kind":"chats","body":[Summary]}` | the link opens | `GET /chats`, `POST /chats/pull` |
-| `{"kind":"chat","body":{"chat","updated"}}` | a chat gets new entries | `POST /chats/{chat}/news` |
+| `{"kind":"chats","body":[Summary]}` | the link opens | `GET /chats`, and catching up every 2 minutes |
+| `{"kind":"chat","body":{"summary","status"}}` | a chat changes | `POST /chats/{chat}/news` |
 | `{"kind":"step","body":{"chat","parts"}}` | a reply is being written | `POST /chats/{chat}/step` |
 
-- One link carries one device's messages in order, so a reply's last words can't arrive after the
-  reply itself.
+- One link carries one device's messages in order, one writer each, so a reply's last words can't
+  arrive after the reply itself, nor an older state after a newer one. A device takes a chat's
+  entries only up to the last that the message it handles told of.
+- A device that falls 256 messages behind loses its link, and gets everything again once it opens.
 
 What stays HTTP, because it asks and waits for an answer, or carries a lot:
 
 | Route | Why |
 |---|---|
 | `GET /chats/{chat}/events?since=` | a chat's entries can be large |
+| `POST /chats/pull` | a device leaving waits for each other device to copy its chats, or why not |
 | `POST /chats/{chat}/messages`, `POST /chats/{chat}/stop`, `DELETE /chats/{chat}/queue/{message}` | the device running the chat answers yes or why not |
 | `POST /screen` | a WebRTC offer, answered by the device that shares |
 | `POST /pair/{target}`, `POST /forget/{target}` | waits for the person on both devices |
@@ -98,6 +101,8 @@ leaves no copy behind.
 |---|---|---|
 | `URL(device, path)` | server.go | `http://s26:8790/path`, a device's peer server |
 | `HTTPClient()` | server.go | calls the other devices through the network |
+| `Handle(kind, handle)`, `OnLink(opened, closed)` | link.go | what to do with a link's messages, and as links open and close |
+| `Send(device, kind, v)`, `SendAll(kind, v)`, `Linked()` | link.go | tell linked devices, in order |
 | `Call(ctx, device, method, path, in, out)` | server.go | one JSON call to a device; its no is a `*Refusal` |
 | `Caller(r)` | server.go | the device that made a request to Serve |
 | `ListenPacket()` | server.go | a UDP port on this device's network address, for screen's WebRTC |
