@@ -155,8 +155,6 @@ of its own.
 `model` takes `Who`, who answers from now on, and the app passes the same
 `Who` to `New` as `"model"` the next time it starts:
 - `{"provider","name","key"}`: this device's own model, from `models`;
-- `{"provider":"local","name"}`: a model that runs on this device, with no
-  key, `name` as `quants` gives it;
 - `{"thinkOn":"mac"}`: the device named `mac` answers. Send the device's
   own model with it too, if it keeps one: `model` replaces the whole `Who`;
 - `{}`: nothing answers yet.
@@ -164,21 +162,16 @@ of its own.
 It takes effect at once, with no restart: a turn already running ends with
 the model it began with, and messages that waited for a model are answered.
 When the model can't be used, e.g. its key is missing, `model` fails and who
-answered before still does. A local model, and the model `New` is given,
-load in the background, since a local one can take minutes: `model`
-answers at once, who answered before answers meanwhile, and the event
-`model`, `{}` or `{"error"}`, says when the new one is in place or why it
-isn't. A local model that is replaced is closed.
+answered before still does.
 
 Each device's state, in the `state` and `peers` events, has `model`: the ID
 of the model it answers with, as `models` lists it, or `""` when it has
 none. Only a device whose `model` isn't `""` can be thought on.
 
 The `status` event says what to show about who answers, for the empty chat,
-the composer, the ask panel and the tray alike: `model.loading` while
-this device's model loads, `model.nothing_answers` when nothing answers,
-`chat.offline` while the device this one thinks on is offline, and `{}`
-when all is well. It comes as `Start` begins, and on every
+the composer, the ask panel and the tray alike: `model.nothing_answers`
+when nothing answers, `chat.offline` while the device this one thinks on is
+offline, and `{}` when all is well. It comes as `Start` begins, and on every
 change.
 
 While this device thinks on another:

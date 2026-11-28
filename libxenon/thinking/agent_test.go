@@ -70,7 +70,7 @@ func answer(t *testing.T, a *Agent, m Message) (string, error) {
 
 func TestChatSurvivesRestart(t *testing.T) {
 	c := testConfig()
-	a, err := newAgent(c, &fake{}, nil, 10000, persona)
+	a, err := newAgent(c, &fake{}, nil, 10000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestChatSurvivesRestart(t *testing.T) {
 	}
 
 	llm := &fake{}
-	again, err := newAgent(c, llm, nil, 10000, persona)
+	again, err := newAgent(c, llm, nil, 10000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestChatSurvivesRestart(t *testing.T) {
 func TestRetryGoesByMessageID(t *testing.T) {
 	c := testConfig()
 	llm := &fake{fail: true}
-	a, err := newAgent(c, llm, nil, 10000, persona)
+	a, err := newAgent(c, llm, nil, 10000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestOnlyTextStreams(t *testing.T) {
 	} {
 		c := testConfig()
 		c.Tools = served{phoneTools(t)}
-		a, err := newAgent(c, tc.llm, nil, 100000, persona)
+		a, err := newAgent(c, tc.llm, nil, 100000)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -210,7 +210,7 @@ func TestRepliesAreStoredAfterTheyStream(t *testing.T) {
 	var log []string
 	c := testConfig()
 	c.Chats = logged{Service: c.Chats, log: &log}
-	a, err := newAgent(c, &fake{}, nil, 10000, persona)
+	a, err := newAgent(c, &fake{}, nil, 10000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func TestAStoppedReplyKeepsItsText(t *testing.T) {
 		{context.Canceled, ""},
 	} {
 		c := testConfig()
-		a, err := newAgent(c, writer{}, nil, 10000, persona)
+		a, err := newAgent(c, writer{}, nil, 10000)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -301,7 +301,7 @@ func TestAStopAsTheReplyIsStored(t *testing.T) {
 	ctx, stop := context.WithCancelCause(t.Context())
 	c := testConfig()
 	c.Chats = stopOnReply{Service: c.Chats, stop: stop}
-	a, err := newAgent(c, &fake{}, nil, 10000, persona)
+	a, err := newAgent(c, &fake{}, nil, 10000)
 	if err != nil {
 		t.Fatal(err)
 	}
