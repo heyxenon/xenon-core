@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
@@ -108,10 +110,15 @@ func (s *Screen) receive(device string, pc *webrtc.PeerConnection, track *webrtc
 	var chain chain
 	for {
 		packet, _, err := track.ReadRTP()
-		if err != nil {
+		var timeout net.Error
+		switch {
+		case errors.As(err, &timeout) && timeout.Timeout():
+			frames.pause()
+		case err != nil:
 			return
+		default:
+			frames.push(packet)
 		}
-		frames.push(packet)
 		for frame := frames.Pop(); frame != nil; frame = frames.Pop() {
 			if !chain.drawable(frame) {
 				pc.WriteRTCP(lost)
@@ -119,6 +126,7 @@ func (s *Screen) receive(device string, pc *webrtc.PeerConnection, track *webrtc
 			}
 			s.shown(device, frame.Data)
 		}
+		track.SetReadDeadline(frames.pauseAt())
 	}
 }
 
@@ -126,8 +134,8 @@ func (s *Screen) receive(device string, pc *webrtc.PeerConnection, track *webrtc
 // with lost ones resent, and lets each frame out as soon as it is whole.
 type frames struct {
 	*samplebuilder.SampleBuilder
-	latest uint16 // the sequence number of the newest packet in
-	begun  bool   // a packet is in
+	newest *rtp.Packet // the newest packet in; nil before the first
+	ended  time.Time   // when the newest packet came, if it ends a frame
 }
 
 func newFrames(clockRate uint32) *frames {
@@ -135,19 +143,37 @@ func newFrames(clockRate uint32) *frames {
 		samplebuilder.WithMaxTimeDelay(frameWait), samplebuilder.WithRTPHeaders(true))}
 }
 
-// push adds packet. The sample builder lets a frame out only once a packet
-// after it is in, and a still screen sends none, so after a frame's last
-// packet an empty stand-in for the next one goes in too, unless a later one
-// is in already; the real one takes its place when it comes.
+// push adds packet.
 func (f *frames) push(packet *rtp.Packet) {
-	newest := !f.begun || int16(packet.SequenceNumber-f.latest) > 0
-	if newest {
-		f.latest, f.begun = packet.SequenceNumber, true
+	if f.newest == nil || int16(packet.SequenceNumber-f.newest.SequenceNumber) > 0 {
+		f.newest, f.ended = packet, time.Time{}
+		if packet.Marker {
+			f.ended = time.Now()
+		}
 	}
 	f.Push(packet)
-	if packet.Marker && newest {
-		f.Push(&rtp.Packet{Header: rtp.Header{SequenceNumber: packet.SequenceNumber + 1, Timestamp: packet.Timestamp + 1}})
+}
+
+// pauseAt is when to let the newest frame out if no packet follows it, or
+// zero while none waits.
+func (f *frames) pauseAt() time.Time {
+	if f.ended.IsZero() {
+		return time.Time{}
 	}
+	return f.ended.Add(stillWait)
+}
+
+// pause lets the newest frame out though no packet followed it, as on a still
+// screen: the sample builder lets a frame out only once a packet after it is
+// in, so an empty stand-in for the next one goes in, and the real one takes
+// its place if it comes. Only after stillWait, as a stand-in from the start
+// would take the place of a next packet that was lost, and its resend with it.
+func (f *frames) pause() {
+	if f.ended.IsZero() {
+		return
+	}
+	f.ended = time.Time{}
+	f.Push(&rtp.Packet{Header: rtp.Header{SequenceNumber: f.newest.SequenceNumber + 1, Timestamp: f.newest.Timestamp + 1}})
 }
 
 // chain follows a watched screen's frames as they come. A frame after a lost
