@@ -21,6 +21,7 @@
     "leave": "Leave",
     "not_now": "Not now",
     "on": "On",
+    "or": "or",
     "open_settings": "Open settings",
     "quit": "Quit",
     "save": "Save",
@@ -108,6 +109,7 @@
     "this": "This is {device}",
     "this_about": "Other devices see this name.",
     "this_computer": "This computer",
+    "this_device": "This device",
     "this_iphone": "This iPhone",
     "this_mac": "This Mac",
     "this_phone": "This phone",
@@ -293,6 +295,7 @@
   "model": {
     "about": "A cloud service sees what you ask and what xenon reads.",
     "change": "Change model",
+    "download": "Download a model",
     "choose_first": "Choose who answers first.",
     "choose_provider": "Choose a provider",
     "choose_who": "Choose who answers",
@@ -309,6 +312,7 @@
     "list_failed": "Couldn't list the models: {why}.",
     "loading": "Loading the model…",
     "local_about": "Runs here, so nothing leaves your devices. Downloads once.",
+    "none": "No model",
     "nothing_answers": "Nothing answers yet.",
     "on_this_computer": "On this computer",
     "on_this_mac": "On this Mac",
@@ -327,7 +331,9 @@
     "who_answers": "Who answers",
     "runs_on": "Runs on",
     "answers": "{device} answers",
-    "add": "Add"
+    "add": "Add",
+    "add_model": "Add a model",
+    "another_device": "Another device"
   },
   "chat": {
     "actions": "Rename or delete",
