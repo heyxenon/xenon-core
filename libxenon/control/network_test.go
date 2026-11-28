@@ -284,10 +284,10 @@ func TestAskBuddy(t *testing.T) {
 	serveOn(t, helper, buddy)
 	phone := networktest.Join(t, control, "phone")
 
-	if err := ask(context.Background(), phone, "helper", "/pair/phone", ""); err == nil {
+	if err := phone.Call(context.Background(), "helper", "POST", "/pair/phone", "", nil); err == nil {
 		t.Fatal("the buddy paired with no Bluetooth name")
 	}
-	if err := ask(context.Background(), phone, "helper", "/pair/phone", "Phone"); err != nil {
+	if err := phone.Call(context.Background(), "helper", "POST", "/pair/phone", "Phone", nil); err != nil {
 		t.Fatal(err)
 	}
 	if op := <-radioed; op.Do != "pair" || op.Name != "Phone" {
@@ -296,20 +296,22 @@ func TestAskBuddy(t *testing.T) {
 	if got := helper.StateOf("helper").BuddyFor; len(got) != 1 || got[0] != "phone" {
 		t.Fatalf("the buddy says it is the buddy of %v", got)
 	}
-	if err := ask(context.Background(), phone, "helper", "/forget/phone", ""); err != nil {
+	if err := phone.Call(context.Background(), "helper", "POST", "/forget/phone", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := helper.StateOf("helper").BuddyFor; got != nil {
 		t.Fatalf("the buddy still says it is the buddy of %v", got)
 	}
-	if err := ask(context.Background(), phone, "helper", "/forget/phone", ""); err == nil {
+	if err := phone.Call(context.Background(), "helper", "POST", "/forget/phone", nil, nil); err == nil {
 		t.Fatal("the buddy forgot a device it isn't paired with")
 	}
 }
 
 // controller is node's controller once it knows the target presses on itself.
 func controller(t *testing.T, node *network.Node, ended func(string)) *Controller {
-	if err := node.Serve(http.NotFoundHandler()); err != nil {
+	routes := http.NewServeMux()
+	node.Routes(routes)
+	if err := node.Serve(routes); err != nil {
 		t.Fatal(err)
 	}
 	for deadline := time.Now().Add(20 * time.Second); !node.StateOf("target").Presses; time.Sleep(50 * time.Millisecond) {
@@ -346,6 +348,7 @@ func take(t *testing.T, pressed chan Input, what string) Input {
 // serveOn has node answer the other devices with b's routes.
 func serveOn(t *testing.T, node *network.Node, b *Buddy) {
 	routes := http.NewServeMux()
+	node.Routes(routes)
 	b.Routes(routes)
 	if err := node.Serve(routes); err != nil {
 		t.Fatal(err)

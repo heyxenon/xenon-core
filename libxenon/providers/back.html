@@ -2,31 +2,10 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer">
 <title>xenon</title>
-<style>
-:root{color-scheme:light;--canvas:#fafcff;--ink:#292b31;--quiet:#60636a;--strong:#2b2e33;--strong-hover:#1d1f25;--on-strong:#fff;--focus:#2060e0;--mark-a:#2060e0;--mark-b:#0a0a0b;
---font:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",Roboto,"Helvetica Neue",Helvetica,Arial,sans-serif}
-@media (prefers-color-scheme:dark){:root{color-scheme:dark;--canvas:#0e0f12;--ink:#e8e9ed;--quiet:#b6b7ba;--strong:#e8e9ed;--strong-hover:#fff;--on-strong:#0e0f12;--focus:#528dff;--mark-a:#5b8cff;--mark-b:#fff}}
-*{box-sizing:border-box}
-html{background:var(--canvas);color:var(--ink);font-family:var(--font);-webkit-font-smoothing:antialiased}
-body{margin:0}
-main{max-width:400px;margin:0 auto;padding:max(40px,9vh) 24px 48px;text-align:center}
-@media (min-width:640px){main{padding-top:15vh}}
-.logo{display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:48px}
-.logo svg{width:48px;height:48px}
-.logo .a{stroke:var(--mark-a)}.logo .b{stroke:var(--mark-b)}
-.logo>span{font-size:36px;line-height:1;font-weight:600;letter-spacing:-.04em}
-.logo .x{color:var(--mark-a)}
-h1{font-size:clamp(28px,1.6vw + 22px,34px);line-height:1.15;font-weight:650;letter-spacing:-.022em;margin:0 0 12px}
-p{color:var(--quiet);font-size:17px;line-height:1.5;margin:0 0 40px}
-.button{display:flex;align-items:center;justify-content:center;width:100%;height:48px;border-radius:10px;background:var(--strong);color:var(--on-strong);font:600 16px var(--font);text-decoration:none}
-.button:hover{background:var(--strong-hover)}
-:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-[hidden]{display:none!important}
-</style></head>
-<body><main>
-<div class="logo" role="img" aria-label="xenon"><svg viewBox="24 24 192 192" aria-hidden="true"><g fill="none" stroke-width="28" stroke-linecap="round"><path class="a" d="M38 120c40 0 46-100 82 0s42 0 82 0"/><path class="b" d="M38 120c40 0 46 100 82 0s42 0 82 0"/></g></svg><span aria-hidden="true"><span class="x">x</span>enon</span></div>
-{{if .OK}}<h1>You’re in</h1><p>Go back to xenon.</p><a id="open" class="button" href="xenon://" hidden>Open xenon</a>
+<style>body{max-width:400px;margin:15vh auto;padding:0 24px;font-family:system-ui,sans-serif;text-align:center}</style></head>
+<body>
+{{if .OK}}<h1>You’re in</h1><p>Go back to xenon.</p><p><a id="open" href="xenon://" hidden>Open xenon</a></p>
 <script>if(/Android|iPhone|iPad/.test(navigator.userAgent)||navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))document.getElementById("open").hidden=false</script>
 {{else if .Ended}}<h1>Something went wrong</h1><p>Go back to xenon and sign in again.</p>
 {{else}}<h1>Something went wrong</h1><p>Go back to xenon.</p>{{end}}
-</main></body></html>
+</body></html>

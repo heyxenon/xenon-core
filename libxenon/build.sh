@@ -10,8 +10,8 @@ cd "$(dirname "$0")"
 ldflags="-s -w"
 tags=ts_omit_peerapiserver
 case "$1" in
-android) gomobile bind -target=android -androidapi 26 -tags=$tags -ldflags="$ldflags -checklinkname=0 -X github.com/jupiterrider/ffi.filename=libffi.so" -o ../../android/app/libs/xenon.aar ./bind ;;
-apple) gomobile bind -target=ios,macos -macosversion=15.0 -tags=$tags -ldflags="$ldflags" -o ../../apple/Vendor/Xenon.xcframework ./bind ;;
+android) gomobile bind -target=android -androidapi 26 -tags=$tags -ldflags="$ldflags -checklinkname=0" -o ../../android/app/libs/xenon.aar ./bind ;;
+apple) gomobile bind -target=ios,macos -tags=$tags -ldflags="$ldflags" -o ../../apple/Vendor/Xenon.xcframework ./bind ;;
 desktop)
 	# Windows loads the Go code as a library; Linux runs it as a process of
 	# its own (see cmd/xenon-stdio for why).
