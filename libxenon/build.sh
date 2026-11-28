@@ -19,9 +19,6 @@ desktop)
 		go build -buildmode=c-shared -tags=$tags -ldflags="$ldflags" -o ../../desktop/libs/xenon.dll ./cmd/xenon-c
 	else
 		go build -tags=$tags -ldflags="$ldflags" -o ../../desktop/libs/xenon-stdio ./cmd/xenon-stdio
-		# Local models load libffi when Go starts, and not every Linux has
-		# libffi.so.8, so the app ships this machine's copy.
-		cp -L "$(ldconfig -p | awk '/libffi\.so\.8 /{print $NF; exit}')" ../../desktop/libs/
 	fi
 	;;
 *) echo "usage: $0 android|apple|desktop" >&2; exit 2 ;;
