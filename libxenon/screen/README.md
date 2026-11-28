@@ -135,9 +135,8 @@ watcher's pion: packet 1234 missing
 - `keyFrames` must keep reading RTCP even for what it ignores (reports, NACKs): pion resends only
   while someone reads.
 - A resend goes on the stream's own SSRC, not RTX: pion's congestion control sends only on a
-  stream's own SSRC, so it would drop every RTX resend and count its number as lost. SRTP replay
-  protection is off for the same resends, which come after newer packets; WireGuard already refuses
-  replays.
+  stream's own SSRC, so it would drop every RTX resend and count its number as lost. SRTP's replay
+  window is as wide as the resend buffer, 4096 packets, since a resend comes after newer packets.
 - 500 ms covers a resend over Wi-Fi, which holds packets back for 100 ms and more.
 - Until that key frame comes, `receive` holds the last good picture and drops the frames in between:
   drawn on a picture the watcher doesn't have, they would show as grey noise.

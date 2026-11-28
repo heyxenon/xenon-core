@@ -76,9 +76,8 @@ func newScreen(node *network.Node, conn net.PacketConn, told func(topic string, 
 	settings.SetICEUDPMux(webrtc.NewICEUDPMux(nil, conn))
 	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	settings.SetICETimeouts(quietLimit, quietMore, keepAlive)
-	// A resent packet comes after newer ones, or after its first copy, and
-	// SRTP would drop it as a replay; the network already refuses replays.
-	settings.DisableSRTPReplayProtection(true)
+	// A resend comes up to packetsHeld packets late, past SRTP's usual 64.
+	settings.SetSRTPReplayProtectionWindow(packetsHeld)
 	track, err := webrtc.NewTrackLocalStaticSample(h264.RTPCodecCapability, "screen", node.Name)
 	if err != nil {
 		return nil, err
