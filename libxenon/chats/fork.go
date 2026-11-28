@@ -21,8 +21,9 @@ import (
 // chat of its own, the shared start and that way. Every device that finds
 // the fork settles it the same way, so the devices agree without asking
 // each other.
-func (c *Chats) fork(ctx context.Context, node *network.Node, peer, chat string) error {
-	theirs, err := fetchEvents(ctx, node, peer, chat, time.Time{})
+func (c *Chats) fork(ctx context.Context, node *network.Node, peer string, told Summary) error {
+	chat := told.Chat
+	theirs, err := fetchEvents(ctx, node, peer, told, time.Time{})
 	if err != nil {
 		return err
 	}

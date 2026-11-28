@@ -75,19 +75,12 @@ func (c *Chats) summary(ctx context.Context, chat string) (Summary, error) {
 	return s, nil
 }
 
-// pullFrom brings this device's copy of every chat up to date with peer's.
-func (c *Chats) pullFrom(ctx context.Context, peer string) error {
-	peers, _ := c.onlinePeers()
-	if peers == nil {
-		return nil
-	}
-	var theirs []Summary
-	if err := peers.node.Call(ctx, peer, "GET", "/chats", nil, &theirs); err != nil {
-		return err
-	}
+// catchUpAll brings this device's copy of every chat up to date with
+// peer's, which theirs summarizes.
+func (c *Chats) catchUpAll(ctx context.Context, node *network.Node, peer string, theirs []Summary) error {
 	var errs []error
 	for _, s := range theirs {
-		errs = append(errs, c.catchUp(ctx, peers.node, peer, s))
+		errs = append(errs, c.catchUp(ctx, node, peer, s))
 	}
 	return errors.Join(errs...)
 }
@@ -143,7 +136,7 @@ func (c *Chats) takeChange(ctx context.Context, node *network.Node, peer string,
 	if c.answeringChat(theirs.Chat) {
 		return errAnswering // its turn would store after events it didn't answer from
 	}
-	return c.pullEvents(ctx, node, peer, mine)
+	return c.pullEvents(ctx, node, peer, mine, theirs)
 }
 
 // same reports whether two summaries tell of copies alike.
@@ -198,8 +191,8 @@ func (c *Chats) eventsSince(ctx context.Context, chat string, since time.Time) (
 // pullEvents copies in the events of a chat that peer has after this
 // device's last one, which mine summarizes. If the peer doesn't have that
 // event, the two wrote the chat apart, and fork settles it.
-func (c *Chats) pullEvents(ctx context.Context, node *network.Node, peer string, mine Summary) error {
-	theirs, err := fetchEvents(ctx, node, peer, mine.Chat, mine.LastAt)
+func (c *Chats) pullEvents(ctx context.Context, node *network.Node, peer string, mine, told Summary) error {
+	theirs, err := fetchEvents(ctx, node, peer, told, mine.LastAt)
 	if err != nil {
 		return err
 	}
@@ -208,7 +201,7 @@ func (c *Chats) pullEvents(ctx context.Context, node *network.Node, peer string,
 	}
 	i := slices.IndexFunc(theirs, func(e *session.Event) bool { return e.ID == mine.Last })
 	if i < 0 {
-		return c.fork(ctx, node, peer, mine.Chat)
+		return c.fork(ctx, node, peer, told)
 	}
 	return c.add(ctx, mine.Chat, theirs[i+1:])
 }
@@ -227,11 +220,19 @@ func (c *Chats) add(ctx context.Context, chat string, events []*session.Event) e
 	return err
 }
 
-// fetchEvents gets the events of chat that peer has from the time given on.
-func fetchEvents(ctx context.Context, node *network.Node, peer, chat string, since time.Time) ([]*session.Event, error) {
+// fetchEvents gets the events of a chat that peer has from the time given
+// on, up to the last that told summarizes: later ones have steps still on
+// their way over the link, which the app must hear first.
+func fetchEvents(ctx context.Context, node *network.Node, peer string, told Summary, since time.Time) ([]*session.Event, error) {
 	var events []*session.Event
-	path := "/chats/" + chat + "/events?since=" + since.UTC().Format(time.RFC3339Nano)
-	return events, node.Call(ctx, peer, "GET", path, nil, &events)
+	path := "/chats/" + told.Chat + "/events?since=" + since.UTC().Format(time.RFC3339Nano)
+	if err := node.Call(ctx, peer, "GET", path, nil, &events); err != nil {
+		return nil, err
+	}
+	if i := slices.IndexFunc(events, func(e *session.Event) bool { return e.ID == told.Last }); i >= 0 {
+		events = events[:i+1]
+	}
+	return events, nil
 }
 
 // copyIn stores events, copied from a peer as they are, at the end of chat,
