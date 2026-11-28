@@ -31,15 +31,15 @@ type have struct {
 	keyed    []catwalk.Provider // the cloud providers with a saved key
 }
 
-// inUse is the model this device answers with, or the one it couldn't.
-type inUse struct {
+// using is the model this device answers with, or the one it couldn't.
+type using struct {
 	model thinking.Model
 	state string // "ready" or "failed"
 	why   string // with "failed"
 }
 
 // sourcesOf lists h in the page's order, then the model in use if none of them is it.
-func sourcesOf(h have, use inUse) []source {
+func sourcesOf(h have, use using) []source {
 	list := []source{}
 	for _, a := range h.accounts {
 		list = append(list, source{ID: "account:" + a.Provider, Kind: "account", Provider: a.Provider, Name: a.Name, Email: a.Email})
@@ -117,10 +117,10 @@ func (x *Xenon) have() have {
 }
 
 // inUse is the model this device answers with and how it is.
-func (x *Xenon) inUse() inUse {
+func (x *Xenon) inUse() using {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	use := inUse{model: x.model, state: "ready"}
+	use := using{model: x.model, state: "ready"}
 	if x.agentErr != nil {
 		use.state, use.why = "failed", x.agentErr.Error()
 	}

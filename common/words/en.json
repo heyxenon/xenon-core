@@ -1,5 +1,6 @@
 {
   "app": {
+    "keyring_locked": "xenon can't open this computer's keyring. Unlock it, then try again.",
     "name": "xenon",
     "open": "Open xenon",
     "quit": "Quit xenon",
@@ -349,6 +350,7 @@
     "no_runner": "Couldn't find this chat's device. Send again.",
     "none": "No chats yet",
     "not_waiting": "That message isn't waiting any more.",
+    "nothing_answers_on": "{device} has no model to answer with.",
     "nothing_to_send": "There's nothing to send.",
     "nothing_yet": "Nothing here yet.",
     "offline": "{device} is offline.",
@@ -369,6 +371,7 @@
     "stop_shortcut": "Stop (Esc)",
     "stop_title": "Stop “{title}”",
     "stopped": "Stopped.",
+    "stopped_not_kept": "Stopped, and what it wrote wasn't kept: {why}",
     "thought": "Thought it through",
     "title": "Chat",
     "too_long": "Message too long. Keep it under 64 KB.",

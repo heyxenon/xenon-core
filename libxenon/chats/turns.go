@@ -26,7 +26,8 @@ type turn struct {
 // Run answers the queue one turn at a time from when the chats are Ready
 // until ctx ends, passing over a chat whose turn stored none of its
 // messages, as with no model, until another message comes, so it doesn't
-// hold up the others.
+// hold up the others. With no model but an answering peer, it hands the
+// queue to that peer.
 func (c *Chats) Run(ctx context.Context) {
 	select {
 	case <-c.ready:
@@ -35,6 +36,7 @@ func (c *Chats) Run(ctx context.Context) {
 	}
 	passedOver := map[string]bool{}
 	for ctx.Err() == nil {
+		c.handOn(ctx, passedOver)
 		t, messages := c.take(ctx, passedOver)
 		if t == nil {
 			select {

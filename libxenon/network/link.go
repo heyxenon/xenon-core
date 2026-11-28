@@ -21,9 +21,15 @@ const (
 	// opens anew.
 	linkBacklog = 256
 
-	// linkWait bounds opening a link, and writing one message on it.
+	// linkWait bounds opening a link, writing one message on it, and its
+	// answer to a ping.
 	linkWait = 10 * time.Second
 )
+
+// linkPing is how often a link is pinged. A device whose app was killed or
+// reinstalled leaves its links looking open, and nobody would open new ones.
+// A test shortens it.
+var linkPing = 5 * time.Second
 
 // links holds the link to each device this one is linked to, and what to
 // do with each kind of message that arrives on them.
@@ -185,6 +191,7 @@ func (n *Node) useLink(device string, conn *websocket.Conn) {
 	l := &link{conn: conn, out: make(chan message, linkBacklog)}
 	n.addLink(device, l)
 	go n.write(l)
+	go n.keepAlive(conn)
 	n.links.mu.Lock()
 	opened := n.links.opened
 	n.links.mu.Unlock()
@@ -204,6 +211,21 @@ func (n *Node) useLink(device string, conn *websocket.Conn) {
 		}
 	}
 	n.dropLink(device, l)
+}
+
+// keepAlive closes conn once a ping goes unanswered, until conn closes.
+func (n *Node) keepAlive(conn *websocket.Conn) {
+	ticker := time.NewTicker(linkPing)
+	defer ticker.Stop()
+	for range ticker.C {
+		ctx, cancel := context.WithTimeout(n.life, linkWait)
+		err := conn.Ping(ctx)
+		cancel()
+		if err != nil {
+			conn.CloseNow()
+			return
+		}
+	}
 }
 
 // addLink keeps l as the link to device, with this device's state as its
