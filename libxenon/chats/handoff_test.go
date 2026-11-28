@@ -1,6 +1,7 @@
 package chats
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/heyxenon/xenon/libxenon/internal/nettest"
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
@@ -124,6 +126,49 @@ func TestThinkingOnAnotherDevice(t *testing.T) {
 	}
 }
 
+// Messages waiting on a device that comes to think on another, with no
+// model of its own, go to that device once the running turn ends.
+func TestThinkingOnAnotherDeviceMidQueue(t *testing.T) {
+	control := nettest.Control(t)
+	mac, phone := newWaitingDevice(t, "mac"), newWaitingDevice(t, "phone")
+	mac.join(t, control)
+	phone.join(t, control)
+	ctx := t.Context()
+
+	sent, err := phone.Send(ctx, "", "hi", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := sent.Chat
+	phone.parrot.turnStarts(t)
+	if _, err := phone.Send(ctx, chat, "and then?", ""); err != nil {
+		t.Fatal(err)
+	}
+	phone.thinkOn(mac.name)
+	phone.parrot.reply <- struct{}{}
+
+	if got := mac.parrot.turnStarts(t); got != "and then?" {
+		t.Fatalf("the mac answers %q", got)
+	}
+	eventually(t, "the phone's queue empties", func() bool {
+		queue, _ := phone.localQueue(ctx, chat)
+		return len(queue) == 0
+	})
+	mac.parrot.reply <- struct{}{}
+}
+
+// A device with no model refuses a message sent to it in its own name.
+func TestADeviceWithNoModelSaysSo(t *testing.T) {
+	mac := newDevice(t, "mac")
+	mac.noModel.Store(true)
+	m := Queued{ID: "m1", Chat: "c1", Text: "hi", From: "phone"}
+	_, err := mac.receive(t.Context(), "phone", Forwarded{Message: m})
+	var w *words.Word
+	if !errors.As(err, &w) || w.Key != "chat.nothing_answers_on" || w.Args["device"] != mac.name {
+		t.Errorf("the mac refused with %v", err)
+	}
+}
+
 // A device sent a message for a chat by the device it thinks runs the chat
 // takes the chat on: that device handed it over, and this one hasn't taken
 // it on yet.
@@ -234,7 +279,8 @@ func TestAHandOffWearsOff(t *testing.T) {
 }
 
 // A message for a deleted chat doesn't bring it back: one sent from a peer
-// is refused, and one queued here is dropped.
+// is refused, and one queued here is dropped. Renaming it says it was
+// deleted.
 func TestADeletedChatStaysDeleted(t *testing.T) {
 	mac := newDevice(t, "mac")
 	mac.Ready()
@@ -247,6 +293,9 @@ func TestADeletedChatStaysDeleted(t *testing.T) {
 	eventually(t, "the mac answers", func() bool { return len(mac.said(chat)) == 2 })
 	if err := mac.Delete(ctx, chat); err != nil {
 		t.Fatal(err)
+	}
+	if err := mac.Rename(ctx, chat, "lights"); !isWord(err, "chat.deleted") {
+		t.Errorf("renaming the deleted chat says %v", err)
 	}
 
 	m := Queued{ID: "m2", Chat: chat, Text: "again", From: "phone", Arrived: time.Now().UTC()}

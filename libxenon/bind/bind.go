@@ -75,7 +75,7 @@ type Xenon struct {
 	agent    *thinking.Agent // nil when nothing answers
 	agentErr error           // why agent is nil
 	model    thinking.Model  // the model agent answers with, or the one that failed
-	thinkOn  string          // the device that answers the chats this one would, or ""
+	answerer string          // the device that answers the chats this one would, or ""
 	buddy    *control.Buddy
 
 	controller *control.Controller
@@ -118,12 +118,12 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, thinkOn: d.Model.ThinkOn, joinWithCode: d.JoinWithCode, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
+	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, joinWithCode: d.JoinWithCode, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
 	x.accounts = providers.Open(c.Accounts, host, func(s providers.Status) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
-	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.thinker, ThinkOn: x.thinksOn, Tell: x.send})
+	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send})
 	if err != nil {
 		cancel()
 		return nil, err
@@ -155,9 +155,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		x.chats.Close()
 		return nil, err
 	}
-	if d.Model.Name != "" {
-		x.startWith(x.withSavedKey(d.Model.Model))
-	}
+	x.startWith(d.Model)
 	x.answered = make(chan struct{})
 	go func() {
 		defer close(x.answered)
@@ -219,8 +217,9 @@ func (x *Xenon) Start() error {
 		// it first catches up with the others.
 		x.chats.Ready()
 	}
-	// No internet or no server yet: Up gave up waiting, so try again.
-	for err != nil && !errors.Is(err, network.ErrSignIn) && x.ctx.Err() == nil {
+	// No internet or no server yet: Up gave up waiting, so try again. Any
+	// other failure, such as keys that can't be read, wouldn't pass by itself.
+	for errors.Is(err, context.DeadlineExceeded) && x.ctx.Err() == nil {
 		time.Sleep(time.Second)
 		node, err = network.Up(x.ctx, config)
 	}
@@ -319,7 +318,7 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	case "models":
 		return x.models()
 	case "model":
-		return x.useModel(args)
+		return x.setWhoAnswers(args)
 	case "sources":
 		return x.sources()
 	case "source.remove":
