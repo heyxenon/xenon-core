@@ -22,8 +22,7 @@ const largestFile = 512 << 20
 // whole file in memory; in base64 it stays under go-sdk's 4 MiB request cap.
 const piece = 2 << 20
 
-// partPrefix names a file still arriving, which list_files leaves out.
-// ponytail: a part whose sender dropped off midway stays; sweep old parts if they pile up.
+// partPrefix hides from list_files a file still arriving, or one a sender dropped midway.
 const partPrefix = ".receiving-"
 
 // ReceiveTool is how a device takes a file another device sends, a piece at
