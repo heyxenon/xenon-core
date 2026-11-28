@@ -136,7 +136,8 @@
     "showing_computer": "Showing this computer on {devices}",
     "showing_mac": "Showing this Mac on {devices}",
     "showing_phone": "Showing this phone on {devices}",
-    "stop_showing": "Stop showing"
+    "stop_showing": "Stop showing",
+    "you_stopped": "You stopped showing this phone."
   },
   "asks": {
     "channel": "Asks to watch",
