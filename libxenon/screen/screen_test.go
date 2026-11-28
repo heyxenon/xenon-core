@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pion/rtp"
 	"github.com/pion/webrtc/v4"
+	"github.com/pion/webrtc/v4/pkg/media"
 	"tailscale.com/tstest/integration/testcontrol"
 
 	"github.com/heyxenon/xenon/libxenon/network"
@@ -36,13 +38,14 @@ func TestShareAndWatch(t *testing.T) {
 	if got := waitFor(t, told, "encode"); got != (encoding{On: true, Bitrate: startBitrate, Size: 1920}) {
 		t.Fatalf("the sharer's app heard encode %+v", got)
 	}
-	idr := []byte{0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21, 0xa0}
+	picture := []byte{0x65, 0x88, 0x84, 0x21, 0xa0}
+	key := append([]byte{0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1f, 0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80, 0, 0, 0, 1}, picture...) // SPS, PPS, key frame
 	timeout := time.After(20 * time.Second)
 	for micros := int64(0); ; micros += 33_000 {
-		sharer.Frame(idr, micros)
+		sharer.Frame(key, micros)
 		select {
 		case frame := <-frames:
-			if !bytes.Contains(frame, idr[4:]) {
+			if !bytes.Contains(frame, picture) {
 				t.Fatalf("the watcher got %x", frame)
 			}
 			sharer.StopShowing()
@@ -130,14 +133,29 @@ func TestWanted(t *testing.T) {
 	}
 }
 
-// whole tells a key frame from a frame that needs the one before it.
-func TestWhole(t *testing.T) {
-	for frame, want := range map[string]bool{
-		"\x00\x00\x00\x01\x67\x42\x00\x00\x00\x01\x68\xce\x00\x00\x00\x01\x65\x88": true, // SPS, PPS, key frame
-		"\x00\x00\x00\x01\x41\x9a\x02":                                             false,
+// A frame is drawn only on an unbroken run from a whole key frame: not
+// after a frame lost without a trace, nor from a key frame missing its start.
+func TestChain(t *testing.T) {
+	key := "\x00\x00\x00\x01\x67\x42\x00\x00\x00\x01\x68\xce\x00\x00\x00\x01\x65\x88" // SPS, PPS, key frame
+	keyWithoutStart := "\x00\x00\x00\x01\x65\x88"
+	delta := "\x00\x00\x00\x01\x41\x9a"
+	var c chain
+	for _, step := range []struct {
+		frame       string
+		first, last uint16
+		drawn       bool
+	}{
+		{delta, 10, 10, false},
+		{key, 11, 13, true},
+		{delta, 14, 14, true},
+		{delta, 16, 16, false}, // 15, a whole frame, never came
+		{keyWithoutStart, 18, 19, false},
+		{key, 20, 22, true},
+		{delta, 23, 23, true},
 	} {
-		if whole([]byte(frame)) != want {
-			t.Fatalf("whole(%x) is %v", frame, !want)
+		frame := &media.Sample{Data: []byte(step.frame), RTPHeaders: []*rtp.Header{{SequenceNumber: step.first}, {SequenceNumber: step.last}}}
+		if c.drawable(frame) != step.drawn {
+			t.Fatalf("packets %d to %d drawn: %v", step.first, step.last, !step.drawn)
 		}
 	}
 }
