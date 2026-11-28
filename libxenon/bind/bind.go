@@ -214,8 +214,9 @@ func (x *Xenon) Start() error {
 		// it first catches up with the others.
 		x.chats.Ready()
 	}
-	// No internet or no server yet: Up gave up waiting, so try again.
-	for err != nil && !errors.Is(err, network.ErrSignIn) && x.ctx.Err() == nil {
+	// No internet or no server yet: Up gave up waiting, so try again. Any
+	// other failure, such as keys that can't be read, wouldn't pass by itself.
+	for errors.Is(err, context.DeadlineExceeded) && x.ctx.Err() == nil {
 		time.Sleep(time.Second)
 		node, err = network.Up(x.ctx, config)
 	}
