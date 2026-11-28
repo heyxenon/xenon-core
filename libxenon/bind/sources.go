@@ -41,9 +41,7 @@ type inUse struct {
 	why   string // with "failed"
 }
 
-// sourcesOf lists the local models, then the accounts, then the cloud
-// providers, and last the model in use if none of them is it, as a local one
-// still downloading.
+// sourcesOf lists h in the page's order, then the model in use if none of them is it.
 func sourcesOf(h have, use inUse) []source {
 	list := []source{}
 	for _, name := range h.downloaded {
@@ -123,9 +121,7 @@ func (x *Xenon) sourceList() ([]source, error) {
 	return sourcesOf(h, x.inUse()), nil
 }
 
-// have finds what this device has: the local models downloaded here, the
-// accounts signed in, and the cloud providers whose key the app keeps
-// under the provider's ID.
+// have finds what this device has to answer with.
 func (x *Xenon) have() (have, error) {
 	var h have
 	var err error
@@ -133,15 +129,15 @@ func (x *Xenon) have() (have, error) {
 		return have{}, err
 	}
 	for _, a := range x.accounts {
-		if s := a.Status(); s.Email != "" {
-			h.accounts = append(h.accounts, s)
+		if a.SignedIn() {
+			h.accounts = append(h.accounts, a.Status())
 		}
 	}
 	for _, p := range thinking.Models() {
 		if p.ID == thinking.Local {
 			continue
 		}
-		if key, err := x.host.Secret(string(p.ID)); err == nil && key != "" {
+		if key, err := x.host.Secret(keyName(string(p.ID))); err == nil && key != "" {
 			h.keyed = append(h.keyed, p)
 		}
 	}
@@ -162,17 +158,14 @@ func (x *Xenon) inUse() inUse {
 	return use
 }
 
-// removeSource takes {"id"} and lets go of that source, unless it is in
-// use: it deletes a downloaded model, signs out of an account, or forgets a
-// cloud provider's key.
+// removeSource lets go of the source {"id"}, unless it is in use.
 func (x *Xenon) removeSource(args string) (string, error) {
 	var in struct{ ID string }
 	if err := json.Unmarshal([]byte(args), &in); err != nil {
 		return "", err
 	}
 	kind, name, _ := strings.Cut(in.ID, ":")
-	use := x.inUse().model
-	if (kind == "local" && use.Provider == thinking.Local && use.Name == name) || (kind != "local" && use.Provider == name) {
+	if uses(source{Kind: kind, Provider: name, Model: name}, x.inUse().model) {
 		return "", errors.New("That model is in use. Choose another one first.")
 	}
 	var err error
@@ -181,11 +174,11 @@ func (x *Xenon) removeSource(args string) (string, error) {
 		err = thinking.RemoveDownloaded(x.dir, name)
 	case "account":
 		var a *providers.Account
-		if a, err = x.account(name); err == nil {
+		if a, err = x.accountOf(name); err == nil {
 			err = a.SignOut()
 		}
 	case "cloud":
-		err = x.host.SetSecret(name, "")
+		err = x.host.SetSecret(keyName(name), "")
 	default:
 		err = errors.New("There is no source " + in.ID + ".")
 	}

@@ -16,12 +16,10 @@ const pageWait = 20 * time.Second
 //go:embed back.html
 var backHTML string
 
-// backPage says how the sign-in went: through, failed, or still unknown
-// after pageWait.
+// backPage says whether the sign-in went through, failed, or is unknown after pageWait.
 var backPage = template.Must(template.New("back").Parse(backHTML))
 
-// callback is where the browser comes back to xenon: it hands the sign-in
-// its answer, then shows how the sign-in went.
+// callback hands the sign-in the browser's answer, then shows how it went.
 type callback struct {
 	answers chan url.Values
 	ended   chan struct{} // closed once the sign-in went through or failed

@@ -10,12 +10,11 @@ import (
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
-// models answers with catwalk's providers and those of the accounts signed in
-// here.
+// models answers with catwalk's providers and those of the accounts signed in here.
 func (x *Xenon) models() (string, error) {
 	providers := thinking.Models()
 	for _, a := range x.accounts {
-		if a.Status().Email == "" {
+		if !a.SignedIn() {
 			continue
 		}
 		offered, err := a.Models(x.ctx)
@@ -72,26 +71,27 @@ func (x *Xenon) useModel(args string) (string, error) {
 	return "{}", nil
 }
 
-// withSavedKey gives m the key kept for its cloud provider when the app sent
-// none, so the app never keeps keys itself.
+// withSavedKey fills in m's saved key when the app sent none, so the app never keeps keys itself.
 func (x *Xenon) withSavedKey(m thinking.Model) thinking.Model {
 	if m.Key == "" && m.Provider != "" && m.Provider != thinking.Local {
-		m.Key, _ = x.host.Secret(m.Provider)
+		m.Key, _ = x.host.Secret(keyName(m.Provider))
 	}
 	return m
 }
 
-// keepKey keeps a key the person typed for a cloud provider, once its model
-// works, under the provider's ID, where the sources find it.
+// keepKey keeps the key the person typed, once its model works.
 func (x *Xenon) keepKey(provider, key string) error {
 	if key == "" || provider == thinking.Local {
 		return nil
 	}
-	if err := x.host.SetSecret(provider, key); err != nil {
+	if err := x.host.SetSecret(keyName(provider), key); err != nil {
 		return &words.Word{Key: "model.key_save_failed", Args: words.Args{"why": err.Error()}}
 	}
 	return nil
 }
+
+// keyName is the secret a cloud provider's key is kept under; the apps use the same name.
+func keyName(provider string) string { return provider }
 
 // choose keeps m as the model chosen last and counts it, so a slow load
 // doesn't replace one chosen after it, and returns its number.

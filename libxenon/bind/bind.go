@@ -22,6 +22,7 @@ import (
 	"github.com/heyxenon/xenon/libxenon"
 	"github.com/heyxenon/xenon/libxenon/chats"
 	"github.com/heyxenon/xenon/libxenon/control"
+	"github.com/heyxenon/xenon/libxenon/internal/secrets"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/providers"
@@ -49,12 +50,7 @@ type Host interface {
 	// OpenURL shows a sign-in page in a browser, which the app may close on
 	// the event "account".
 	OpenURL(url string) error
-	// Secret returns what SetSecret kept under name, or "" if nothing is.
-	Secret(name string) (string, error)
-	// SetSecret keeps secret under name where only this app on this device
-	// can read it: the Android Keystore, the keychain, or the system's
-	// credential store.
-	SetSecret(name, secret string) error
+	secrets.Store
 }
 
 // Xenon is the Go side of the app.
@@ -376,8 +372,23 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return x.removeSource(args)
 	case "accounts":
 		return x.accountList()
-	case "account.signIn", "account.cancel", "account.signOut":
-		return x.accountCall(name, args)
+	case "account.signIn": // {"provider":"chatgpt"}; can take minutes
+		a, err := x.account(args)
+		if err != nil {
+			return "", err
+		}
+		return reply(a.SignIn(x.ctx))
+	case "account.cancel": // ends every sign-in under way, as the app may not know which
+		for _, a := range x.accounts {
+			a.Cancel()
+		}
+		return "{}", nil
+	case "account.signOut": // {"provider":"chatgpt"}
+		a, err := x.account(args)
+		if err != nil {
+			return "", err
+		}
+		return "{}", a.SignOut()
 	case "chats":
 		return reply(x.chats.List(x.ctx))
 	case "history":
