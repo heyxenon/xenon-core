@@ -56,36 +56,49 @@ func LoadLocal(ctx context.Context, s LocalSource) (*LocalModel, error) {
 	if err := loadLibs(ctx, base, s.Libs); err != nil {
 		return nil, err
 	}
-	store, err := models.NewWithPaths(base)
+	files, vision, err := localFiles(ctx, base, s)
 	if err != nil {
 		return nil, err
 	}
-	files, err := store.Download(ctx, kronk.DiscardLogger, s.Model)
-	if err != nil {
-		return nil, err
-	}
-	if err := keepDownloaded(s.Dir, s.Model, files.ModelFiles); err != nil {
-		return nil, err
-	}
-	krn, err := newKronk(files.ModelFiles)
+	krn, err := newKronk(files, vision)
 	if err != nil {
 		return nil, err
 	}
 	return &LocalModel{Window: krn.ModelConfig().ContextWindow(), krn: krn}, nil
 }
 
+// localFiles finds the files of s.Model, and its vision file or "": a model
+// added from a file is here already, one on Hugging Face is downloaded.
+func localFiles(ctx context.Context, base string, s LocalSource) ([]string, string, error) {
+	if model, vision, ok := addedFiles(s.Dir, s.Model); ok {
+		return []string{model}, vision, nil
+	}
+	store, err := models.NewWithPaths(base)
+	if err != nil {
+		return nil, "", err
+	}
+	files, err := store.Download(ctx, kronk.DiscardLogger, s.Model)
+	if err != nil {
+		return nil, "", err
+	}
+	return files.ModelFiles, "", keepDownloaded(s.Dir, s.Model, files.ModelFiles)
+}
+
 // newKronk runs on the Snapdragon NPU alone when there is one: Kronk's
 // auto-tune takes it for a CPU. Chips llama.cpp's NPU code can't open fall
 // back to the CPU.
-func newKronk(files []string) (*kronk.Kronk, error) {
+func newKronk(files []string, vision string) (*kronk.Kronk, error) {
 	const npu = "HTP0"
-	if llama.GGMLBackendDeviceByName(npu) == 0 {
-		return kronk.New(model.WithModelFiles(files), model.WithAutoTune(true))
+	load := func(opts ...model.Option) (*kronk.Kronk, error) {
+		return kronk.New(append(opts, model.WithModelFiles(files), model.WithProjFile(vision))...)
 	}
-	if krn, err := kronk.New(model.WithModelFiles(files), model.WithDevices([]string{npu})); err == nil {
+	if llama.GGMLBackendDeviceByName(npu) == 0 {
+		return load(model.WithAutoTune(true))
+	}
+	if krn, err := load(model.WithDevices([]string{npu})); err == nil {
 		return krn, nil
 	}
-	return kronk.New(model.WithModelFiles(files), model.WithDevices([]string{"CPU"}), model.WithAutoTune(true))
+	return load(model.WithDevices([]string{"CPU"}), model.WithAutoTune(true))
 }
 
 // serveHTTP answers an OpenAI Chat Completions request.

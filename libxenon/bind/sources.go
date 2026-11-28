@@ -195,3 +195,24 @@ func (x *Xenon) removeSource(args string) (string, error) {
 	x.tellSources()
 	return "{}", nil
 }
+
+// addFile takes {"files":[{"name","path"}]}, each with "fd" in place of
+// "path" for a file descriptor, which it closes: a GGUF model file the
+// person picked and, if they picked it too, its vision file. It copies them
+// into this device's models, telling the app "adding" {"copied","total"}
+// in bytes as it goes, and answers with the model's name for the call
+// "model", e.g. {"model":"Qwen3-8B-Q4_K_M"}.
+func (x *Xenon) addFile(args string) (string, error) {
+	var in struct{ Files []thinking.PickedFile }
+	if err := json.Unmarshal([]byte(args), &in); err != nil {
+		return "", err
+	}
+	name, err := thinking.AddFile(x.dir, in.Files, func(copied, total int64) {
+		x.send("adding", map[string]int64{"copied": copied, "total": total})
+	})
+	if err != nil {
+		return "", err
+	}
+	x.tellSources()
+	return reply(map[string]string{"model": name}, nil)
+}

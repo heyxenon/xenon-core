@@ -373,6 +373,8 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return x.sources()
 	case "source.remove":
 		return x.removeSource(args)
+	case "source.addFile":
+		return x.addFile(args)
 	case "accounts":
 		return x.accountList()
 	case "account.signIn", "account.cancel", "account.signOut":

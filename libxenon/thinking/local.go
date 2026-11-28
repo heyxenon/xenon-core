@@ -15,8 +15,9 @@ import (
 const Local = "local"
 
 // LocalSource is where a local model comes from: Model is a GGUF source on
-// Hugging Face, downloaded into Dir. llama.cpp is loaded from Libs, or
-// downloaded for this machine if Libs is empty.
+// Hugging Face, downloaded into Dir, or a model added there from a file.
+// llama.cpp is loaded from Libs, or downloaded for this machine if Libs is
+// empty.
 type LocalSource struct{ Dir, Libs, Model string }
 
 // quant finds the quantization in a GGUF file name, e.g. "Q4_K_M" in
