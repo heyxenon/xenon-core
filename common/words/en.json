@@ -79,6 +79,14 @@
     "use_ai_on": "Use the AI on {device}"
   },
   "devices": {
+    "add": "Add",
+    "add_code": "Code",
+    "add_couldnt": "Couldn't add it. Try again later.",
+    "add_how": "Type the code the new device shows.",
+    "add_title": "Add a device",
+    "add_too_many": "Too many tries. Wait a minute.",
+    "add_wrong_code": "That code didn't work.",
+    "adding": "Adding…",
     "allow_login_items": "Allow it in Login Items",
     "alone": "No other devices yet",
     "alone_how": "Sign in on your other devices to add them.",
