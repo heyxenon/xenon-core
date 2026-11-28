@@ -102,7 +102,7 @@ func call(t *testing.T, session *mcp.ClientSession, tool string, args map[string
 		t.Fatal(err)
 	}
 	if res.IsError {
-		return textOf(res)
+		return firstText(res)
 	}
 	return ""
 }
