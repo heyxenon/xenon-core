@@ -140,7 +140,7 @@ func (d *device) join(t *testing.T, control *testcontrol.Server) {
 	if err := node.Serve(routes); err != nil {
 		t.Fatal(err)
 	}
-	d.Join(context.Background(), node, testPort)
+	d.Join(context.Background(), node)
 	node.OnPeers(d.SeePeers)
 }
 
@@ -252,7 +252,7 @@ func TestForkSettlesTheSameEverywhere(t *testing.T) {
 	pc.Send(t.Context(), chat, "from the pc", "")
 	eventually(t, "pc answers, off the network", func() bool { return len(pc.said(chat)) == 4 })
 
-	split := forkID(chat, eventAt(t, pc, chat, 2)) // the pc's way starts there
+	split := hashedID(chat + "/" + eventAt(t, pc, chat, 2)) // the pc's way starts there
 	pc.join(t, control)
 	kept := []string{"hi", "ok", "from the mac", "ok"}
 	splitOff := []string{"hi", "ok", "from the pc", "ok"}

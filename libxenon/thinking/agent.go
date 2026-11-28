@@ -201,17 +201,12 @@ func (a *Agent) stopped(ctx context.Context, chat, invocation, text string) erro
 	return ErrStopped
 }
 
-// wroteLast reports whether the last of events, leaving out compaction's
-// bookkeeping, is a reply xenon wrote rather than a tool's result.
+// wroteLast reports whether the last of events is a reply xenon wrote
+// rather than a tool's result.
 func wroteLast(events []*session.Event) bool {
-	for _, e := range slices.Backward(events) {
-		if e.Actions.Compaction != nil {
-			continue
-		}
-		return e.Author == AppName && e.Content != nil &&
-			!slices.ContainsFunc(e.Content.Parts, func(p *genai.Part) bool { return p.FunctionResponse != nil })
-	}
-	return false
+	e := lastEvent(events)
+	return e != nil && e.Author == AppName && e.Content != nil &&
+		!slices.ContainsFunc(e.Content.Parts, func(p *genai.Part) bool { return p.FunctionResponse != nil })
 }
 
 // keepStopped stores text, what a reply had written when it was stopped,
@@ -302,15 +297,20 @@ func unstored(events []*session.Event, messages []Message) []Message {
 }
 
 // answered reports whether xenon has replied to everything in events: the
-// last of them, leaving out compaction's bookkeeping, is its final reply.
+// last of them is its final reply, or nothing has been said.
 func answered(events []*session.Event) bool {
+	e := lastEvent(events)
+	return e == nil || e.Author == AppName && e.IsFinalResponse() && !failed(e)
+}
+
+// lastEvent is the last of events, leaving out compaction's bookkeeping, or nil.
+func lastEvent(events []*session.Event) *session.Event {
 	for _, e := range slices.Backward(events) {
-		if e.Actions.Compaction != nil {
-			continue
+		if e.Actions.Compaction == nil {
+			return e
 		}
-		return e.Author == AppName && e.IsFinalResponse() && !failed(e)
 	}
-	return true // nothing has been said
+	return nil
 }
 
 // failed reports whether e tells of an error, such as a model that refused.

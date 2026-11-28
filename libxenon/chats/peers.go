@@ -1,14 +1,8 @@
 package chats
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"fmt"
-	"io"
 	"maps"
-	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -17,10 +11,6 @@ import (
 )
 
 const (
-	// peerWait bounds a call to a peer that has no deadline of its own, so
-	// one that is away doesn't hold up this device for long.
-	peerWait = 30 * time.Second
-
 	// catchUpWait bounds catching up with one peer.
 	catchUpWait = time.Minute
 
@@ -34,35 +24,32 @@ const (
 	catchUpEvery = 2 * time.Minute
 )
 
-// peers is how this device reaches the others: over the network, on the
-// port every device answers on.
+// peers are the other devices as this device's chats know them since Join.
 type peers struct {
 	node   *network.Node
-	client *http.Client
-	port   uint16
 	life   context.Context // ends when the device leaves or closes
 	online map[string]bool // the peers that were online when last seen; guarded by Chats.mu
 }
 
-// Join keeps the chats in sync with the peers, reached on port, until ctx
-// ends, and makes the chats Ready once it has caught up with those online.
-func (c *Chats) Join(ctx context.Context, node *network.Node, port uint16) {
-	net := &peers{node: node, client: node.HTTPClient(), port: port, life: ctx, online: map[string]bool{}}
+// Join keeps the chats in sync with the peers until ctx ends, and makes the
+// chats Ready once it has caught up with those online.
+func (c *Chats) Join(ctx context.Context, node *network.Node) {
+	peers := &peers{node: node, life: ctx, online: map[string]bool{}}
 	c.mu.Lock()
-	c.net = net
+	c.peers = peers
 	c.mu.Unlock()
 	go func() {
-		c.catchUpFirst(net)
+		c.catchUpFirst(peers)
 		c.Ready()
-		c.keepUp(net)
+		c.keepUp(peers)
 	}()
 }
 
 // catchUpFirst catches up with each peer online as this device joins.
-func (c *Chats) catchUpFirst(net *peers) {
-	ctx, cancel := context.WithTimeout(net.life, catchUpWait)
+func (c *Chats) catchUpFirst(peers *peers) {
+	ctx, cancel := context.WithTimeout(peers.life, catchUpWait)
 	defer cancel()
-	list, err := net.node.Peers(ctx)
+	list, err := peers.node.Peers(ctx)
 	if err != nil {
 		return
 	}
@@ -71,7 +58,7 @@ func (c *Chats) catchUpFirst(net *peers) {
 	for _, p := range list {
 		if p.Online {
 			online = append(online, p.Name)
-			net.online[p.Name] = true // so SeePeers doesn't catch up with it again
+			peers.online[p.Name] = true // so SeePeers doesn't catch up with it again
 		}
 	}
 	c.mu.Unlock()
@@ -88,20 +75,20 @@ func (c *Chats) SeePeers(list []network.Peer) {
 		}
 	}
 	c.mu.Lock()
-	net := c.net
+	peers := c.peers
 	var was map[string]bool
-	if net != nil {
+	if peers != nil {
 		// A copy, so this goroutine reads online and was alone.
-		was, net.online = net.online, maps.Clone(online)
+		was, peers.online = peers.online, maps.Clone(online)
 	}
 	c.mu.Unlock()
-	if net == nil {
+	if peers == nil {
 		return
 	}
 
 	for peer := range online {
 		if !was[peer] {
-			go c.pullFrom(net.life, peer)
+			go c.pullFrom(peers.life, peer)
 		}
 	}
 	for peer := range was {
@@ -113,26 +100,24 @@ func (c *Chats) SeePeers(list []network.Peer) {
 
 // keepUp catches up with every peer online, every catchUpEvery, until the
 // device leaves or closes.
-func (c *Chats) keepUp(net *peers) {
+func (c *Chats) keepUp(peers *peers) {
 	tick := time.NewTicker(catchUpEvery)
 	defer tick.Stop()
 	for {
 		select {
 		case <-tick.C:
-		case <-net.life.Done():
+		case <-peers.life.Done():
 			return
 		}
 		_, online := c.onlinePeers()
 		for _, peer := range online {
-			c.pullFrom(net.life, peer)
+			c.pullFrom(peers.life, peer)
 		}
 	}
 }
 
-// Leave hands this device's chats to the peers online before signOut takes
-// it off the network for good and chats.db closes; unless anyway, it
-// refuses while a turn runs or messages wait here, or when no peer takes
-// the chats, and on any failure the device goes on as before.
+// Leave has the peers online take this device's chats before signOut, as
+// the chats are the network's and no device keeps them when it goes.
 func (c *Chats) Leave(ctx context.Context, anyway bool, signOut func() error) error {
 	c.setLeaving(true)
 	err := c.handOver(ctx, anyway)
@@ -182,7 +167,7 @@ func (c *Chats) handOver(ctx context.Context, anyway bool) error {
 	stopping, cancel := context.WithTimeout(ctx, turnEndWait)
 	c.stopRunning(stopping) // so the peers take what it stores as it ends
 	cancel()
-	net, online := c.onlinePeers()
+	peers, online := c.onlinePeers()
 	if len(online) == 0 {
 		if anyway {
 			return nil
@@ -192,7 +177,7 @@ func (c *Chats) handOver(ctx context.Context, anyway bool) error {
 	var mu sync.Mutex
 	var errs []error
 	each(online, func(peer string) {
-		if err := net.call(ctx, peer, "POST", "/chats/pull", nil, nil); err != nil {
+		if err := peers.node.Call(ctx, peer, "POST", "/chats/pull", nil, nil); err != nil {
 			mu.Lock()
 			errs = append(errs, err)
 			mu.Unlock()
@@ -214,63 +199,14 @@ func (c *Chats) setLeaving(leaving bool) {
 func (c *Chats) onlinePeers() (*peers, []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.net == nil {
+	if c.peers == nil {
 		return nil, nil
 	}
 	var names []string
-	for peer := range c.net.online {
+	for peer := range c.peers.online {
 		names = append(names, peer)
 	}
-	return c.net, names
-}
-
-// call calls peer's chats at path, sending in as JSON unless it is nil and
-// reading the answer into out unless it is nil.
-func (p *peers) call(ctx context.Context, peer, method, path string, in, out any) error {
-	if _, ok := ctx.Deadline(); !ok {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, peerWait)
-		defer cancel()
-	}
-	var body io.Reader
-	if in != nil {
-		sent, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-		body = bytes.NewReader(sent)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, fmt.Sprintf("http://%s:%d%s", peer, p.port, path), body)
-	if err != nil {
-		return err
-	}
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		why, _ := io.ReadAll(resp.Body)
-		return &refusal{peer: peer, why: strings.TrimSpace(string(why))}
-	}
-	if out == nil {
-		return nil
-	}
-	return json.NewDecoder(resp.Body).Decode(out)
-}
-
-// refusal is a peer's answer that it couldn't do what a call asked.
-type refusal struct {
-	peer, why string
-}
-
-// Error is the peer's word as it is, for the app to say, or else its plain
-// answer with its name.
-func (r *refusal) Error() string {
-	if words.Of(r.why) != nil {
-		return r.why
-	}
-	return r.peer + ": " + r.why
+	return c.peers, names
 }
 
 // each calls do for every peer at once, and waits for them all.

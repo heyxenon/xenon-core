@@ -18,7 +18,7 @@ Node
 │  ├─ GET /link ──────────────────────────────► this package's Routes (serve.go)
 │  └─ the other packages' Routes ─────────────► /press/ /pair/ /forget/ /screen /chats /mcp
 ├─ OnRemoved: the server stops accepting it ──► Forget the keys ──► "removed" ──► the app joins again
-└─ Close (keys kept) · Leave (signs out, keys gone) · Forget (keys gone)
+└─ Close (keys kept) · SignOut (the server drops the keys) · Forget (keys gone)
 ```
 
 ## State
@@ -98,6 +98,7 @@ leaves no copy behind.
 |---|---|---|
 | `URL(device, path)` | server.go | `http://s26:8790/path`, a device's peer server |
 | `HTTPClient()` | server.go | calls the other devices through the network |
+| `Call(ctx, device, method, path, in, out)` | server.go | one JSON call to a device; its no is a `*Refusal` |
 | `Caller(r)` | server.go | the device that made a request to Serve |
 | `ListenPacket()` | server.go | a UDP port on this device's network address, for screen's WebRTC |
 | `Proxy()` | proxy.go | a SOCKS5 proxy on 127.0.0.1, for apps not written in Go |

@@ -2,8 +2,8 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"slices"
 
@@ -29,11 +29,15 @@ func (b *Buddy) Routes(routes *http.ServeMux) {
 }
 
 // pair is the peers' POST /pair/{target}: a device asks this one to become
-// target's buddy, target's Bluetooth name in the body. It answers once the
-// person accepted on both, or why not in plain words.
+// target's buddy, target's Bluetooth name in the body as JSON. It answers
+// once the person accepted on both, or why not in plain words.
 func (b *Buddy) pair(w http.ResponseWriter, r *http.Request) {
-	name, _ := io.ReadAll(r.Body)
-	if err := b.Pair(r.Context(), r.PathValue("target"), string(name), ""); err != nil {
+	var name string
+	if err := json.NewDecoder(r.Body).Decode(&name); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := b.Pair(r.Context(), r.PathValue("target"), name, ""); err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 	}
 }

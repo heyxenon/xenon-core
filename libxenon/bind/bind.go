@@ -279,7 +279,7 @@ func (x *Xenon) Start() error {
 	node.SetState(func(s *network.State) { s.Buddy, s.Presses, s.Model = app.Buddy, app.Presses, app.Model })
 	x.mu.Unlock()
 
-	x.chats.Join(x.ctx, node, config.PeerPort)
+	x.chats.Join(x.ctx, node)
 	x.send("up", node)
 	node.OnPeers(func(peers []network.Peer) {
 		own := node.StateOf(node.Name)
@@ -354,22 +354,9 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return x.sources()
 	case "source.remove":
 		return x.removeSource(args)
-	case "chats":
-		return reply(x.chats.List(x.ctx))
-	case "history":
-		return x.history(args)
-	case "queue":
-		return x.queue(args)
-	case "send":
-		return x.sendMessage(args)
-	case "stop":
-		return x.stop(args)
-	case "unqueue":
-		return x.unqueue(args)
-	case "rename":
-		return x.rename(args)
-	case "delete":
-		return x.deleteChat(args)
+	}
+	if do := chatCall(x.ctx, name, x.chats); do != nil {
+		return do(args)
 	}
 	x.mu.Lock()
 	node, buddy, controller, screen := x.net, x.buddy, x.controller, x.screen
@@ -401,12 +388,18 @@ func (x *Xenon) Call(name, args string) (string, error) {
 
 // with is a call whose JSON args fill an A for do, answering {} or do's error.
 func with[A any](do func(A) error) func(args string) (string, error) {
+	return answering(func(a A) (struct{}, error) { return struct{}{}, do(a) })
+}
+
+// answering is a call whose JSON args fill an A for do, answering what do
+// gives as JSON.
+func answering[A, R any](do func(A) (R, error)) func(args string) (string, error) {
 	return func(args string) (string, error) {
 		var a A
 		if err := json.Unmarshal([]byte(args), &a); err != nil {
 			return "", err
 		}
-		return "{}", do(a)
+		return reply(do(a))
 	}
 }
 
