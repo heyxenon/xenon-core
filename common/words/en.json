@@ -109,7 +109,11 @@
     "this_iphone": "This iPhone",
     "this_mac": "This Mac",
     "this_phone": "This phone",
-    "title": "Devices"
+    "title": "Devices",
+    "add_couldnt": "Couldn't add it. Try again later.",
+    "add_too_many": "Too many tries. Wait a minute.",
+    "add_wrong_code": "That code didn't work.",
+    "adding": "Adding…"
   },
   "leave": {
     "about": "Signs this device out and clears its chats.",
@@ -458,6 +462,7 @@
     "removed": "This watch isn't in your devices any more.",
     "sign_in_how": "Sign in on your phone to add it.",
     "try_now": "Try now",
-    "wifi": "Wi-Fi settings"
+    "wifi": "Wi-Fi settings",
+    "code_how": "On another device, open Devices › Add a device."
   }
 }
