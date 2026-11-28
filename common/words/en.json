@@ -322,6 +322,8 @@
     "answers": "{device} answers",
     "add": "Add",
     "add_model": "Add a model",
+    "add_file": "Add a model file",
+    "copying": "Copying the model file…",
     "another_device": "Another device"
   },
   "chat": {
