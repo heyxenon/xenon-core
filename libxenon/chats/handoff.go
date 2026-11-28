@@ -52,7 +52,7 @@ func (c *Chats) deliver(ctx context.Context, m Queued) error {
 	if node == nil {
 		return c.takeOnFor(ctx, m, runner) // off the network, no other device can be reached
 	}
-	f := Forwarded{Message: m, CanRun: c.canRun() && c.thinkingPeer() == ""}
+	f := Forwarded{Message: m, CanRun: c.canRun() && c.answeringPeer() == ""}
 	receipt, err := c.forward(ctx, node, runner, f)
 	if err == nil && receipt.Runner != "" && receipt.Runner != runner {
 		// The runner handed the chat on already: try the one it names, once.
@@ -105,24 +105,37 @@ func (c *Chats) runnerOrQueue(ctx context.Context, m Queued) (string, error) {
 	if runner != "" && runner != c.config.Device() {
 		return runner, nil
 	}
-	if on := c.thinkingPeer(); on != "" {
-		// A turn running or messages waiting here keep the chat here.
-		busy, err := c.busyWith(ctx, m.Chat)
+	if on := c.answeringPeer(); on != "" {
+		if c.answeringChat(m.Chat) {
+			// The turn's end hands it on, should this device have no model by then.
+			return "", c.queueHere(ctx, m)
+		}
+		keep, err := c.waitsForOwnModel(ctx, m.Chat)
 		if err != nil {
 			return "", err
 		}
-		if !busy {
+		if !keep {
 			return on, nil
 		}
 	}
 	return "", c.takeOn(ctx, m, runner)
 }
 
+// waitsForOwnModel reports whether messages wait here for chat's next turn,
+// which this device's model answers. Without a model, they are on their way
+// to the answering peer.
+func (c *Chats) waitsForOwnModel(ctx context.Context, chat string) (bool, error) {
+	if !c.canRun() {
+		return false, nil
+	}
+	return c.busyWith(ctx, chat)
+}
+
 // takeOnFor takes m's chat on here because away, the device that would
 // answer it, can't be reached. A device that thinks on another doesn't, so
 // no other model starts answering by itself.
 func (c *Chats) takeOnFor(ctx context.Context, m Queued, away string) error {
-	if c.thinkingPeer() != "" {
+	if c.answeringPeer() != "" {
 		return &words.Word{Key: "chat.offline", Args: words.Args{"device": away}}
 	}
 	return c.takeOn(ctx, m, away)
@@ -148,14 +161,32 @@ func (c *Chats) canRun() bool {
 	return err == nil
 }
 
-// thinkingPeer names the peer whose model answers the chats this device
+// answeringPeer names the peer whose model answers the chats this device
 // would answer itself, or "" when this device answers them.
-func (c *Chats) thinkingPeer() string {
-	on := c.config.ThinkOn()
+func (c *Chats) answeringPeer() string {
+	on := c.config.Answerer()
 	if on == c.config.Device() {
 		return ""
 	}
 	return on
+}
+
+// handOn delivers the messages waiting here, but for those of the chats in
+// skip, to the answering peer when this device has no model to answer them
+// with, and unqueues each one delivered.
+func (c *Chats) handOn(ctx context.Context, skip map[string]bool) {
+	if c.answeringPeer() == "" || c.canRun() {
+		return
+	}
+	var waiting []Queued
+	if err := c.db.WithContext(ctx).Order("arrived, id").Find(&waiting).Error; err != nil {
+		return
+	}
+	for _, m := range waiting {
+		if !skip[m.Chat] && c.deliver(ctx, m) == nil {
+			c.unqueueHere(ctx, m.Chat, m.ID)
+		}
+	}
 }
 
 // forward sends runner a message for the chat it runs.
@@ -189,7 +220,7 @@ func (c *Chats) receive(ctx context.Context, from string, f Forwarded) (Receipt,
 	if runner == from {
 		// The device this one thinks runs the chat says this one does: it
 		// handed the chat here, and this device hasn't taken it on yet.
-		return Receipt{Queued: true}, c.takeOn(ctx, f.Message, from)
+		return Receipt{Queued: true}, c.queueSent(ctx, f.Message)
 	}
 	if runner != "" && runner != c.config.Device() {
 		return Receipt{Runner: runner}, nil
@@ -200,9 +231,18 @@ func (c *Chats) receive(ctx context.Context, from string, f Forwarded) (Receipt,
 	}
 	// A busy chat stays here, and so does one the sender has no model for.
 	if busy || !f.CanRun {
-		return Receipt{Queued: true}, c.takeOn(ctx, f.Message, from)
+		return Receipt{Queued: true}, c.queueSent(ctx, f.Message)
 	}
 	return c.giveTo(ctx, chat, from, last)
+}
+
+// queueSent queues m, which a peer sent, for this device to answer, or
+// refuses it when this device has no model.
+func (c *Chats) queueSent(ctx context.Context, m Queued) error {
+	if !c.canRun() {
+		return &words.Word{Key: "chat.nothing_answers_on", Args: words.Args{"device": c.config.Device()}}
+	}
+	return c.queueHere(ctx, m)
 }
 
 // giveTo hands an idle chat, whose last event is last, to a peer, with
