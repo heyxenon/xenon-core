@@ -133,7 +133,10 @@ watcher's pion: packet 1234 missing
 - `keyFrames` must keep reading RTCP even for what it ignores (reports, NACKs): pion resends only
   while someone reads.
 - Until that key frame comes, `receive` holds the last good picture and drops the frames in between:
-  drawn on a picture the watcher doesn't have, they would show as noise.
+  drawn on a picture the watcher doesn't have, they would show as grey noise.
+- `chain` tells a loss from the packet numbers: a small frame can be lost whole, leaving only a gap
+  between frames. A key frame counts only from its start, its SPS: a screen's key frame comes in
+  several slices, and one that lost its first ones still looks like a key frame.
 - FIR is the older way to say PLI; both ask for a key frame.
 - A key frame is many times a delta's size, and a watcher still losing packets asks on every frame:
   each watcher's asks reach the app at most once every 500 ms, the first at once, the rest as one at
