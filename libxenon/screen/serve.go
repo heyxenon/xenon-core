@@ -87,32 +87,21 @@ func (s *Screen) uncount(pc *webrtc.PeerConnection) {
 // tellWatchers tells the app which devices watch this screen now. The
 // caller holds s.mu.
 func (s *Screen) tellWatchers() {
-	devices := []string{}
+	devices := make([]string, 0, len(s.watchers))
 	for _, w := range s.watchers {
-		if !slices.Contains(devices, w.device) {
-			devices = append(devices, w.device)
-		}
+		devices = append(devices, w.device)
 	}
 	slices.Sort(devices)
+	devices = slices.Compact(devices)
 	s.told("watchers", map[string][]string{"devices": devices})
 }
 
-// stopIdleEncoding stops the encoding if still nobody watches.
+// stopIdleEncoding tells the app to stop capturing and encoding if still
+// nobody watches and it was told to start.
 func (s *Screen) stopIdleEncoding() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.watchers) == 0 {
-		s.stopEncoding()
-	}
-}
-
-// stopEncoding tells the app to stop capturing and encoding, if it was
-// told to start. The caller holds s.mu.
-func (s *Screen) stopEncoding() {
-	if s.idle != nil {
-		s.idle.Stop()
-	}
-	if s.encoded.On {
+	if len(s.watchers) == 0 && s.encoded.On {
 		s.encoded = encoding{}
 		s.told("encode", s.encoded)
 	}
