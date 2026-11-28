@@ -121,6 +121,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		return nil, err
 	}
 	c.Network.Dir = d.Dir
+	c.Network.Secrets = host
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
