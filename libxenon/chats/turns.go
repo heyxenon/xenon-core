@@ -197,11 +197,11 @@ func (c *Chats) Stop(ctx context.Context, chat string) error {
 	if c.stopHere(chat) {
 		return nil
 	}
-	net, peer := c.runningOn(chat)
+	peers, peer := c.runningOn(chat)
 	if peer == "" {
 		return nil // no turn of it runs
 	}
-	return net.call(ctx, peer, "POST", "/chats/"+chat+"/stop", nil, nil)
+	return peers.node.Call(ctx, peer, "POST", "/chats/"+chat+"/stop", nil, nil)
 }
 
 // stopHere stops chat's turn if this device runs it, and reports whether it
@@ -223,7 +223,7 @@ func (c *Chats) runningOn(chat string) (*peers, string) {
 	defer c.mu.Unlock()
 	for peer, status := range c.statuses[chat] {
 		if status.Turn == Running {
-			return c.net, peer
+			return c.peers, peer
 		}
 	}
 	return nil, ""

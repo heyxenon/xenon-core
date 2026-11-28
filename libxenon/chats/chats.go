@@ -29,7 +29,7 @@ type Config struct {
 	Dir     string                    // chats.db is kept here
 	Device  func() string             // this device's name on the network
 	Agent   func() (Agent, error)     // this device's agent, or why it has none
-	ThinkOn func() string             // the device that answers what this one would, or "" for this one
+	ThinkOn func() string             // the device whose model answers for this one, or "" for this one
 	Tell    func(topic string, v any) // tells the app what changed
 }
 
@@ -53,10 +53,10 @@ type Chats struct {
 	mu        sync.Mutex
 	running   *turn                        // the turn this device runs, or nil
 	leaving   bool                         // the device is leaving the network: no new messages or turns
-	net       *peers                       // nil until Join
+	peers     *peers                       // nil until Join
 	statuses  map[string]map[string]Status // what each peer says it runs of each chat
 	lastTurns map[string]turnNews          // how this device's last turn of each chat is
-	handed    map[string]handedOff         // the chats this device handed to a peer
+	handed    map[string]handover          // the chats this device handed to a peer
 	telling   map[string]bool              // chats whose news is on its way to the peers
 	retell    map[string]bool              // and those that changed again since
 }
@@ -100,7 +100,7 @@ func Open(c Config) (*Chats, error) {
 		ready:     make(chan struct{}),
 		statuses:  map[string]map[string]Status{},
 		lastTurns: map[string]turnNews{},
-		handed:    map[string]handedOff{},
+		handed:    map[string]handover{},
 		telling:   map[string]bool{},
 		retell:    map[string]bool{},
 	}
