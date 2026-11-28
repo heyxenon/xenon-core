@@ -68,6 +68,7 @@ func New(node *network.Node, told func(topic string, v any), shown func(device s
 	var settings webrtc.SettingEngine
 	settings.SetICEUDPMux(webrtc.NewICEUDPMux(nil, conn))
 	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
+	settings.SetICETimeouts(quietLimit, quietMore, keepAlive)
 	h264 := webrtc.RTPCodecCapability{
 		MimeType:    webrtc.MimeTypeH264,
 		ClockRate:   90000,

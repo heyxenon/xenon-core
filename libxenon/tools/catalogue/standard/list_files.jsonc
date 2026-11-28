@@ -1,4 +1,4 @@
-// Runs in Go, in files.go.
+// Runs in Go, in the files package.
 {
   "description": "List the files in a folder, newest first; without path, this device's xenon folder, where files sent here arrive. Works while locked; a folder outside the xenon folder may need the person to allow file access.",
   "descriptions": {

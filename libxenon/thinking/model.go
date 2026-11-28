@@ -31,7 +31,7 @@ func Models() []catwalk.Provider {
 			usable = append(usable, p)
 		}
 	}
-	return append(usable, localModels...)
+	return usable
 }
 
 // find looks c.Model up in catwalk: an account's model under the catwalk

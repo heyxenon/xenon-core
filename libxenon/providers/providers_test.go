@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/heyxenon/xenon/libxenon/bind/bindtest"
 )
 
 // issuer is a fake sign-in server that, like OpenAI's, makes a client for
@@ -83,28 +85,15 @@ func (i *issuer) provider() Config {
 }
 
 // app opens pages the way a browser does, following the sign-in's redirect
-// back to the callback, and keeps secrets in memory.
+// back to the callback.
 type app struct {
-	mu      sync.Mutex
-	secrets map[string]string
-	heard   []Status
+	bindtest.Host
+	mu    sync.Mutex
+	heard []Status
 }
 
 func (a *app) OpenURL(page string) error {
 	go http.Get(page)
-	return nil
-}
-
-func (a *app) Secret(name string) (string, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.secrets[name], nil
-}
-
-func (a *app) SetSecret(name, secret string) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.secrets[name] = secret
 	return nil
 }
 

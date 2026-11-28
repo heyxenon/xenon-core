@@ -38,7 +38,6 @@ import "C"
 import (
 	"errors"
 	"runtime/cgo"
-	"sync/atomic"
 	"unsafe"
 
 	"github.com/heyxenon/xenon/libxenon/bind"
@@ -51,36 +50,31 @@ func main() {}
 // the browser and the secret store itself.
 type host struct {
 	desktop.Host
-	event   C.xenon_event
-	press   C.xenon_press
-	frame   C.xenon_frame
-	app     C.uintptr_t
-	presses atomic.Bool // the app said it can press on this device
+	event C.xenon_event
+	press C.xenon_press
+	frame C.xenon_frame
+	app   C.uintptr_t
 }
 
-func (h *host) Event(topic, body string) {
+func (h host) Event(topic, body string) {
 	t, b := C.CString(topic), C.CString(body)
 	defer C.free(unsafe.Pointer(t))
 	defer C.free(unsafe.Pointer(b))
 	C.call_event(h.event, h.app, t, b)
 }
 
-func (h *host) Radio(string) error {
+func (h host) Radio(string) error {
 	return errors.New("This device can't be a Bluetooth keyboard.")
 }
 
-// Press hands input to the app, once it said it can press here.
-func (h *host) Press(input string) error {
-	if !h.presses.Load() {
-		return errors.New("xenon can't press on this device.")
-	}
+func (h host) Press(input string) error {
 	in := C.CString(input)
 	defer C.free(unsafe.Pointer(in))
 	C.call_press(h.press, h.app, in)
 	return nil
 }
 
-func (h *host) Frame(device string, frame []byte) {
+func (h host) Frame(device string, frame []byte) {
 	if len(frame) == 0 {
 		return
 	}
@@ -89,26 +83,19 @@ func (h *host) Frame(device string, frame []byte) {
 	C.call_frame(h.frame, h.app, d, unsafe.Pointer(&frame[0]), C.int(len(frame)))
 }
 
-// session is what a handle from xenon_new holds.
-type session struct {
-	xenon *bind.Xenon
-	host  *host
-}
-
 //export xenon_new
 func xenon_new(settings *C.char, event C.xenon_event, press C.xenon_press, frame C.xenon_frame, app C.uintptr_t, xenon *C.uintptr_t) *C.char {
-	h := &host{event: event, press: press, frame: frame, app: app}
-	x, err := bind.New(C.GoString(settings), h)
+	x, err := bind.New(C.GoString(settings), host{event: event, press: press, frame: frame, app: app})
 	if err != nil {
 		return C.CString(err.Error())
 	}
-	*xenon = C.uintptr_t(cgo.NewHandle(&session{x, h}))
+	*xenon = C.uintptr_t(cgo.NewHandle(x))
 	return nil
 }
 
 //export xenon_start
 func xenon_start(xenon C.uintptr_t) *C.char {
-	if err := sessionOf(xenon).xenon.Start(); err != nil {
+	if err := xenonOf(xenon).Start(); err != nil {
 		return C.CString(err.Error())
 	}
 	return nil
@@ -118,13 +105,13 @@ func xenon_start(xenon C.uintptr_t) *C.char {
 //
 //export xenon_stop
 func xenon_stop(xenon C.uintptr_t) {
-	sessionOf(xenon).xenon.Stop()
+	xenonOf(xenon).Stop()
 	cgo.Handle(xenon).Delete()
 }
 
 //export xenon_call
 func xenon_call(xenon C.uintptr_t, name, args *C.char, out **C.char) *C.char {
-	body, err := sessionOf(xenon).xenon.Call(C.GoString(name), C.GoString(args))
+	body, err := xenonOf(xenon).Call(C.GoString(name), C.GoString(args))
 	if err != nil {
 		return C.CString(err.Error())
 	}
@@ -136,9 +123,7 @@ func xenon_call(xenon C.uintptr_t, name, args *C.char, out **C.char) *C.char {
 //
 //export xenon_set_presses
 func xenon_set_presses(xenon C.uintptr_t, on C.int) {
-	s := sessionOf(xenon)
-	s.host.presses.Store(on != 0)
-	s.xenon.SetPresses(on != 0)
+	xenonOf(xenon).SetPresses(on != 0)
 }
 
 // xenon_share_frame sends one frame of this device's screen, H.264 in Annex
@@ -147,7 +132,7 @@ func xenon_set_presses(xenon C.uintptr_t, on C.int) {
 //export xenon_share_frame
 func xenon_share_frame(xenon C.uintptr_t, data unsafe.Pointer, length C.int, micros C.int64_t) {
 	// A copy, since the app may reuse its buffer once this returns.
-	sessionOf(xenon).xenon.ShareFrame(C.GoBytes(data, length), int64(micros))
+	xenonOf(xenon).ShareFrame(C.GoBytes(data, length), int64(micros))
 }
 
 //export xenon_free
@@ -155,6 +140,6 @@ func xenon_free(s *C.char) {
 	C.free(unsafe.Pointer(s))
 }
 
-func sessionOf(xenon C.uintptr_t) *session {
-	return cgo.Handle(xenon).Value().(*session)
+func xenonOf(xenon C.uintptr_t) *bind.Xenon {
+	return cgo.Handle(xenon).Value().(*bind.Xenon)
 }

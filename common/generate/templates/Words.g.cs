@@ -21,7 +21,7 @@ public static class Words
 {{- end}}
     }
 {{end}}
-    // XENON_LANGUAGE picks a language to try, such as en-XA.
+    // XENON_LANGUAGE picks a language to try, such as es.
     static readonly string Language = Environment.GetEnvironmentVariable("XENON_LANGUAGE") ?? CultureInfo.CurrentUICulture.Name;
 
     static string Text(string key) => Find(key).Text;
@@ -53,18 +53,12 @@ public static class Words
     static readonly Dictionary<string, Dictionary<string, string>> Languages = new()
     {
 {{- range .Languages}}
-{{- if .Debug}}
-#if DEBUG
-{{- end}}
         ["{{.Tag}}"] = new()
         {
 {{- range .Words}}
             ["{{.Key}}"] = {{.Text}},
 {{- end}}
         },
-{{- if .Debug}}
-#endif
-{{- end}}
 {{- end}}
     };
 }
