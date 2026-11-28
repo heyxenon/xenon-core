@@ -8,7 +8,9 @@ import (
 )
 
 // Host answers OpenURL, Secret and SetSecret.
-type Host struct{}
+type Host struct {
+	Dir string // the app's own folder
+}
 
 // OpenURL opens url in the default browser.
 func (Host) OpenURL(url string) error {

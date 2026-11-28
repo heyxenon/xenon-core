@@ -1,5 +1,6 @@
 {
   "app": {
+    "keyring_locked": "xenon can't open this computer's keyring. Unlock it, then try again.",
     "name": "xenon",
     "open": "Open xenon",
     "quit": "Quit xenon",
