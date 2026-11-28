@@ -82,7 +82,7 @@ func TestModelCallUsesAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	agent, err := x.thinker()
+	agent, err := x.ownAgent()
 	if err != nil {
 		t.Fatal(err)
 	}
