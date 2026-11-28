@@ -6,6 +6,8 @@ type Config struct {
 	ControlURL  string `json:"controlUrl"`
 	JoinSeconds int    `json:"joinSeconds"`
 	PeerPort    uint16 `json:"peerPort"`
+	JoinURL     string `json:"joinUrl"` // the join service, for a device waiting to be added
+	AddURL      string `json:"addUrl"`  // the join service inside the network, for a device adding one
 
 	Hostname string  `json:"-"`
 	Dir      string  `json:"-"` // where tsnet keeps its files

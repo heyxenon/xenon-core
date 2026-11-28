@@ -33,6 +33,9 @@ func (n *Node) Peers(ctx context.Context) ([]Peer, error) {
 		if len(p.TailscaleIPs) == 0 {
 			continue // the server hasn't given it an address yet
 		}
+		if p.IsTagged() {
+			continue // a service, such as the join service, not a device
+		}
 		peer := Peer{
 			Name:     shortName(n.suffix, p.DNSName),
 			IP:       p.TailscaleIPs[0],

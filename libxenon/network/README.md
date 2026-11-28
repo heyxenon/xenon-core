@@ -12,6 +12,8 @@ bind.Start
    ├─ no internet or no server ───────────────► bind tries again every second
    └─ ErrSignIn: a new device, removed, or signed out elsewhere
       └─ Ask ──► "link" to the app ──► the person signs in ──► Node
+         └─ no browser: AskCode ──► "code" to the app ──► typed on a device in the network,
+            whose Add has cmd/xenon-join sign it in ──► Node
 Node
 ├─ Serve(routes) on the peer port (8790), inside the network only
 │  ├─ another network's device ───────────────► 403   (WhoIs, in case the server's rules are ever wrong)
@@ -53,8 +55,10 @@ a device goes offline ──► dropGone forgets its state; back online, it tell
 | `ListenPacket()` | serve.go | a UDP port on this device's network address, for screen's WebRTC |
 | `Proxy()` | proxy.go | a SOCKS5 proxy on 127.0.0.1, for apps not written in Go |
 | `Peers()` | peers.go | the other devices, online or not, each with the State it told (empty while offline) |
+| `AskCode()`, `Add()` | code.go | a code for a device without a browser to show; adding the device showing one |
 
-`Config` (`config.go`) comes from `xenon.json` (`controlUrl`, `joinSeconds`, `peerPort`), except
+`Config` (`config.go`) comes from `xenon.json` (`controlUrl`, `joinSeconds`, `peerPort`, and
+`joinUrl` and `addUrl`, the join service from outside and inside the network), except
 `Hostname`, `Dir`, `Secrets` and the first `State`, which the app sets.
 
 The device's keys are tsnet's state, kept in the app's `Secrets` under `network.state`

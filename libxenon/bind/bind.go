@@ -74,6 +74,8 @@ type Xenon struct {
 	dir      string          // the device's folder, where local models are kept
 	libs     string          // where the app ships llama.cpp, if it does
 
+	joinWithCode bool // the device has no browser to sign in with
+
 	mu       sync.Mutex
 	net      *network.Node        // nil until Start joins
 	agent    *thinking.Agent      // nil until the model loads
@@ -102,6 +104,8 @@ type device struct {
 	Libs  string     `json:"libs"` // where the app ships llama.cpp, if it does
 	Model whoAnswers `json:"model"`
 	Tools []string   `json:"tools"` // what this app runs, from the tools folder
+
+	JoinWithCode bool `json:"joinWithCode"` // e.g. a watch, which has no browser
 }
 
 // New reads the app's settings, e.g.
@@ -125,7 +129,7 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, thinkOn: d.Model.ThinkOn, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
+	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, thinkOn: d.Model.ThinkOn, joinWithCode: d.JoinWithCode, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
 	x.accounts = providers.Open(c.Accounts, host, func(s providers.Status) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
@@ -237,8 +241,9 @@ func (x *Xenon) setState(change func(*network.State)) {
 }
 
 // Start joins the network and returns once the device is on it. A device
-// that has not signed in yet gets the event "link" to show; it can take
-// minutes, so the app calls Start off its UI thread.
+// that has not signed in yet gets the event "link" to show, or "code" when
+// it joins with a code; it can take minutes, so the app calls Start off its
+// UI thread.
 func (x *Xenon) Start() error {
 	x.mu.Lock()
 	config := x.config
@@ -256,8 +261,7 @@ func (x *Xenon) Start() error {
 		node, err = network.Up(x.ctx, config)
 	}
 	if errors.Is(err, network.ErrSignIn) {
-		shown := func(link string) { x.send("link", map[string]string{"link": link}) }
-		node, err = network.Ask(x.ctx, config, shown)
+		node, err = x.signIn(config)
 	}
 	if err != nil {
 		if x.ctx.Err() != nil {
@@ -413,6 +417,8 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return "{}", err
 	case "leave":
 		return "{}", x.leave(node, args)
+	case "devices.add": // {"code":"482913"} adds the device showing it to this network
+		return with(func(a struct{ Code string }) error { return node.Add(x.ctx, x.config.AddURL, a.Code) })(args)
 	}
 	if do := controlCall(x.ctx, name, buddy, controller); do != nil {
 		return do(args)

@@ -2,7 +2,9 @@
   "network": {
     "controlUrl": "https://heyxenon.store",
     "joinSeconds": 60,
-    "peerPort": 8790
+    "peerPort": 8790,
+    "joinUrl": "https://heyxenon.store/add-device",
+    "addUrl": "http://xenon-join:8791"
   },
   "thinking": {
     "compactTokens": 20000,
