@@ -33,7 +33,7 @@ func (x *Xenon) stopShowing() {
 
 // watchScreen shows device's screen here for the tool share_screen: the
 // event "watchOpened" has the app open it before the frames come, and with
-// takeControl this device then takes control, once the person there allows it.
+// takeControl this device then takes control.
 func (x *Xenon) watchScreen(ctx context.Context, device string, takeControl bool) error {
 	s, err := x.screenNow()
 	if err != nil {

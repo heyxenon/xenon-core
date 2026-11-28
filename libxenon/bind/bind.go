@@ -371,7 +371,14 @@ func (x *Xenon) radio(op control.Op) error {
 	return x.host.Radio(string(body))
 }
 
+// press hands in to the app, once it said it can press on this device.
 func (x *Xenon) press(in control.Input) error {
+	x.mu.Lock()
+	can := x.config.State.Presses
+	x.mu.Unlock()
+	if !can {
+		return errors.New("xenon can't press on this device.")
+	}
 	body, _ := json.Marshal(in)
 	return x.host.Press(string(body))
 }
