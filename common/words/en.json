@@ -80,6 +80,10 @@
     "use_ai_on": "Use the AI on {device}"
   },
   "devices": {
+    "add": "Add",
+    "add_code": "Code",
+    "add_how": "Type the code the new device shows.",
+    "add_title": "Add a device",
     "allow_login_items": "Allow it in Login Items",
     "alone": "No other devices yet",
     "alone_how": "Sign in on your other devices to add them.",
