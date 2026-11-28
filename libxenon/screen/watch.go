@@ -10,8 +10,10 @@ import (
 	"strconv"
 
 	"github.com/pion/rtcp"
+	"github.com/pion/rtp"
 	"github.com/pion/rtp/codecs"
 	"github.com/pion/webrtc/v4"
+	"github.com/pion/webrtc/v4/pkg/media"
 	"github.com/pion/webrtc/v4/pkg/media/samplebuilder"
 
 	"github.com/heyxenon/xenon/libxenon/internal/words"
@@ -34,8 +36,11 @@ func (s *Screen) Watch(ctx context.Context, device string, size int) error {
 	}
 	pc.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) { s.receive(device, pc, track) })
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
-		if state == webrtc.PeerConnectionStateFailed || state == webrtc.PeerConnectionStateClosed {
-			s.unwatched(device, pc)
+		switch state {
+		case webrtc.PeerConnectionStateFailed: // nothing came from device for seconds
+			s.unwatched(device, pc, &words.Word{Key: "watching.not_answering", Args: words.Args{"device": device}})
+		case webrtc.PeerConnectionStateClosed:
+			s.unwatched(device, pc, nil)
 		}
 	})
 	s.mu.Lock()
@@ -107,44 +112,100 @@ func (s *Screen) offer(ctx context.Context, device string, size int, pc *webrtc.
 func (s *Screen) receive(device string, pc *webrtc.PeerConnection, track *webrtc.TrackRemote) {
 	lost := []rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(track.SSRC())}}
 	pc.WriteRTCP(lost)
-	frames := samplebuilder.New(packetsHeld, &codecs.H264Packet{}, track.Codec().ClockRate, samplebuilder.WithMaxTimeDelay(frameWait))
-	// A frame after a lost one says what changed since a picture this device
-	// doesn't have, and the app would draw it as noise: until a key frame
-	// comes, the picture holds and the sharer is asked again.
-	broken := true
+	frames := newFrames(track.Codec().ClockRate)
+	var chain chain
 	for {
 		packet, _, err := track.ReadRTP()
 		if err != nil {
 			return
 		}
-		frames.Push(packet)
+		frames.push(packet)
 		for frame := frames.Pop(); frame != nil; frame = frames.Pop() {
-			if frame.PrevDroppedPackets > 0 {
-				broken = true
-			}
-			if broken && !whole(frame.Data) {
+			if !chain.drawable(frame) {
 				pc.WriteRTCP(lost)
 				continue
 			}
-			broken = false
 			s.shown(device, frame.Data)
 		}
 	}
 }
 
-// whole says whether frame, H.264 in Annex B, is a key frame: one that needs
-// no frame before it.
-func whole(frame []byte) bool {
-	for i := 0; i+3 < len(frame); i++ {
-		if frame[i] == 0 && frame[i+1] == 0 && frame[i+2] == 1 && frame[i+3]&0x1f == 5 {
+// frames rebuilds a watched screen's frames from its packets, in order and
+// with lost ones resent, and lets each frame out as soon as it is whole.
+type frames struct {
+	*samplebuilder.SampleBuilder
+	latest uint16 // the sequence number of the newest packet in
+	begun  bool   // a packet is in
+}
+
+func newFrames(clockRate uint32) *frames {
+	return &frames{SampleBuilder: samplebuilder.New(packetsHeld, &codecs.H264Packet{}, clockRate,
+		samplebuilder.WithMaxTimeDelay(frameWait), samplebuilder.WithRTPHeaders(true))}
+}
+
+// push adds packet. The sample builder lets a frame out only once a packet
+// after it is in, and a still screen sends none, so after a frame's last
+// packet an empty stand-in for the next one goes in too, unless a later one
+// is in already; the real one takes its place when it comes.
+func (f *frames) push(packet *rtp.Packet) {
+	newest := !f.begun || int16(packet.SequenceNumber-f.latest) > 0
+	if newest {
+		f.latest, f.begun = packet.SequenceNumber, true
+	}
+	f.Push(packet)
+	if packet.Marker && newest {
+		f.Push(&rtp.Packet{Header: rtp.Header{SequenceNumber: packet.SequenceNumber + 1, Timestamp: packet.Timestamp + 1}})
+	}
+}
+
+// chain follows a watched screen's frames as they come. A frame after a lost
+// one says what changed since a picture this device doesn't have, and the app
+// would draw it as noise, so until a whole key frame comes, the picture holds.
+type chain struct {
+	next   uint16 // the packet the next frame starts with, if none went missing
+	intact bool   // every frame since the last key frame came
+}
+
+// drawable says whether frame can be drawn on the frames before it. A frame
+// lost whole leaves no trace but the gap in packet numbers, and a key frame
+// that lost its first packets lost its SPS, which every app sends first.
+func (c *chain) drawable(frame *media.Sample) bool {
+	first := frame.RTPHeaders[0].SequenceNumber
+	if first != c.next {
+		c.intact = false
+	}
+	c.next = frame.RTPHeaders[len(frame.RTPHeaders)-1].SequenceNumber + 1
+	if !c.intact && !startsKeyFrame(frame.Data) {
+		return false
+	}
+	c.intact = true
+	return true
+}
+
+// startsKeyFrame says whether frame, H.264 in Annex B, is a key frame from its
+// start: its SPS, then a picture that needs no frame before it.
+func startsKeyFrame(frame []byte) bool {
+	units := bytes.Split(frame, []byte{0, 0, 1})
+	if len(units) < 2 || len(units[1]) == 0 || units[1][0]&0x1f != spsUnit {
+		return false
+	}
+	for _, unit := range units[2:] {
+		if len(unit) > 0 && unit[0]&0x1f == keyFrameUnit {
 			return true
 		}
 	}
 	return false
 }
 
-// unwatched forgets the watch of device on pc, once, and tells the app.
-func (s *Screen) unwatched(device string, pc *webrtc.PeerConnection) {
+// The H.264 units startsKeyFrame looks for.
+const (
+	keyFrameUnit = 5
+	spsUnit      = 7
+)
+
+// unwatched forgets the watch of device on pc, once, and tells the app, with
+// why when it ended without device saying so.
+func (s *Screen) unwatched(device string, pc *webrtc.PeerConnection, why error) {
 	s.mu.Lock()
 	was := s.watching[device] == pc
 	if was {
@@ -152,7 +213,12 @@ func (s *Screen) unwatched(device string, pc *webrtc.PeerConnection) {
 	}
 	s.mu.Unlock()
 	pc.Close()
-	if was {
-		s.told("unwatched", map[string]string{"device": device})
+	if !was {
+		return
 	}
+	ended := map[string]string{"device": device}
+	if why != nil {
+		ended["error"] = why.Error()
+	}
+	s.told("unwatched", ended)
 }
