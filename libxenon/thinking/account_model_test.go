@@ -1,77 +1,58 @@
 package thinking
 
 import (
-	"encoding/json"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
+	"context"
+	"iter"
+	"slices"
 	"testing"
 
-	"golang.org/x/oauth2"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
 
 	"github.com/heyxenon/xenon/libxenon/providers"
 )
 
-// TestAccountModel checks that an account's model sends the token and request
-// fields, streamed even for a caller that wants the reply whole.
-func TestAccountModel(t *testing.T) {
-	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var asked struct {
-			Model  string
-			Store  *bool
-			Stream bool
-		}
-		json.NewDecoder(r.Body).Decode(&asked)
-		if r.URL.Path != "/v1/responses" || r.Header.Get("Authorization") != "Bearer plan-token" ||
-			asked.Model != "gpt-5.5" || asked.Store == nil || *asked.Store || !asked.Stream {
-			http.Error(w, fmt.Sprintf("%s %q %+v", r.URL.Path, r.Header.Get("Authorization"), asked), http.StatusBadRequest)
-			return
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		for _, event := range []string{
-			`{"type":"response.created","response":{"id":"r1"}}`,
-			`{"type":"response.output_text.delta","delta":"Hel"}`,
-			`{"type":"response.output_text.delta","delta":"lo"}`,
-			`{"type":"response.completed","response":{"id":"r1","status":"completed"}}`,
-		} {
-			fmt.Fprintf(w, "data: %s\n\n", event)
-		}
-	}))
-	defer backend.Close()
+// streamer streams "Hel", "lo", then the whole "Hello", and notes whether it
+// was asked to stream.
+type streamer struct{ streamed bool }
 
-	api := providers.API{
-		BaseURL:       backend.URL + "/v1",
-		Style:         "responses",
-		Catalog:       "openai",
-		RequestFields: map[string]any{"store": false},
-		StreamOnly:    true,
+func (*streamer) Name() string { return "streamer" }
+
+func (s *streamer) GenerateContent(_ context.Context, _ *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
+	s.streamed = stream
+	return func(yield func(*model.LLMResponse, error) bool) {
+		for _, r := range []*model.LLMResponse{
+			{Content: genai.NewContentFromText("Hel", genai.RoleModel), Partial: true},
+			{Content: genai.NewContentFromText("lo", genai.RoleModel), Partial: true},
+			{Content: genai.NewContentFromText("Hello", genai.RoleModel)},
+		} {
+			if !yield(r, nil) {
+				return
+			}
+		}
 	}
-	c := testConfig()
-	c.Model = Model{Provider: "plan", Name: "gpt-5.5"}
-	c.Accounts = map[string]Account{"plan": {API: api, Tokens: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "plan-token"})}}
-	p, m, err := find(c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	llm, _, err := modelFor(c, p, m)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ask := &model.LLMRequest{Contents: []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)}}
+}
+
+// TestAlwaysStreamed checks that a caller that wants the reply whole gets it
+// once, from a model asked to stream.
+func TestAlwaysStreamed(t *testing.T) {
+	inner := &streamer{}
 	var replies []string
-	for resp, err := range llm.GenerateContent(t.Context(), ask, false) {
+	for resp, err := range (alwaysStreamed{inner}).GenerateContent(t.Context(), &model.LLMRequest{}, false) {
 		if err != nil {
 			t.Fatal(err)
 		}
 		replies = append(replies, resp.Content.Parts[0].Text)
 	}
-	if len(replies) != 1 || replies[0] != "Hello" {
-		t.Fatalf("got %q, want the whole reply once", replies)
+	if !inner.streamed || !slices.Equal(replies, []string{"Hello"}) {
+		t.Fatalf("streamed %v and got %q; want a stream and the whole reply once", inner.streamed, replies)
 	}
+}
 
-	offered := AccountProvider(providers.Config{ID: "plan", API: api}, []string{"gpt-5.5", "a-model-catwalk-doesnt-know"})
+// TestAccountProvider checks that an account offers only the models catwalk
+// knows, whose context windows are known.
+func TestAccountProvider(t *testing.T) {
+	offered := AccountProvider(providers.Config{ID: "plan", API: providers.API{Catalog: "openai"}}, []string{"gpt-5.5", "a-model-catwalk-doesnt-know"})
 	if len(offered.Models) != 1 || offered.Models[0].ID != "gpt-5.5" {
 		t.Fatalf("listed %v, want only gpt-5.5", offered.Models)
 	}

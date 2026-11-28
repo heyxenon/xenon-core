@@ -11,7 +11,7 @@ import (
 func TestTokenRenewal(t *testing.T) {
 	i := newIssuer(t)
 	i.set(4*time.Minute, false)
-	a := &app{secrets: map[string]string{}}
+	a := &app{}
 	account := a.open(i)
 	if s, err := account.SignIn(t.Context()); err != nil || s.Email != "a@b.c" {
 		t.Fatalf("signing in got %+v, %v", s, err)

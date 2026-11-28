@@ -4,39 +4,39 @@
                     xmlns:sys="clr-namespace:System;assembly=System.Runtime">
   <ResourceDictionary.ThemeDictionaries>
     <ResourceDictionary x:Key="Light">
-{{- range .Colors}}
-      <SolidColorBrush x:Key="{{pascal .Name}}" Color="#{{.Value.Light.ARGB}}" />
+{{- range $name, $color := .Colors}}
+      <SolidColorBrush x:Key="{{pascal $name}}" Color="#{{$color.Light.ARGB}}" />
 {{- end}}
     </ResourceDictionary>
     <ResourceDictionary x:Key="Dark">
-{{- range .Colors}}
-      <SolidColorBrush x:Key="{{pascal .Name}}" Color="#{{.Value.Dark.ARGB}}" />
+{{- range $name, $color := .Colors}}
+      <SolidColorBrush x:Key="{{pascal $name}}" Color="#{{$color.Dark.ARGB}}" />
 {{- end}}
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
-{{range .Space}}
-  <x:Double x:Key="Space{{pascal .Name}}">{{.Value}}</x:Double>
+{{range $name, $value := .Space}}
+  <x:Double x:Key="Space{{pascal $name}}">{{$value}}</x:Double>
 {{- end}}
-{{range .Radius}}
-  <CornerRadius x:Key="Radius{{pascal .Name}}">{{.Value}}</CornerRadius>
+{{range $name, $value := .Radius}}
+  <CornerRadius x:Key="Radius{{pascal $name}}">{{$value}}</CornerRadius>
 {{- end}}
 
   <!-- The smallest a control may be on each kind of device. -->
-{{- range .Target}}
-  <x:Double x:Key="Target{{pascal .Name}}">{{.Value}}</x:Double>
+{{- range $name, $value := .Target}}
+  <x:Double x:Key="Target{{pascal $name}}">{{$value}}</x:Double>
 {{- end}}
-{{range .Size}}
-  <x:Double x:Key="Size{{pascal .Name}}">{{.Value}}</x:Double>
+{{range $name, $value := .Size}}
+  <x:Double x:Key="Size{{pascal $name}}">{{$value}}</x:Double>
 {{- end}}
-{{range .TextSize}}
-  <x:Double x:Key="TextSize{{pascal .Name}}">{{.Value}}</x:Double>
+{{range $name, $value := .TextSize}}
+  <x:Double x:Key="TextSize{{pascal $name}}">{{$value}}</x:Double>
 {{- end}}
 
   <FontFamily x:Key="Font">avares://Xenon.Desktop/Design/Fonts#{{.Font}}</FontFamily>
-{{range .Motion}}
-  <sys:TimeSpan x:Key="Motion{{pascal .Name}}">0:0:{{seconds .Value}}</sys:TimeSpan>
+{{range $name, $value := .Motion}}
+  <sys:TimeSpan x:Key="Motion{{pascal $name}}">0:0:{{seconds $value}}</sys:TimeSpan>
 {{- end}}
-{{range .Curves}}
-  <SplineEasing x:Key="Curve{{pascal .Name}}" X1="{{number (index .Value 0)}}" Y1="{{number (index .Value 1)}}" X2="{{number (index .Value 2)}}" Y2="{{number (index .Value 3)}}" />
+{{range $name, $curve := .Curves}}
+  <SplineEasing x:Key="Curve{{pascal $name}}" X1="{{number (index $curve 0)}}" Y1="{{number (index $curve 1)}}" X2="{{number (index $curve 2)}}" Y2="{{number (index $curve 3)}}" />
 {{- end}}
 </ResourceDictionary>
