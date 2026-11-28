@@ -20,6 +20,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/heyxenon/xenon/libxenon/internal/sqlite"
+	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
@@ -53,12 +54,11 @@ type Chats struct {
 	mu        sync.Mutex
 	running   *turn                        // the turn this device runs, or nil
 	leaving   bool                         // the device is leaving the network: no new messages or turns
-	peers     *peers                       // nil until Join
+	node      *network.Node                // nil until Join
+	behind    map[string]bool              // the peers online at Join not caught up with yet
 	statuses  map[string]map[string]Status // what each peer says it runs of each chat
 	lastTurns map[string]turnNews          // how this device's last turn of each chat is
 	handed    map[string]handover          // the chats this device handed to a peer
-	telling   map[string]bool              // chats whose news is on its way to the peers
-	retell    map[string]bool              // and those that changed again since
 }
 
 // Chat is a chat as the list of chats shows it.
@@ -101,8 +101,6 @@ func Open(c Config) (*Chats, error) {
 		statuses:  map[string]map[string]Status{},
 		lastTurns: map[string]turnNews{},
 		handed:    map[string]handover{},
-		telling:   map[string]bool{},
-		retell:    map[string]bool{},
 	}
 	if err := chats.migrate(); err != nil {
 		chats.Close()

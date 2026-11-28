@@ -51,7 +51,6 @@ func after(events session.Events, t time.Time) time.Time {
 // afterStore doesn't fail the turn when a title isn't kept: the chat's next
 // message titles it.
 func (c *Chats) afterStore(ctx context.Context, chat string, e *session.Event) {
-	c.noteStored(chat, e)
 	if said := thinking.Said(e); len(said) > 0 && c.titleByFirstMessage(ctx, chat, said[0].Text) {
 		c.tellList(ctx)
 	}

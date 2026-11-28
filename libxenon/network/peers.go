@@ -99,7 +99,6 @@ func (n *Node) watchPeers(changed func([]Peer)) error {
 		if err != nil {
 			return err
 		}
-		n.dropGone(peers, now)
 		// A peer can change in ways Peer doesn't show, like its keys.
 		if self := n.StateOf(n.Name); !reflect.DeepEqual(now, peers) || !reflect.DeepEqual(self, own) {
 			peers, own = now, self
