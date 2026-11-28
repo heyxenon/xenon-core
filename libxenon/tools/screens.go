@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -10,7 +9,7 @@ import (
 
 // Screens is what share_screen does on this device.
 type Screens struct {
-	// StopShowing ends every watch of this screen; sharing stays on.
+	// StopShowing ends every watch of this screen.
 	StopShowing func()
 	// Watch shows device's screen here, and with control takes control of
 	// it.
@@ -30,7 +29,7 @@ type shareScreenArgs struct {
 // screenShown is share_screen's result.
 type screenShown struct {
 	Device  string `json:"device"` // the screen
-	On      string `json:"on"`     // where it shows; the same device when only its sharing changed
+	On      string `json:"on"`     // where it shows; the same device when only its watches ended
 	Stopped bool   `json:"stopped,omitempty"`
 }
 
@@ -50,7 +49,7 @@ func (d Device) shareScreen(ctx context.Context, _ *mcp.CallToolRequest, in shar
 	shown := screenShown{Device: in.Device, On: in.On, Stopped: in.Stop}
 	switch {
 	case in.On != self:
-		err = d.runTool(ctx, in.On, "share_screen", in)
+		err = d.runTool(ctx, in.On, "share_screen", map[string]any{"device": in.Device, "on": in.On, "control": in.Control, "stop": in.Stop})
 	case in.Device == self && in.Control:
 		err = errors.New("control takes another device's screen, not this one's.")
 	case in.Device == self && in.Stop:
@@ -77,15 +76,7 @@ func (d Device) showHere(ctx context.Context, in shareScreenArgs) error {
 }
 
 // runTool runs one of another device's tools, failing with its error.
-func (d Device) runTool(ctx context.Context, device, tool string, args any) error {
-	raw, err := json.Marshal(args)
-	if err != nil {
-		return err
-	}
-	var arguments map[string]any
-	if err := json.Unmarshal(raw, &arguments); err != nil {
-		return err
-	}
+func (d Device) runTool(ctx context.Context, device, tool string, arguments map[string]any) error {
 	session, err := d.open(ctx, device)
 	if err != nil {
 		return err
@@ -96,17 +87,7 @@ func (d Device) runTool(ctx context.Context, device, tool string, args any) erro
 		return err
 	}
 	if result.IsError {
-		return errors.New(textOf(result))
+		return errors.New(firstText(result))
 	}
 	return nil
-}
-
-// textOf is the text a tool's result holds.
-func textOf(result *mcp.CallToolResult) string {
-	for _, c := range result.Content {
-		if text, ok := c.(*mcp.TextContent); ok {
-			return text.Text
-		}
-	}
-	return ""
 }

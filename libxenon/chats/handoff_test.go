@@ -141,7 +141,7 @@ func TestTakingOnAChatHandedOver(t *testing.T) {
 	copyChat(t, mac, phone, chat)
 
 	m := Queued{ID: "m2", Chat: chat, Text: "from the mac", From: mac.name}
-	answer, err := phone.receive(ctx, mac.name, Handoff{Message: m, CanRun: true})
+	answer, err := phone.receive(ctx, mac.name, Forwarded{Message: m, CanRun: true})
 	if err != nil || !answer.Queued {
 		t.Fatalf("the phone answered %+v, %v", answer, err)
 	}
@@ -163,7 +163,7 @@ func TestASecondMessageIsHandedOverToo(t *testing.T) {
 	eventually(t, "the mac answers", func() bool { return len(mac.said(chat)) == 2 })
 	for _, id := range []string{"m2", "m3"} {
 		m := Queued{ID: id, Chat: chat, Text: "from the phone", From: "phone"}
-		answer, err := mac.receive(ctx, "phone", Handoff{Message: m, CanRun: true})
+		answer, err := mac.receive(ctx, "phone", Forwarded{Message: m, CanRun: true})
 		if err != nil || !answer.Yours || answer.Summary == nil {
 			t.Fatalf("%s got %+v, %v", id, answer, err)
 		}
@@ -225,7 +225,7 @@ func TestAHandOffWearsOff(t *testing.T) {
 		{time.Now().Add(-2 * handedOffFor), mac.name},
 	} {
 		mac.mu.Lock()
-		mac.handed[chat] = handedOff{to: "phone", last: last, at: tc.handed}
+		mac.handed[chat] = handover{to: "phone", last: last, at: tc.handed}
 		mac.mu.Unlock()
 		if runner, _ := mac.runnerOf(ctx, chat); runner != tc.runner {
 			t.Errorf("handed over at %v, the runner is %q, not %q", tc.handed, runner, tc.runner)
@@ -250,7 +250,7 @@ func TestADeletedChatStaysDeleted(t *testing.T) {
 	}
 
 	m := Queued{ID: "m2", Chat: chat, Text: "again", From: "phone", Arrived: time.Now().UTC()}
-	if _, err := mac.receive(ctx, "phone", Handoff{Message: m, CanRun: true}); err == nil {
+	if _, err := mac.receive(ctx, "phone", Forwarded{Message: m, CanRun: true}); err == nil {
 		t.Error("the mac took a message for the deleted chat")
 	}
 	if err := mac.db.Create(&m).Error; err != nil {

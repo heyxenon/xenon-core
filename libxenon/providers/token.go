@@ -14,11 +14,12 @@ const renewEarly = 5 * time.Minute // so a long reply doesn't outlive its token
 // of running out and signing out if the provider refuses.
 func (a *Account) Token() (*oauth2.Token, error) {
 	a.mu.Lock()
-	signedIn := a.kept.Refresh != ""
+	wasSignedIn := a.signedIn()
 	token, err := a.fresh()
+	signedOut := wasSignedIn && !a.signedIn()
 	status := a.status()
 	a.mu.Unlock()
-	if signedIn && status.Email == "" {
+	if signedOut {
 		a.changed(status)
 	}
 	return token, err
