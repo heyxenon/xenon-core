@@ -443,7 +443,7 @@
   },
   "watch": {
     "add_title": "Add this watch",
-    "code_how": "On your phone, open Devices › Add a device.",
+    "code_how": "On another device, open Devices › Add a device.",
     "disconnect": "Disconnect",
     "disconnect_anyway": "Disconnect anyway",
     "disconnect_anyway_text": "{why} Disconnecting now loses chats not yet copied.",
