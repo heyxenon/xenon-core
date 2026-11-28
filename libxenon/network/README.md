@@ -60,4 +60,4 @@ a device goes offline ──► dropGone forgets its state; back online, it tell
 The device's keys are tsnet's state, kept in the app's `Secrets` under `network.state`
 (`store.go`), so a reinstalled app joins as the device it was rather than adding a new one: the
 Keychain and the desktop's credential store outlive the app, and Android keeps it in Block Store.
-State files left in `Dir` from before move into the secret once, and `Forget` clears it.
+`Forget` clears it.

@@ -224,8 +224,7 @@ func (n *Node) OnRemoved(removed func()) {
 	}()
 }
 
-// hasKeys reports whether the device kept keys from joining before: in its
-// secrets, or in Dir.
+// hasKeys reports whether the device kept keys from joining before.
 func hasKeys(c Config) (bool, error) {
 	if c.Secrets != nil {
 		store, err := openStore(c)
@@ -234,7 +233,7 @@ func hasKeys(c Config) (bool, error) {
 		}
 		return !store.empty(), nil
 	}
-	_, err := os.Stat(filepath.Join(c.Dir, stateFile))
+	_, err := os.Stat(filepath.Join(c.Dir, "tailscaled.state"))
 	return err == nil, nil
 }
 
