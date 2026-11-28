@@ -18,7 +18,7 @@ Node
 │  ├─ GET /state, PUT /state ─────────────────► this package
 │  └─ anything else ──────────────────────────► the features: /press/ /pair/ /forget/ /screen
 ├─ OnRemoved: the server stops accepting it ──► Forget the keys ──► "removed" ──► the app joins again
-└─ Close (keys kept) · Leave (signs out, keys gone) · Forget (keys gone)
+└─ Close (keys kept) · SignOut (the server drops the keys) · Forget (keys gone)
 ```
 
 ## State
@@ -49,6 +49,7 @@ a device goes offline ──► dropGone forgets its state; back online, it tell
 |---|---|---|
 | `URL(device, path)` | serve.go | `http://s26:8790/path`, a device's peer server |
 | `HTTPClient()` | serve.go | calls the other devices through the network |
+| `Call(ctx, device, method, path, in, out)` | serve.go | one JSON call to a device; its no is a `*Refusal` |
 | `Caller(r)` | serve.go | the device that made a request to Serve |
 | `ListenPacket()` | serve.go | a UDP port on this device's network address, for screen's WebRTC |
 | `Proxy()` | proxy.go | a SOCKS5 proxy on 127.0.0.1, for apps not written in Go |

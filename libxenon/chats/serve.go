@@ -62,14 +62,14 @@ func (c *Chats) serveStep(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *Chats) serveMessage(w http.ResponseWriter, r *http.Request) {
-	var h Handoff
-	if err := decode(w, r, &h); err != nil || h.Message.Chat != r.PathValue("chat") ||
-		h.Message.ID == "" || strings.TrimSpace(h.Message.Text) == "" {
+	var f Forwarded
+	if err := decode(w, r, &f); err != nil || f.Message.Chat != r.PathValue("chat") ||
+		f.Message.ID == "" || strings.TrimSpace(f.Message.Text) == "" {
 		http.Error(w, "That isn't a message for this chat.", http.StatusBadRequest)
 		return
 	}
-	answered, err := c.receive(r.Context(), network.Caller(r), h)
-	answer(w, answered, err)
+	receipt, err := c.receive(r.Context(), network.Caller(r), f)
+	answer(w, receipt, err)
 }
 
 func (c *Chats) serveStop(w http.ResponseWriter, r *http.Request) {

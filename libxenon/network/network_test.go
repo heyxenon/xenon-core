@@ -61,7 +61,10 @@ func TestTwoDevices(t *testing.T) {
 		t.Fatalf("%s answered %q on its IPv6 address", two.Name, said)
 	}
 
-	if err := one.Leave(ctx, oneConfig); err != nil {
+	if err := one.SignOut(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := one.Forget(oneConfig); err != nil {
 		t.Fatal(err)
 	}
 

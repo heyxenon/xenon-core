@@ -11,6 +11,7 @@ import (
 
 	"google.golang.org/adk/v2/session"
 
+	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
@@ -20,8 +21,8 @@ import (
 // chat of its own, the shared start and that way. Every device that finds
 // the fork settles it the same way, so the devices agree without asking
 // each other.
-func (c *Chats) fork(ctx context.Context, net *peers, peer, chat string) error {
-	theirs, err := fetchEvents(ctx, net, peer, chat, time.Time{})
+func (c *Chats) fork(ctx context.Context, node *network.Node, peer, chat string) error {
+	theirs, err := fetchEvents(ctx, node, peer, chat, time.Time{})
 	if err != nil {
 		return err
 	}
@@ -43,13 +44,13 @@ func (c *Chats) fork(ctx context.Context, net *peers, peer, chat string) error {
 		return err
 	}
 
-	forked := forkID(chat, split[0].ID)
+	forked := hashedID(chat + "/" + split[0].ID) // the same on every device
 	splitTitle := forkTitle(mine.Title, split[0])
-	if err := c.splitOff(ctx, forked, splitTitle, mine.TitledAt, concat(ours[:shared], split)); err != nil {
+	if err := c.splitOff(ctx, forked, splitTitle, mine.TitledAt, slices.Concat(ours[:shared], split)); err != nil {
 		return err
 	}
 	if ourWayLost {
-		if err := c.rewrite(ctx, chat, concat(ours[:shared], kept)); err != nil {
+		if err := c.rewrite(ctx, chat, slices.Concat(ours[:shared], kept)); err != nil {
 			return err
 		}
 	}
@@ -127,12 +128,6 @@ func first(a, b *session.Event) bool {
 	return cmp.Or(a.Timestamp.Compare(b.Timestamp), strings.Compare(a.ID, b.ID)) < 0
 }
 
-// forkID names the chat a fork splits off, the same on every device: from
-// the chat and the first event of the way that splits off.
-func forkID(chat, event string) string {
-	return hashedID(chat + "/" + event)
-}
-
 // hashedID is an ID made from seed, the same on every device, and looking
 // like the random ones.
 func hashedID(seed string) string {
@@ -159,8 +154,4 @@ func (c *Chats) rewrite(ctx context.Context, chat string, events []*session.Even
 	entries, err := c.copyIn(ctx, chat, events)
 	c.config.Tell("history", historyNews{Chat: chat, Entries: entries, Whole: true})
 	return err
-}
-
-func concat(a, b []*session.Event) []*session.Event {
-	return append(append([]*session.Event{}, a...), b...)
 }

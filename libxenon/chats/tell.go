@@ -30,13 +30,13 @@ type Status struct {
 // that news has arrived, so a turn storing event after event doesn't flood
 // the peers, and a slow peer holds up no one but itself.
 func (c *Chats) tellPeers(chat string) {
-	net, online := c.onlinePeers()
+	peers, online := c.onlinePeers()
 	for _, peer := range online {
-		c.tellPeer(net, peer, chat)
+		c.tellPeer(peers, peer, chat)
 	}
 }
 
-func (c *Chats) tellPeer(net *peers, peer, chat string) {
+func (c *Chats) tellPeer(peers *peers, peer, chat string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	to := peer + " " + chat
@@ -45,15 +45,15 @@ func (c *Chats) tellPeer(net *peers, peer, chat string) {
 		return
 	}
 	c.telling[to] = true
-	go c.sendNews(net, peer, chat)
+	go c.sendNews(peers, peer, chat)
 }
 
 // sendNews sends peer news of chat until no change is left untold.
-func (c *Chats) sendNews(net *peers, peer, chat string) {
+func (c *Chats) sendNews(peers *peers, peer, chat string) {
 	to := peer + " " + chat
 	for {
-		if news, err := c.news(net.life, chat); err == nil {
-			net.call(net.life, peer, "POST", "/chats/"+chat+"/news", news, nil)
+		if news, err := c.news(peers.life, chat); err == nil {
+			peers.node.Call(peers.life, peer, "POST", "/chats/"+chat+"/news", news, nil)
 		}
 		c.mu.Lock()
 		again := c.retell[to]
@@ -86,11 +86,11 @@ func (c *Chats) news(ctx context.Context, chat string) (News, error) {
 // hear takes news a peer sent: this device catches up with the peer's copy
 // of the chat, and the app hears what the peer runs of it.
 func (c *Chats) hear(ctx context.Context, peer string, news News) error {
-	net, _ := c.onlinePeers()
-	if net == nil {
+	peers, _ := c.onlinePeers()
+	if peers == nil {
 		return nil
 	}
-	err := c.catchUp(ctx, net, peer, news.Summary)
+	err := c.catchUp(ctx, peers.node, peer, news.Summary)
 	c.setStatus(ctx, news.Summary.Chat, peer, news.Status)
 	return err
 }
@@ -176,12 +176,12 @@ type relayedStep struct {
 
 // relay starts passing on the steps of chat's turn to the peers online.
 func (c *Chats) relay(chat, turn string) *relay {
-	net, online := c.onlinePeers()
+	peers, online := c.onlinePeers()
 	r := &relay{chats: c, turn: turn, peers: map[string]chan relayedStep{}}
 	for _, peer := range online {
 		steps := make(chan relayedStep, 64)
 		r.peers[peer] = steps
-		go passSteps(net, peer, chat, steps)
+		go passSteps(peers, peer, chat, steps)
 	}
 	return r
 }
@@ -206,9 +206,9 @@ func (r *relay) close() {
 }
 
 // passSteps sends peer the steps of chat's turn as they come.
-func passSteps(net *peers, peer, chat string, steps <-chan relayedStep) {
+func passSteps(peers *peers, peer, chat string, steps <-chan relayedStep) {
 	for s := range steps {
-		net.call(net.life, peer, "POST", "/chats/"+chat+"/step", s, nil)
+		peers.node.Call(peers.life, peer, "POST", "/chats/"+chat+"/step", s, nil)
 	}
 }
 

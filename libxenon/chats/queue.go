@@ -144,11 +144,11 @@ func (c *Chats) Unqueue(ctx context.Context, chat, message string) error {
 	if !errors.Is(err, errNotWaiting) {
 		return err
 	}
-	net, peer := c.queuedOn(chat, message)
+	peers, peer := c.queuedOn(chat, message)
 	if peer == "" {
 		return err
 	}
-	return net.call(ctx, peer, "DELETE", "/chats/"+chat+"/queue/"+message, nil, nil)
+	return peers.node.Call(ctx, peer, "DELETE", "/chats/"+chat+"/queue/"+message, nil, nil)
 }
 
 var errNotWaiting error = &words.Word{Key: "chat.not_waiting"}
@@ -185,7 +185,7 @@ func (c *Chats) queuedOn(chat, message string) (*peers, string) {
 	defer c.mu.Unlock()
 	for peer, status := range c.statuses[chat] {
 		if slices.ContainsFunc(status.Queue, func(m Queued) bool { return m.ID == message }) {
-			return c.net, peer
+			return c.peers, peer
 		}
 	}
 	return nil, ""

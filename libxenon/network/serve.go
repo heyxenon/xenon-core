@@ -1,13 +1,19 @@
 package network
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
 	"slices"
+	"strings"
+	"time"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 // Serve answers calls from this network's devices with h and turns away
@@ -54,6 +60,60 @@ func (n *Node) Serve(h http.Handler) error {
 // URL is where path is on device's peer server, e.g. URL("s26", "/press/iphone").
 func (n *Node) URL(device, path string) string {
 	return fmt.Sprintf("http://%s:%d%s", device, n.peerPort, path)
+}
+
+// CallWait bounds a Call that has no deadline of its own, so a device that
+// is away doesn't hold up this one for long.
+const CallWait = 30 * time.Second
+
+// Call has device answer method path, sending in as JSON unless it is nil
+// and reading the answer into out unless it is nil. A device that answers
+// no fails it with a *Refusal.
+func (n *Node) Call(ctx context.Context, device, method, path string, in, out any) error {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, CallWait)
+		defer cancel()
+	}
+	var body io.Reader
+	if in != nil {
+		sent, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(sent)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, n.URL(device, path), body)
+	if err != nil {
+		return err
+	}
+	resp, err := n.HTTPClient().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		why, _ := io.ReadAll(resp.Body)
+		return &Refusal{Device: device, Why: strings.TrimSpace(string(why))}
+	}
+	if out == nil {
+		return nil
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+// Refusal is a device's answer that it couldn't do what a Call asked.
+type Refusal struct {
+	Device, Why string
+}
+
+// Error is the device's word as it is, for the app to say, or else its
+// plain answer with its name.
+func (r *Refusal) Error() string {
+	if words.Of(r.Why) != nil {
+		return r.Why
+	}
+	return r.Device + ": " + r.Why
 }
 
 // ListenPacket opens a free UDP port on this device's address in the
