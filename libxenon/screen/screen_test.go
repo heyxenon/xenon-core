@@ -61,12 +61,14 @@ func TestShareAndWatch(t *testing.T) {
 }
 
 // A watcher that drops off the network without a word, as when its app is
-// killed, stops counting within seconds, so the sharer stops capturing.
+// killed, stops counting within seconds, so the sharer stops capturing; its
+// own app hears that the sharer stopped answering.
 func TestWatcherDropsOff(t *testing.T) {
 	control := networktest.Control(t)
 	told := make(chan news, 10)
 	start(t, control, "sharer", func(topic string, v any) { told <- news{topic, v} }, nil)
-	watcher, node := start(t, control, "watcher", func(string, any) {}, func(string, []byte) {})
+	watcherTold := make(chan news, 10)
+	watcher, node := start(t, control, "watcher", func(topic string, v any) { watcherTold <- news{topic, v} }, func(string, []byte) {})
 	if err := watcher.Watch(context.Background(), "sharer", 0); err != nil {
 		t.Fatal(err)
 	}
@@ -74,6 +76,10 @@ func TestWatcherDropsOff(t *testing.T) {
 	node.Close() // its connection stays open, unheard
 	if got := fmt.Sprint(waitFor(t, told, "watchers")); got != "map[devices:[]]" {
 		t.Fatalf("after the watcher dropped off, the sharer's app heard watchers %s", got)
+	}
+	want := `map[device:sharer error:{"word":"watching.not_answering","args":{"device":"sharer"}}]`
+	if got := fmt.Sprint(waitFor(t, watcherTold, "unwatched")); got != want {
+		t.Fatalf("the watcher's app heard unwatched %s", got)
 	}
 }
 

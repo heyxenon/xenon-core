@@ -62,7 +62,7 @@ the devices: who is watching, WebRTC, the network.
 | `Unwatch(device)` | watch.go | watcher app, `call("unwatch")` | closes that connection |
 | `offer` | watch.go | `Watch` | `POST /screen` with the offer, sets the answer; 20 s for a device that can't be reached |
 | `receive` | watch.go | WebRTC, on the track | rebuilds frames from packets to `shown`; asks for a key frame after a gap |
-| `unwatched` | watch.go | the connection closing or failing | forgets it and tells the app "unwatched" |
+| `unwatched` | watch.go | the connection closing or failing | forgets it and tells the app "unwatched", saying why when it failed |
 
 ## The apps
 
@@ -75,7 +75,7 @@ the devices: who is watching, WebRTC, the network.
 | `call("stopShowing", {})` | app → Go | that Stop: ends every watch |
 | `call("watch", {"device","size"})` / `call("unwatch", {"device"})` | app → Go | open and close another device's screen; `size` is the long side of the largest picture this device shows, in pixels |
 | `Host.Frame(device, frame)` | Go → app | decode and draw it |
-| `"unwatched"` `{"device":…}` | Go → app | the watch ended; when `watch` failed, its error says why |
+| `"unwatched"` `{"device":…,"error":…}` | Go → app | the watch ended, with `error` when the other device stopped answering; when `watch` failed, its error says why |
 
 The iPhone watches but can't share yet.
 

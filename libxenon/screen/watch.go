@@ -34,8 +34,11 @@ func (s *Screen) Watch(ctx context.Context, device string, size int) error {
 	}
 	pc.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) { s.receive(device, pc, track) })
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
-		if state == webrtc.PeerConnectionStateFailed || state == webrtc.PeerConnectionStateClosed {
-			s.unwatched(device, pc)
+		switch state {
+		case webrtc.PeerConnectionStateFailed: // nothing came from device for seconds
+			s.unwatched(device, pc, &words.Word{Key: "watching.not_answering", Args: words.Args{"device": device}})
+		case webrtc.PeerConnectionStateClosed:
+			s.unwatched(device, pc, nil)
 		}
 	})
 	s.mu.Lock()
@@ -143,8 +146,9 @@ func whole(frame []byte) bool {
 	return false
 }
 
-// unwatched forgets the watch of device on pc, once, and tells the app.
-func (s *Screen) unwatched(device string, pc *webrtc.PeerConnection) {
+// unwatched forgets the watch of device on pc, once, and tells the app, with
+// why when it ended without device saying so.
+func (s *Screen) unwatched(device string, pc *webrtc.PeerConnection, why error) {
 	s.mu.Lock()
 	was := s.watching[device] == pc
 	if was {
@@ -152,7 +156,12 @@ func (s *Screen) unwatched(device string, pc *webrtc.PeerConnection) {
 	}
 	s.mu.Unlock()
 	pc.Close()
-	if was {
-		s.told("unwatched", map[string]string{"device": device})
+	if !was {
+		return
 	}
+	ended := map[string]string{"device": device}
+	if why != nil {
+		ended["error"] = why.Error()
+	}
+	s.told("unwatched", ended)
 }
