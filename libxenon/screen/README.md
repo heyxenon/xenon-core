@@ -83,7 +83,9 @@ The iPhone watches but can't share yet.
   screen gives no new frames, so each watcher asks for a key frame once connected: Android repeats
   the last frame every 100 ms, and the Mac sends its last picture again as a key frame when asked.
 - pion's sample builder lets a frame out only once a packet after it is in, which a still screen
-  never sends: `frames` puts an empty stand-in for that packet after each frame's last one.
+  never sends: when none came 50 ms after a frame's last packet, `frames` puts an empty stand-in for
+  it. Not at once: the stand-in would take the place of a next packet that was lost, and of its
+  resend.
 
 ## Who can be watched
 
@@ -121,10 +123,10 @@ Quality is automatic: there is no picker.
 ```
 watcher's pion: packet 1234 missing
    │
-   ├─① NACK "resend 1234" ═══► sharer's pion resends it from its buffer
-   │                            (pion's default NACK, inside ReadRTCP in keyFrames)
+   ├─① NACK "resend 1234", every 20 ms until it comes ═══► sharer's pion resends it from its buffer
+   │                            (pion's NACK, inside ReadRTCP in keyFrames)
    │
-   └─② still no whole frame after 200 ms (receive)
+   └─② still no whole frame after 500 ms (receive)
         PLI "lost the picture" ═══► keyFrames → told("keyframe") → the app's next frame is a key frame
 ```
 
@@ -132,6 +134,10 @@ watcher's pion: packet 1234 missing
   be built on, so the picture needs a key frame: a whole one.
 - `keyFrames` must keep reading RTCP even for what it ignores (reports, NACKs): pion resends only
   while someone reads.
+- A resend goes on the stream's own SSRC, not RTX: pion's congestion control sends only on a
+  stream's own SSRC, so it would drop every RTX resend and count its number as lost. SRTP's replay
+  window is as wide as the resend buffer, 4096 packets, since a resend comes after newer packets.
+- 500 ms covers a resend over Wi-Fi, which holds packets back for 100 ms and more.
 - Until that key frame comes, `receive` holds the last good picture and drops the frames in between:
   drawn on a picture the watcher doesn't have, they would show as grey noise.
 - `chain` tells a loss from the packet numbers: a small frame can be lost whole, leaving only a gap

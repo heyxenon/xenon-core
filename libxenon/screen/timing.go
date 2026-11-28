@@ -13,10 +13,18 @@ const (
 	keyFrameGap = 500 * time.Millisecond
 
 	// frameWait and packetsHeld: a frame waits for a lost packet at most
-	// frameWait of newer frames, in a buffer of packetsHeld (about 5 MB), so a
-	// lost packet costs a key frame, not the picture.
-	frameWait   = 200 * time.Millisecond
+	// frameWait of newer frames, long enough for its resend over Wi-Fi, in a
+	// buffer of packetsHeld (about 5 MB), which the sharer keeps as long to
+	// resend from, so a lost packet costs a key frame, not the picture.
+	frameWait   = 500 * time.Millisecond
 	packetsHeld = 4096
+
+	// nackGap is how often a watcher asks again for the packets it misses.
+	nackGap = 20 * time.Millisecond
+
+	// stillWait is how long a watcher waits for a packet after a frame
+	// before showing it as a still screen's last.
+	stillWait = 50 * time.Millisecond
 
 	// startBitrate, minBitrate and maxBitrate bound what the app's encoder
 	// aims for, in bits a second, as each watcher's connection is measured.
