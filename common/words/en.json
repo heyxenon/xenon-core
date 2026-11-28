@@ -42,7 +42,6 @@
     "joining": "Joining your network…",
     "joining_short": "Joining…",
     "sign_in": "Sign in",
-    "sign_in_on_phone": "Sign in on phone",
     "sign_in_to_join": "Sign in to join your network",
     "waiting": "Waiting for the browser…"
   },
@@ -80,6 +79,14 @@
     "use_ai_on": "Use the AI on {device}"
   },
   "devices": {
+    "add": "Add",
+    "add_code": "Code",
+    "add_couldnt": "Couldn't add it. Try again later.",
+    "add_how": "Type the code the new device shows.",
+    "add_title": "Add a device",
+    "add_too_many": "Too many tries. Wait a minute.",
+    "add_wrong_code": "That code didn't work.",
+    "adding": "Adding…",
     "allow_login_items": "Allow it in Login Items",
     "alone": "No other devices yet",
     "alone_how": "Sign in on your other devices to add them.",
@@ -430,6 +437,7 @@
   },
   "watch": {
     "add_title": "Add this watch",
+    "code_how": "On your phone, open Devices › Add a device.",
     "disconnect": "Disconnect",
     "disconnect_anyway": "Disconnect anyway",
     "disconnect_anyway_text": "{why} Disconnecting now loses chats not yet copied.",
@@ -437,11 +445,9 @@
     "disconnect_text": "It leaves your devices. Sign in again to add it back.",
     "disconnect_title": "Disconnect this watch?",
     "disconnecting": "Disconnecting…",
-    "get_xenon": "No xenon yet? Get it at heyxenon.com",
     "offline": "Offline. Turn on Wi-Fi or bring your phone close.",
     "offline_short": "This watch is offline.",
     "removed": "This watch isn't in your devices any more.",
-    "sign_in_how": "Sign in on your phone to add it.",
     "try_now": "Try now",
     "wifi": "Wi-Fi settings"
   }
