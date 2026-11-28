@@ -3,7 +3,6 @@ package bind
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -31,7 +30,7 @@ func (t toolsOn) Connect(ctx context.Context) (mcp.Connection, error) {
 		return client.Connect(ctx)
 	}
 	return (&mcp.StreamableClientTransport{
-		Endpoint:   fmt.Sprintf("http://%s:%d%s", t.device, t.x.config.PeerPort, tools.Path),
+		Endpoint:   node.URL(t.device, tools.Path),
 		HTTPClient: node.HTTPClient(),
 	}).Connect(ctx)
 }

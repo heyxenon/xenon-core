@@ -1,12 +1,9 @@
 package control
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -192,7 +189,9 @@ func (b *Buddy) send(target string, s stroke) error {
 // once the person accepted on both.
 func (b *Buddy) Pair(ctx context.Context, device, bluetooth, via string) error {
 	if via != "" && via != b.node.Name {
-		return ask(ctx, b.node, via, pairPath+device, bluetooth)
+		ctx, cancel := context.WithTimeout(ctx, pairWait)
+		defer cancel()
+		return b.node.Call(ctx, via, "POST", pairPath+device, bluetooth, nil)
 	}
 	if strings.TrimSpace(bluetooth) == "" {
 		return fmt.Errorf("Enter the Bluetooth name of %s to pair with it.", device)
@@ -212,7 +211,9 @@ func (b *Buddy) Pair(ctx context.Context, device, bluetooth, via string) error {
 // Bluetooth won't let go, which the error then says.
 func (b *Buddy) Forget(ctx context.Context, device, via string) error {
 	if via != "" && via != b.node.Name {
-		return ask(ctx, b.node, via, forgetPath+device, "")
+		ctx, cancel := context.WithTimeout(ctx, pairWait)
+		defer cancel()
+		return b.node.Call(ctx, via, "POST", forgetPath+device, nil, nil)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -284,23 +285,5 @@ func (b *Buddy) publish() error {
 		buddyFor = nil
 	}
 	b.node.SetState(func(s *network.State) { s.BuddyFor = buddyFor })
-	return nil
-}
-
-// ask has device do path for this one, e.g. "/pair/iphone" with body
-// "iPhone", and returns its error in its own words, waiting up to pairWait.
-func ask(ctx context.Context, node *network.Node, device, path, body string) error {
-	ctx, cancel := context.WithTimeout(ctx, pairWait)
-	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "POST", node.URL(device, path), strings.NewReader(body))
-	resp, err := node.HTTPClient().Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		said, _ := io.ReadAll(resp.Body)
-		return errors.New(string(bytes.TrimSpace(said)))
-	}
 	return nil
 }
