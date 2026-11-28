@@ -53,7 +53,7 @@ the devices: who is watching, WebRTC, the network.
 | `StopShowing()` | share.go | sharer app, `call("stopShowing")` | closes every watcher; a device may watch again |
 | `Frame(frame, micros)` | share.go | sharer app, `ShareFrame` | one encoded frame to the track, so to every watcher |
 | `serve` | serve.go | a watcher's Go, `POST /screen` | `count` + `answer` |
-| `count(pc, watcher)` | share.go | `serve` | keeps the watcher and tells the app "watchers"; the first one asks the app to encode |
+| `count(pc, watcher)` | share.go | `serve` | keeps the watcher and tells the app "watchers"; the first one asks the app to encode; once connected, it asks for a key frame |
 | `uncount(pc)` | share.go | the connection closing or failing | forgets the watcher and tells the app "watchers"; the last one gone stops the encoding 10 s later, unless one came back |
 | `answer(pc, offer)` | share.go | `serve` | adds the track to the connection, answers with this device's address |
 | `estimated(id, bitrate)` | share.go | WebRTC's congestion control, as a watcher's connection is measured | keeps that watcher's estimate and tells the app the new aim when it moved 10 % or more |
@@ -61,8 +61,8 @@ the devices: who is watching, WebRTC, the network.
 | `Watch(ctx, device, size)` | watch.go | watcher app, `call("watch")` | a connection to device's screen, saying the largest picture this device shows; a second Watch of it replaces the first |
 | `Unwatch(device)` | watch.go | watcher app, `call("unwatch")` | closes that connection |
 | `offer` | watch.go | `Watch` | `POST /screen` with the offer, sets the answer; 20 s for a device that can't be reached |
-| `receive` | watch.go | WebRTC, on the track | rebuilds frames from packets to `shown`; asks for a key frame after a gap |
-| `unwatched` | watch.go | the connection closing or failing | forgets it and tells the app "unwatched" |
+| `receive` | watch.go | WebRTC, on the track | rebuilds frames from packets to `shown`, each as soon as its last packet is in; asks for a key frame after a gap |
+| `unwatched` | watch.go | the connection closing or failing | forgets it and tells the app "unwatched", saying why when it failed |
 
 ## The apps
 
@@ -75,13 +75,15 @@ the devices: who is watching, WebRTC, the network.
 | `call("stopShowing", {})` | app → Go | that Stop: ends every watch |
 | `call("watch", {"device","size"})` / `call("unwatch", {"device"})` | app → Go | open and close another device's screen; `size` is the long side of the largest picture this device shows, in pixels |
 | `Host.Frame(device, frame)` | Go → app | decode and draw it |
-| `"unwatched"` `{"device":…}` | Go → app | the watch ended; when `watch` failed, its error says why |
+| `"unwatched"` `{"device":…,"error":…}` | Go → app | the watch ended, with `error` when the other device stopped answering; when `watch` failed, its error says why |
 
 The iPhone watches but can't share yet.
 
 - Frames are H.264 in Annex B, both ways. Both encoders send a key frame at least every 2 s. A still
-  screen gives no new frames, so a new watcher would wait: Android repeats the last frame every
-  100 ms, and the Mac sends its last picture again as a key frame when asked.
+  screen gives no new frames, so each watcher asks for a key frame once connected: Android repeats
+  the last frame every 100 ms, and the Mac sends its last picture again as a key frame when asked.
+- pion's sample builder lets a frame out only once a packet after it is in, which a still screen
+  never sends: `frames` puts an empty stand-in for that packet after each frame's last one.
 
 ## Who can be watched
 
@@ -131,7 +133,10 @@ watcher's pion: packet 1234 missing
 - `keyFrames` must keep reading RTCP even for what it ignores (reports, NACKs): pion resends only
   while someone reads.
 - Until that key frame comes, `receive` holds the last good picture and drops the frames in between:
-  drawn on a picture the watcher doesn't have, they would show as noise.
+  drawn on a picture the watcher doesn't have, they would show as grey noise.
+- `chain` tells a loss from the packet numbers: a small frame can be lost whole, leaving only a gap
+  between frames. A key frame counts only from its start, its SPS: a screen's key frame comes in
+  several slices, and one that lost its first ones still looks like a key frame.
 - FIR is the older way to say PLI; both ask for a key frame.
 - A key frame is many times a delta's size, and a watcher still losing packets asks on every frame:
   each watcher's asks reach the app at most once every 500 ms, the first at once, the rest as one at

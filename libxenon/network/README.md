@@ -61,6 +61,8 @@ the link closes ──► forget its state and what it runs ──► dial again
   arrive after the reply itself, nor an older state after a newer one. A device takes a chat's
   entries only up to the last that the message it handles told of.
 - A device that falls 256 messages behind loses its link, and gets everything again once it opens.
+- Each side pings the link every 5 s and closes it when 10 s pass without an answer: a device whose
+  app was killed or reinstalled leaves a link that looks open, and nobody would open a new one.
 
 What stays HTTP, because it asks and waits for an answer, or carries a lot:
 

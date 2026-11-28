@@ -5,7 +5,6 @@ import (
 	"context"
 	_ "embed"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -185,16 +184,26 @@ func (a *Agent) stopped(ctx context.Context, chat, invocation, text string) erro
 	events, err := a.events(ctx, chat)
 	switch {
 	case err != nil:
-		return fmt.Errorf("%w, and what it wrote wasn't kept: %w", ErrStopped, err)
+		return notKept(err)
 	case answered(events):
 		return nil
 	case strings.TrimSpace(text) == "" || wroteLast(events):
 		return ErrStopped
 	}
 	if err := a.keepStopped(ctx, chat, invocation, text); err != nil {
-		return fmt.Errorf("%w, and what it wrote wasn't kept: %w", ErrStopped, err)
+		return notKept(err)
 	}
 	return ErrStopped
+}
+
+// stoppedNotKept is ErrStopped for a turn whose text so far couldn't be
+// kept, as a word for the app.
+type stoppedNotKept struct{ *words.Word }
+
+func (e stoppedNotKept) Unwrap() []error { return []error{ErrStopped, e.Word} }
+
+func notKept(why error) error {
+	return stoppedNotKept{&words.Word{Key: "chat.stopped_not_kept", Args: words.Args{"why": why.Error()}}}
 }
 
 // wroteLast reports whether the last of events is a reply xenon wrote
