@@ -100,6 +100,8 @@ last watcher gone ──► 10 s, nobody back ──► "encode" off ──► t
 
 - The 10 s wait keeps a watcher that comes straight back, as one whose window turned, from costing
   another capture prompt on Android.
+- A device that drops off without a word, as when its app is killed or its network goes, counts as
+  gone once nothing has come from it for 8 s, so neither side waits on it for long.
 
 ## Quality
 
