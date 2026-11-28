@@ -1,6 +1,6 @@
 // Runs in Go, in devices.go.
 {
-  "description": "List the other devices in this network, online or away. Reach one with use_device.",
+  "description": "Name this device and list the other devices in this network, online or away. Reach one with use_device.",
   "whileLocked": true,
   "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux", "wearos"],
 }
