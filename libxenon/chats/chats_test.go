@@ -24,10 +24,10 @@ func openIn(t *testing.T, dir string) (*Chats, *[]string) {
 	var mu sync.Mutex
 	var told []string
 	c, err := Open(Config{
-		Dir:     dir,
-		Device:  func() string { return "mac" },
-		Agent:   func() (Agent, error) { return nil, errors.New("no model") },
-		ThinkOn: func() string { return "" },
+		Dir:      dir,
+		Device:   func() string { return "mac" },
+		Agent:    func() (Agent, error) { return nil, errors.New("no model") },
+		Answerer: func() string { return "" },
 		Tell: func(topic string, _ any) {
 			mu.Lock()
 			defer mu.Unlock()
