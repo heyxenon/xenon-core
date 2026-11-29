@@ -32,6 +32,10 @@ type Bluetooth struct {
 // swipeSteps is how many moves a swipe takes between its two ends.
 const swipeSteps = 8
 
+// settle is how long a press's animations take, as an app opening, before
+// the screen shows what it did. A test shortens it.
+var settle = time.Second
+
 // pairing is a device paired with a Bluetooth keyboard of the network.
 type pairing struct {
 	Device       string `json:"device"`
@@ -79,9 +83,11 @@ type (
 	}
 )
 
-// bluetoothDone is the result of a tool that did what it was asked.
+// bluetoothDone is the result of a tool that did what it was asked. A press
+// also has the device's screen as a picture, or Screen says why it has none.
 type bluetoothDone struct {
 	Device string `json:"device"`
+	Screen string `json:"screen,omitempty"`
 }
 
 func (d Device) bluetoothPair(ctx context.Context, _ *mcp.CallToolRequest, in bluetoothPairArgs) (*mcp.CallToolResult, any, error) {
@@ -117,22 +123,22 @@ func (d Device) bluetoothTap(ctx context.Context, _ *mcp.CallToolRequest, in blu
 	down := control.Input{Touch: &control.Touch{X: x, Y: y, Down: true}}
 	up := control.Input{Touch: &control.Touch{X: x, Y: y}}
 	if in.Seconds == 0 {
-		return d.press(ctx, in.Device, down, up)
+		return d.pressed(ctx, in.Device, down, up)
 	}
 	// A long press needs the finger to stay down, so the lift waits.
-	if _, _, err := d.press(ctx, in.Device, down); err != nil {
+	if err := d.press(ctx, in.Device, down); err != nil {
 		return nil, nil, err
 	}
 	time.Sleep(time.Duration(in.Seconds * float64(time.Second)))
-	return d.press(ctx, in.Device, up)
+	return d.pressed(ctx, in.Device, up)
 }
 
 func (d Device) bluetoothSwipe(ctx context.Context, _ *mcp.CallToolRequest, in bluetoothSwipeArgs) (*mcp.CallToolResult, any, error) {
-	return d.press(ctx, in.Device, swipe(in)...)
+	return d.pressed(ctx, in.Device, swipe(in)...)
 }
 
 func (d Device) bluetoothType(ctx context.Context, _ *mcp.CallToolRequest, in bluetoothTypeArgs) (*mcp.CallToolResult, any, error) {
-	return d.press(ctx, in.Device, control.Input{Text: in.Text})
+	return d.pressed(ctx, in.Device, control.Input{Text: in.Text})
 }
 
 func (d Device) bluetoothKey(ctx context.Context, _ *mcp.CallToolRequest, in bluetoothKeyArgs) (*mcp.CallToolResult, any, error) {
@@ -140,22 +146,30 @@ func (d Device) bluetoothKey(ctx context.Context, _ *mcp.CallToolRequest, in blu
 	if err != nil {
 		return nil, nil, err
 	}
-	return d.press(ctx, in.Device, inputs...)
+	return d.pressed(ctx, in.Device, inputs...)
+}
+
+// pressed presses inputs on device, then gives the model its screen once it
+// has settled, so it sees what the press did.
+func (d Device) pressed(ctx context.Context, device string, inputs ...control.Input) (*mcp.CallToolResult, any, error) {
+	if err := d.press(ctx, device, inputs...); err != nil {
+		return nil, nil, err
+	}
+	time.Sleep(settle)
+	picture, why := d.look(ctx, device)
+	return pictured(bluetoothDone{Device: device, Screen: why}, picture)
 }
 
 // press presses inputs on device through its Bluetooth keyboard, once this
 // device is unlocked and the keyboard is online.
-func (d Device) press(ctx context.Context, device string, inputs ...control.Input) (*mcp.CallToolResult, any, error) {
+func (d Device) press(ctx context.Context, device string, inputs ...control.Input) error {
 	if err := d.unlocked(ctx); err != nil {
-		return nil, nil, err
+		return err
 	}
 	if err := d.paired(ctx, device); err != nil {
-		return nil, nil, err
+		return err
 	}
-	if err := d.Bluetooth.Press(ctx, device, inputs); err != nil {
-		return nil, nil, err
-	}
-	return nil, bluetoothDone{Device: device}, nil
+	return d.Bluetooth.Press(ctx, device, inputs)
 }
 
 // paired fails unless a keyboard of the network that is online is paired

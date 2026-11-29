@@ -29,6 +29,11 @@ type watch struct {
 	ended chan struct{} // closed once it ends, after why is set
 	why   error         // why it ended, or nil when the device stopped showing
 	end   sync.Once
+	ssrc  uint32 // its track's, set before shown closes
+
+	mu      sync.Mutex
+	key     []byte        // the newest key frame, for Picture
+	keyCame chan struct{} // closed, and replaced, at each key frame
 }
 
 // Watch starts watching device's screen, replacing an earlier watch of it:
@@ -72,7 +77,7 @@ func (s *Screen) watch(ctx context.Context, device string, size int) (*watch, er
 		pc.Close()
 		return nil, err
 	}
-	w := &watch{pc: pc, shown: make(chan struct{}), ended: make(chan struct{})}
+	w := &watch{pc: pc, shown: make(chan struct{}), ended: make(chan struct{}), keyCame: make(chan struct{})}
 	pc.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) { s.receive(device, w, track) })
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		switch state {
@@ -162,7 +167,8 @@ func (s *Screen) offer(ctx context.Context, device string, size int, pc *webrtc.
 // recovers.
 func (s *Screen) receive(device string, w *watch, track *webrtc.TrackRemote) {
 	pc := w.pc
-	lost := []rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(track.SSRC())}}
+	w.ssrc = uint32(track.SSRC())
+	lost := []rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: w.ssrc}}
 	pc.WriteRTCP(lost)
 	frames := newFrames(track.Codec().ClockRate)
 	var chain chain
@@ -184,6 +190,9 @@ func (s *Screen) receive(device string, w *watch, track *webrtc.TrackRemote) {
 				continue
 			}
 			s.shown(device, frame.Data)
+			if startsKeyFrame(frame.Data) {
+				w.keyFrame(frame.Data)
+			}
 			if !shown {
 				shown = true
 				close(w.shown)

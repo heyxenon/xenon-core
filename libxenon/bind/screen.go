@@ -74,6 +74,15 @@ func (x *Xenon) unwatchScreen(device string) {
 	}
 }
 
+// screenPicture is device's screen as it shows here now, for the tools.
+func (x *Xenon) screenPicture(ctx context.Context, device string) ([]byte, error) {
+	s, err := x.screenNow()
+	if err != nil {
+		return nil, err
+	}
+	return s.Picture(ctx, device)
+}
+
 // screenNow is this device's screen, once it has joined the network.
 func (x *Xenon) screenNow() (*screen.Screen, error) {
 	if _, err := x.node(); err != nil {

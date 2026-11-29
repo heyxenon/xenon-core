@@ -189,14 +189,26 @@ func (d Device) appToolResult(ctx context.Context, name string, args map[string]
 		return nil, nil, err
 	}
 	delete(got, "picture")
-	text, err := json.Marshal(got)
+	return withPicture(got, &mcp.ImageContent{MIMEType: picture.Type, Data: picture.Data})
+}
+
+// pictured is a Go tool's result, with picture, a JPEG, as an image when
+// there is one.
+func pictured(result any, picture []byte) (*mcp.CallToolResult, any, error) {
+	if picture == nil {
+		return nil, result, nil
+	}
+	return withPicture(result, &mcp.ImageContent{MIMEType: "image/jpeg", Data: picture})
+}
+
+// withPicture is result as text, then picture: one shape for every tool that
+// shows a screen.
+func withPicture(result any, picture *mcp.ImageContent) (*mcp.CallToolResult, any, error) {
+	text, err := json.Marshal(result)
 	if err != nil {
 		return nil, nil, err
 	}
-	return &mcp.CallToolResult{Content: []mcp.Content{
-		&mcp.TextContent{Text: string(text)},
-		&mcp.ImageContent{MIMEType: picture.Type, Data: picture.Data},
-	}}, nil, nil
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(text)}, picture}}, nil, nil
 }
 
 // unlisted keeps files.ReceiveTool out of every tool list, so no model is

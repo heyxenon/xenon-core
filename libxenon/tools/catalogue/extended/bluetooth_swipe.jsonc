@@ -1,6 +1,6 @@
 // Runs in Go, in bluetooth.go.
 {
-  "description": "Swipe on a device paired by Bluetooth from one place to another, 0 to 1000 across and down.",
+  "description": "Swipe on a device paired by Bluetooth from one place to another, 0 to 1000 across and down. Then returns its screen, as bluetooth_tap does.",
   "inputSchema": {
     "type": "object",
     "properties": {

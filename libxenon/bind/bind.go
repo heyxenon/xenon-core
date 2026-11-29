@@ -138,6 +138,7 @@ func New(settings string, host Host) (*Xenon, error) {
 			StopShowing: x.stopShowing,
 			Watch:       x.watchScreen,
 			Unwatch:     x.unwatchScreen,
+			Picture:     x.screenPicture,
 		},
 		Bluetooth: tools.Bluetooth{
 			Pair:   x.pairKeyboard,

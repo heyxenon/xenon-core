@@ -61,6 +61,7 @@ the devices: who is watching, WebRTC, the network.
 | `Watch(ctx, device, size)` | watch.go | watcher app, `call("watch")` | a connection to device's screen, saying the largest picture this device shows; a second Watch of it replaces the first |
 | `WatchShown(ctx, device, size)` | watch.go | the tool share_screen | `Watch`, returning once the first frame shows, or with why the watch ended first |
 | `Unwatch(device)` | watch.go | watcher app, `call("unwatch")` | closes that connection |
+| `Picture(ctx, device)` | picture.go | the tools share_screen and `bluetooth_*` | asks device for a key frame and decodes it in Go (hi264), as a JPEG at most 1024 on its long side, quality 70; "not shown" when this device doesn't watch it |
 | `offer` | watch.go | `Watch` | `POST /screen` with the offer, sets the answer; 20 s for a device that can't be reached |
 | `receive` | watch.go | WebRTC, on the track | rebuilds frames from packets to `shown`, each as soon as its last packet is in; asks for a key frame after a gap |
 | `unwatched` | watch.go | the connection closing or failing | forgets it and tells the app "unwatched", saying why when it failed |

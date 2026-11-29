@@ -14,6 +14,7 @@ import (
 // The Bluetooth tools press only on a device whose keyboard is online, and
 // not while this device is locked.
 func TestBluetoothPressesOnlyWhenPaired(t *testing.T) {
+	settle = 0
 	phone := &fakeDevice{state: network.State{BuddyFor: []string{"tv"}, LinkedTo: "tv", ControlledBy: "phone"}}
 	mac := &fakeDevice{state: network.State{BuddyFor: []string{"ipad"}}}
 	session := fakeNetwork(t, []string{"phone", "mac"}, map[string]*fakeDevice{"phone": phone, "mac": mac})
@@ -33,6 +34,29 @@ func TestBluetoothPressesOnlyWhenPaired(t *testing.T) {
 	}
 	if want := []string{"press on tv", "press on ipad"}; !slices.Equal(phone.done(), want) {
 		t.Errorf("the phone did %v, want %v", phone.done(), want)
+	}
+}
+
+// A press shows the model the pressed device's screen when this device
+// shows it, and says so when it doesn't.
+func TestBluetoothPressShowsScreen(t *testing.T) {
+	settle = 0
+	phone := &fakeDevice{state: network.State{BuddyFor: []string{"tv", "ipad"}}, pictures: map[string][]byte{"tv": {0xff, 0xd8}}}
+	session := fakeNetwork(t, []string{"phone"}, map[string]*fakeDevice{"phone": phone})
+
+	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "bluetooth_key", Arguments: map[string]any{"device": "tv", "key": "home"}})
+	if err != nil || res.IsError || len(res.Content) != 2 {
+		t.Fatal(err, res)
+	}
+	if picture, ok := res.Content[1].(*mcp.ImageContent); !ok || picture.MIMEType != "image/jpeg" {
+		t.Errorf("the tv's press gave %v", res.Content[1])
+	}
+	res, err = session.CallTool(t.Context(), &mcp.CallToolParams{Name: "bluetooth_key", Arguments: map[string]any{"device": "ipad", "key": "home"}})
+	if err != nil || res.IsError {
+		t.Fatal(err, res)
+	}
+	if got := firstText(res); got != `{"device":"ipad","screen":"not shown"}` {
+		t.Errorf("the ipad's press gave %s", got)
 	}
 }
 

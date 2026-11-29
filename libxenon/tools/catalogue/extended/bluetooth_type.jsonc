@@ -1,6 +1,6 @@
 // Runs in Go, in bluetooth.go.
 {
-  "description": "Type text on a device paired by Bluetooth, into the field that has focus there, as a US keyboard types it.",
+  "description": "Type text on a device paired by Bluetooth, into the field that has focus there, as a US keyboard types it. Then returns its screen, as bluetooth_tap does.",
   "inputSchema": {
     "type": "object",
     "properties": {

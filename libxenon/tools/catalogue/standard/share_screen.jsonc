@@ -1,6 +1,6 @@
 // Runs in Go, in screens.go.
 {
-  "description": "Show a device's screen live on another device, such as the Mac's on the TV: device is the screen and on is where it shows, each this device by default. control takes control of it too; stop ends it.",
+  "description": "Show a device's screen live on another device, such as the Mac's on the TV: device is the screen and on is where it shows, each this device by default. control takes control of it too; stop ends it. A screen shown on this device comes back as a picture.",
   "inputSchema": {
     "type": "object",
     "properties": {

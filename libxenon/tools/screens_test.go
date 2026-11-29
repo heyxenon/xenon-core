@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"testing"
@@ -15,8 +16,9 @@ import (
 // fakeDevice is one device of a network of tool servers in the test, which
 // notes what its tools asked of it.
 type fakeDevice struct {
-	locked bool
-	state  network.State // its own, which says whose keyboard it is
+	locked   bool
+	state    network.State     // its own, which says whose keyboard it is
+	pictures map[string][]byte // the screens it shows, by device
 
 	mu  sync.Mutex
 	did []string
@@ -67,6 +69,12 @@ func fakeNetwork(t *testing.T, names []string, devices map[string]*fakeDevice) *
 					return nil
 				},
 				Unwatch: func(device string) { f.note("unwatch " + device) },
+				Picture: func(_ context.Context, device string) ([]byte, error) {
+					if f.pictures[device] == nil {
+						return nil, errors.New("not shown")
+					}
+					return f.pictures[device], nil
+				},
 			},
 			Bluetooth: Bluetooth{
 				Press: func(_ context.Context, device string, inputs []control.Input) error {

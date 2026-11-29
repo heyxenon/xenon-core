@@ -1,6 +1,6 @@
 // Runs in Go, in bluetooth.go.
 {
-  "description": "Tap a place on a device paired by Bluetooth, 0 to 1000 across and down; seconds holds it for a long press.",
+  "description": "Tap a place on a device paired by Bluetooth, 0 to 1000 across and down; seconds holds it for a long press. Then returns a picture of its screen, when it shows on this device; screen \"not shown\" means it doesn't: show it here with share_screen, and ask the person to start Show this screen on it.",
   "inputSchema": {
     "type": "object",
     "properties": {

@@ -143,6 +143,9 @@ network as its Bluetooth keyboard, mouse and touchscreen, then presses on it, wi
 | `bluetooth_key` | `device`, `key` | each modifier and the key down, then up in reverse, e.g. `ctrl+a` |
 | `bluetooth_forget` | `device`, `via`? | `Buddy.Forget`, here or on `via` |
 
+- Each press then returns the device's screen as a picture, one second later, when this device
+  watches it (`screen.Picture`), so the model can act, look and act again; otherwise `"screen":
+  "not shown"`, and the model shows it with `share_screen` and asks the person to start Show there.
 - Pressing asks no one: the device is the same person's, and the pairing was accepted on both.
 - None of them but `bluetooth_status` runs while the device the model runs on is locked.
 - Pressing takes control of the device through `Controller.Control`, as a person does, unless this
