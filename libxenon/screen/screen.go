@@ -29,7 +29,8 @@ type Screen struct {
 	// tunes or stops its capture and encoder as watchers come and go and the
 	// network allows,
 	// "keyframe" asks it for a whole picture after a watcher lost one,
-	// "watchers" {"devices":["mac"]} says who watches this screen now, and
+	// "watchers" {"devices":["My Mac"]} says who watches this screen now, by
+	// label, and
 	// "unwatched" {"device":"s26"} says a screen this device watched has
 	// ended, with "error" when s26 stopped answering.
 	told func(topic string, v any)

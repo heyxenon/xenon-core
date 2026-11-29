@@ -73,7 +73,7 @@ the devices: who is watching, WebRTC, the network.
 | `"encode"` `{"on":…,"bitrate":…,"size":…}` | Go → app | on: start capturing (Android: Accessibility screenshots, or its capture prompt) and encoding, or retune to a new bitrate and size; off: stop both |
 | `ShareFrame(frame, micros)` | app → Go | each encoded frame while encoding |
 | `"keyframe"` | Go → app | make the next frame a key frame |
-| `"watchers"` `{"devices":[…]}` | Go → app | who watches this screen now, sorted: show "Showing this phone on mac" with Stop while any does |
+| `"watchers"` `{"devices":[…]}` | Go → app | who watches this screen now, by label and sorted: show "Showing this phone on My Mac" with Stop while any does |
 | `call("stopShowing", {})` | app → Go | that Stop: ends every watch |
 | `call("stopShowing", {"why"})` | app → Go | capturing failed, e.g. without Screen Recording: ends every watch, and each watcher hears why |
 | `call("watch", {"device","size"})` / `call("unwatch", {"device"})` | app → Go | open and close another device's screen; `size` is the long side of the largest picture this device shows, in pixels |
