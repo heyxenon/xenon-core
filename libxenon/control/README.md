@@ -106,14 +106,15 @@ The Bluetooth keyboard, mouse and touch part; treat it like vendor code. The des
 | | `true, ios` | absolute pointer (AssistiveTouch) |
 | | `false, ios` | mouse, 302×537 units across the screen (Android 352×764) |
 | `hand.pointed(x, y, buttons)` | finger: `0.5, 0.25, 1` | touch id 4, `[3 0x00 0x40 0x00 0x20]` (down at 16384, 8192 of 32767) |
-| | pointer: `0.5, 0.25, 1` | pointer id 5: `[0 0x00 0x40 0x00 0x20 0]` to move there, then `[1 …]` to press, 80 ms after each. An iPhone presses and lets go where the pointer already is, so a press or a lift always moves first. |
-| | pointer held, to `0.5, 0.27` | glides there in steps of at most 256 units, 8 ms apart: `[1 0x00 0x40 0xda 0x20 0]` … `[1 0x00 0x40 0x8f 0x22 0]`. A held pointer that jumps taps or flings instead of dragging. |
+| | pointer: `0.5, 0.25, 1` | pointer id 5: `[0 0x00 0x40 0x00 0x20 0]` to move there, 80 ms, then `[1 …]` to press, 8 ms. An iPhone presses and lets go where the pointer already is, so a press or a lift always moves first, and a press that rests before it moves doesn't drag. |
+| | pointer: where it is, as it is | nothing: an iPhone scrolls only by wheel turns close together, so nothing goes between them |
+| | pointer held, to `0.5, 0.27` | glides there in steps of at most 256 units, 8 ms apart: `[1 0x00 0x40 0xda 0x20 0]` … `[1 0x00 0x40 0x8f 0x22 0]`. A held pointer that jumps doesn't drag as a finger does. |
 | | mouse: `0.5, 0.25, 1` | 50 × `[0 -127 -127 0]` to the corner, 8 steps like `[0 19 17 0]` to 151, 134, then `[1 0 0 0]` left down |
 | `hand.wheeled(pixels)` | `-100` | mouse id 2, `[buttons 0 0 -2]`: 2 notches down, 40 pixels a notch, the rest kept for next time |
 | | pointer: `-100` | pointer id 5, `[buttons x x y y 2]`: an iPhone scrolls only by the wheel of the pointer it shows, and its content follows the wheel, so the sign flips |
 | `hand.released()` | — | `cleared`, plus lifting the finger or pointer if it's down |
 | `cleared` | — | everything up: keyboard, mouse buttons, media |
-| waits | — | 15 ms after each key, 1 s after connecting, 8 ms per mouse or held pointer step, 80 ms per other pointer report. Shorter waits drop input. |
+| waits | — | 15 ms after each key, 1 s after connecting, 8 ms per mouse step, held pointer step or pointer press, 80 ms per other pointer report. Shorter waits drop input. |
 
 A keyboard report is 8 bytes: `[modifiers, 0, up to six keys]`.
 - Modifier bits: 1 is Ctrl, 2 Shift, 4 Alt, 8 Cmd.
