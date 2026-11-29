@@ -108,7 +108,8 @@
     "share": {
         "failed": "Este celular no pudo enviar su pantalla, así que dejó de compartirla.",
         "screen": "Compartir esta pantalla",
-        "screen_about": "Tus otros dispositivos pueden verla."
+        "screen_about": "Tus otros dispositivos pueden verla.",
+        "screen_recording_off": "La grabación de pantalla está desactivada para xenon."
     },
     "asks": {
         "channel": "Solicitudes para ver",
@@ -210,8 +211,6 @@
         "location": "Ubicación",
         "location_about": "Permite que xenon sepa dónde está este iPhone.",
         "may_use_computer": "Lo que xenon puede usar en esta computadora",
-        "may_use_iphone": "Lo que xenon puede usar en este iPhone",
-        "may_use_mac": "Lo que xenon puede usar en esta Mac",
         "may_use_phone": "Lo que xenon puede usar en este celular",
         "notices": "Acceso a notificaciones",
         "notices_about": "Permite que xenon lea tus notificaciones y actúe sobre ellas.",
