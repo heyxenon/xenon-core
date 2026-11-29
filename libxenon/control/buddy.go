@@ -26,7 +26,8 @@ type Op struct {
 	Reports    []Report `json:"reports"`
 }
 
-// Buddy is this device as other devices' Bluetooth keyboard and mouse.
+// Buddy is this device as other devices' Bluetooth keyboard and mouse, and
+// as the device others press on.
 type Buddy struct {
 	node  *network.Node
 	db    *gorm.DB // whom it is paired with, kept across restarts
@@ -38,6 +39,10 @@ type Buddy struct {
 	hand hand // on the linked device
 	// unlinks once nothing was pressed for idleLink
 	idle *time.Timer
+
+	// stopMu guards stopServing apart from mu, which a long press holds.
+	stopMu      sync.Mutex
+	stopServing context.CancelFunc // ends the control served now; nil when none is
 }
 
 // pairing is one device this device is the buddy of.
@@ -48,7 +53,7 @@ type pairing struct {
 
 // NewBuddy is node's buddy, remembering in <dir>/control.db whom it is paired
 // with. radio has the app's Bluetooth do an op and self has the app press on
-// this device; each returns when it is done.
+// this device, each returning when it is done.
 func NewBuddy(node *network.Node, dir string, radio func(Op) error, self func(Input) error) (*Buddy, error) {
 	db, err := sqlite.Open(filepath.Join(dir, "control.db"))
 	if err != nil {

@@ -20,15 +20,12 @@ func TestControl(t *testing.T) {
 	control := networktest.Control(t)
 	pressed := make(chan Input, 10)
 	target := networktest.Join(t, control, "target")
-	buddy, err := NewBuddy(target, t.TempDir(), nil, func(in Input) error {
+	buddy := pressingOn(t, target, func(in Input) error {
 		if in != (Input{}) { // an empty one only checks it can press
 			pressed <- in
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	serveOn(t, target, buddy)
 	target.SetState(func(s *network.State) { s.Presses = true })
 	ended := make(chan string, 1)
@@ -77,6 +74,33 @@ func TestControl(t *testing.T) {
 	}
 }
 
+// Another device takes control with no one asked, and the person at the
+// target can end it from there.
+func TestControlStartsAtOnceAndStopsFromTheTarget(t *testing.T) {
+	control := networktest.Control(t)
+	node := networktest.Join(t, control, "target")
+	target := pressingOn(t, node, func(Input) error { return nil })
+	serveOn(t, node, target)
+	node.SetState(func(s *network.State) { s.Presses = true })
+	ended := make(chan string, 1)
+	first := controller(t, networktest.Join(t, control, "first"), func(device string) { ended <- device })
+
+	if err := first.Control(context.Background(), "target"); err != nil {
+		t.Fatal(err)
+	}
+	target.StopControl()
+	select {
+	case <-ended:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the controller never heard control end")
+	}
+	for deadline := time.Now().Add(20 * time.Second); first.node.StateOf("target").ControlledBy != ""; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the controller still hears the target is controlled")
+		}
+	}
+}
+
 // A device presses on itself with no socket, as its own controller, and holds
 // itself against others while it does.
 func TestControlItself(t *testing.T) {
@@ -117,10 +141,7 @@ func TestControlItself(t *testing.T) {
 func TestControlFallsBackToBuddy(t *testing.T) {
 	control := networktest.Control(t)
 	target := networktest.Join(t, control, "target")
-	off, err := NewBuddy(target, t.TempDir(), nil, func(Input) error { return errors.New("off") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	off := pressingOn(t, target, func(Input) error { return errors.New("off") })
 	serveOn(t, target, off)
 	target.SetState(func(s *network.State) { s.Presses = true })
 	helper := networktest.Join(t, control, "helper")
@@ -301,6 +322,15 @@ func controller(t *testing.T, node *network.Node, ended func(string)) *Controlle
 		t.Fatal(err)
 	}
 	return NewController(node, buddy, ended)
+}
+
+// pressingOn is node's buddy pressing on itself with self.
+func pressingOn(t *testing.T, node *network.Node, self func(Input) error) *Buddy {
+	b, err := NewBuddy(node, t.TempDir(), nil, self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 func take(t *testing.T, pressed chan Input, what string) Input {

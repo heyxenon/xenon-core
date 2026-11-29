@@ -53,7 +53,8 @@ func (c *Controller) Control(ctx context.Context, target string) error {
 		return fmt.Errorf("nothing can press on %s now", target)
 	}
 	for _, to := range tries {
-		if err = c.start(ctx, target, to); err == nil {
+		err = c.start(ctx, target, to)
+		if err == nil {
 			return nil
 		}
 	}
@@ -105,6 +106,13 @@ func (c *Controller) Press(ctx context.Context, target string, in Input) error {
 		return fmt.Errorf("this device isn't controlling %s", target)
 	}
 	return wsjson.Write(ctx, conn, in)
+}
+
+// Controls reports whether this device presses on target now.
+func (c *Controller) Controls(target string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.conns[target] != nil || c.selfPresses[target] != nil
 }
 
 // Release stops pressing on target; the device pressing lets go of

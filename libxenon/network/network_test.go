@@ -114,13 +114,13 @@ func TestOwnChangeReachesOnPeers(t *testing.T) {
 	calls := make(chan bool, 10)
 	one.OnPeers(func([]Peer) { calls <- true })
 	<-calls // the first list
-	one.SetState(func(s *State) { s.Sharing = true })
+	one.SetState(func(s *State) { s.Presses = true })
 	select {
 	case <-calls:
 	case <-time.After(10 * time.Second):
 		t.Fatal("OnPeers never heard this device's own change")
 	}
-	one.SetState(func(s *State) { s.Sharing = true }) // the same again: nothing to tell
+	one.SetState(func(s *State) { s.Presses = true }) // the same again: nothing to tell
 	select {
 	case <-calls:
 		t.Fatal("OnPeers was called for a change that changed nothing")

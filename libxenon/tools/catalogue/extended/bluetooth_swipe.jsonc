@@ -1,0 +1,17 @@
+// Runs in Go, in bluetooth.go.
+{
+  "description": "Swipe on a device paired by Bluetooth from one place to another, 0 to 1000 across and down.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "device": {"type": "string", "description": "The paired device, as bluetooth_status lists it."},
+      "from_x": {"type": "integer", "description": "Where it starts, 0 to 1000 across.", "minimum": 0, "maximum": 1000},
+      "from_y": {"type": "integer", "description": "Where it starts, 0 to 1000 down.", "minimum": 0, "maximum": 1000},
+      "to_x": {"type": "integer", "description": "Where it ends, 0 to 1000 across.", "minimum": 0, "maximum": 1000},
+      "to_y": {"type": "integer", "description": "Where it ends, 0 to 1000 down.", "minimum": 0, "maximum": 1000},
+    },
+    "required": ["device", "from_x", "from_y", "to_x", "to_y"],
+    "additionalProperties": false,
+  },
+  "platforms": ["android", "macos"],
+}

@@ -2,6 +2,7 @@ package bind
 
 import (
 	"context"
+	"time"
 
 	"github.com/heyxenon/xenon/libxenon/control"
 )
@@ -26,6 +27,87 @@ func controlCall(ctx context.Context, name string, buddy *control.Buddy, control
 		})
 	case "release": // e.g. {"target":"iphone"}
 		return with(func(a struct{ Target string }) error { controller.Release(a.Target); return nil })
+	case "stopControl": // {}; ends the control of this device by the one pressing on it now
+		return with(func(struct{}) error { buddy.StopControl(); return nil })
 	}
 	return nil
+}
+
+// toolIdle is how long the tools keep control of a device after their last
+// press, so presses in a row don't connect Bluetooth again each time.
+const toolIdle = 2 * time.Minute
+
+// pairKeyboard pairs this device, or via, as device's Bluetooth keyboard
+// for the tool bluetooth_pair.
+func (x *Xenon) pairKeyboard(ctx context.Context, device, name, via string) error {
+	buddy, _, err := x.controlNow()
+	if err != nil {
+		return err
+	}
+	return buddy.Pair(ctx, device, name, via)
+}
+
+// forgetKeyboard unpairs device's Bluetooth keyboard for the tool
+// bluetooth_forget.
+func (x *Xenon) forgetKeyboard(ctx context.Context, device, via string) error {
+	buddy, _, err := x.controlNow()
+	if err != nil {
+		return err
+	}
+	return buddy.Forget(ctx, device, via)
+}
+
+// pressForTool presses inputs on device for the bluetooth tools, taking
+// control of it first when this device doesn't have it.
+func (x *Xenon) pressForTool(ctx context.Context, device string, inputs []control.Input) error {
+	_, controller, err := x.controlNow()
+	if err != nil {
+		return err
+	}
+	tookIt := false
+	if !controller.Controls(device) {
+		if err := controller.Control(ctx, device); err != nil {
+			return err
+		}
+		tookIt = true
+	}
+	x.keepToolControl(device, tookIt)
+	for _, in := range inputs {
+		if err := controller.Press(ctx, device, in); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// keepToolControl lets go of device toolIdle after the tools last pressed on
+// it, when the tools took control of it rather than the person.
+func (x *Xenon) keepToolControl(device string, tookIt bool) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if idle := x.toolControls[device]; idle != nil {
+		idle.Reset(toolIdle)
+		return
+	}
+	if !tookIt {
+		return
+	}
+	x.toolControls[device] = time.AfterFunc(toolIdle, func() {
+		x.mu.Lock()
+		delete(x.toolControls, device)
+		controller := x.controller
+		x.mu.Unlock()
+		controller.Release(device)
+	})
+}
+
+// controlNow is this device's buddy and controller, once it has joined the
+// network.
+func (x *Xenon) controlNow() (*control.Buddy, *control.Controller, error) {
+	if _, err := x.node(); err != nil {
+		return nil, nil, err
+	}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.buddy, x.controller, nil
 }

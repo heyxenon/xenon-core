@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -46,7 +47,7 @@ func TestToolsOnAnotherDevice(t *testing.T) {
 	for i, tl := range listed.Tools {
 		names[i] = tl.Name
 	}
-	if !slices.Equal(names, []string{"delete_skill", "device_state", "devices", "list_files", "list_skills", "read_skill", "screen", "send_files", "use_device", "write_skill"}) {
+	if !slices.Equal(names, []string{"bluetooth_forget", "bluetooth_key", "bluetooth_pair", "bluetooth_status", "bluetooth_swipe", "bluetooth_tap", "bluetooth_type", "delete_skill", "device_state", "devices", "list_files", "list_skills", "read_skill", "screen", "send_files", "share_screen", "use_device", "write_skill"}) {
 		t.Errorf("the phone lists %v", names)
 	}
 	if tl := listed.Tools[0]; tl.Description == "" || tl.InputSchema == nil {
@@ -108,9 +109,11 @@ func phoneApp(name string) string {
 type member struct {
 	app
 	control *testcontrol.Server
+	told    sync.Map // the last body of each topic it was told
 }
 
 func (m *member) Event(topic, body string) {
+	m.told.Store(topic, body)
 	if topic == "link" {
 		var shown struct{ Link string }
 		json.Unmarshal([]byte(body), &shown)

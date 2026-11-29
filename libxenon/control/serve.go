@@ -88,6 +88,12 @@ func (b *Buddy) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer b.letGo(target)
+	// Stoppable before the controller hears it has control, so a stop that
+	// comes at once isn't missed.
+	ctx, stop := context.WithCancel(r.Context())
+	defer stop()
+	b.serving(stop)
+	defer b.serving(nil)
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -109,10 +115,10 @@ func (b *Buddy) serve(w http.ResponseWriter, r *http.Request) {
 	}()
 	defer func() { close(inputs); <-pressed }()
 
-	go keepAlive(r.Context(), conn)
+	go keepAlive(ctx, conn)
 	for {
 		var in Input
-		if wsjson.Read(r.Context(), conn, &in) != nil {
+		if wsjson.Read(ctx, conn, &in) != nil {
 			return
 		}
 		select {
@@ -124,6 +130,24 @@ func (b *Buddy) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 var errBusy = errors.New("Another device is pressing here now.")
+
+// StopControl ends the control of the device pressing here now, as the
+// person on this device asks.
+func (b *Buddy) StopControl() {
+	b.stopMu.Lock()
+	stop := b.stopServing
+	b.stopMu.Unlock()
+	if stop != nil {
+		stop()
+	}
+}
+
+// serving keeps how to end the control served now, or nil once it ended.
+func (b *Buddy) serving(stop context.CancelFunc) {
+	b.stopMu.Lock()
+	defer b.stopMu.Unlock()
+	b.stopServing = stop
+}
 
 // open makes controller the one pressing here and readies pressing on target:
 // this device itself, or one it is the Bluetooth keyboard of. An empty Input

@@ -3,44 +3,59 @@ package screen
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"net"
 	"net/http"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/pion/rtp"
+	"github.com/pion/webrtc/v4"
+	"github.com/pion/webrtc/v4/pkg/media"
 	"tailscale.com/tstest/integration/testcontrol"
 
+	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/network/networktest"
 )
 
 // One device shares its screen and another watches it over the network, on a
 // control server inside the test: the watcher gets the frames the sharer's
-// app encodes, and the sharer stops encoding once nobody watches.
+// app encodes, the sharer's app hears who watches, and the sharer stops
+// encoding once nobody watches.
 func TestShareAndWatch(t *testing.T) {
+	idleShare = 100 * time.Millisecond
 	control := networktest.Control(t)
-	asked := make(chan string, 10)
-	sharer := start(t, control, "sharer", func(topic string, v any) { asked <- topic }, nil)
+	told := make(chan news, 10)
+	sharer, _ := start(t, control, "sharer", func(topic string, v any) { told <- news{topic, v} }, nil)
 	frames := make(chan []byte, 10)
-	watcher := start(t, control, "watcher", func(string, any) {}, func(_ string, frame []byte) { frames <- frame })
+	watcher, _ := start(t, control, "watcher", func(string, any) {}, func(_ string, frame []byte) { frames <- frame })
 
-	sharer.Share(true)
-	if err := watcher.Watch(context.Background(), "sharer"); err != nil {
+	if err := watcher.Watch(context.Background(), "sharer", 1920); err != nil {
 		t.Fatal(err)
 	}
-	if topic := wait(t, asked, "the sharer to be asked to encode"); topic != "encode" {
-		t.Fatalf("the sharer was asked to %q", topic)
+	if got := fmt.Sprint(waitFor(t, told, "watchers")); got != "map[devices:[watcher]]" {
+		t.Fatalf("the sharer's app heard watchers %s", got)
 	}
-	idr := []byte{0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21, 0xa0}
+	if got := waitFor(t, told, "encode"); got != (encoding{On: true, Bitrate: startBitrate, Size: 1920}) {
+		t.Fatalf("the sharer's app heard encode %+v", got)
+	}
+	picture := []byte{0x65, 0x88, 0x84, 0x21, 0xa0}
+	key := append([]byte{0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1f, 0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80, 0, 0, 0, 1}, picture...) // SPS, PPS, key frame
 	timeout := time.After(20 * time.Second)
 	for micros := int64(0); ; micros += 33_000 {
-		sharer.Frame(idr, micros)
+		sharer.Frame(key, micros)
 		select {
 		case frame := <-frames:
-			if !bytes.Contains(frame, idr[4:]) {
+			if !bytes.Contains(frame, picture) {
 				t.Fatalf("the watcher got %x", frame)
 			}
-			watcher.Unwatch("sharer")
-			for topic := ""; topic != "encode"; {
-				topic = wait(t, asked, "the sharer to stop encoding")
+			sharer.StopShowing()
+			if got := fmt.Sprint(waitFor(t, told, "watchers")); got != "map[devices:[]]" {
+				t.Fatalf("after stopping, the sharer's app heard watchers %s", got)
+			}
+			if got := waitFor(t, told, "encode"); got != (encoding{}) {
+				t.Fatalf("after stopping, the sharer's app heard encode %+v", got)
 			}
 			return
 		case <-timeout:
@@ -50,72 +65,146 @@ func TestShareAndWatch(t *testing.T) {
 	}
 }
 
-// Watching a device that isn't sharing asks its app to share, and the watch
-// waits for the answer: refused, it says so; allowed, the watch goes on.
-func TestWatchAsks(t *testing.T) {
+// A screen streamed for seconds over a link that loses one packet in 50
+// stays whole and keeps a sound bitrate: lost packets are resent in time,
+// and not taken for a link too slow.
+func TestLosingLink(t *testing.T) {
 	control := networktest.Control(t)
-	asked := make(chan any, 10)
-	sharer := start(t, control, "sharer", func(topic string, v any) {
-		if topic == "asked" {
-			asked <- v
+	var bitrate atomic.Int64
+	bitrate.Store(startBitrate)
+	asked := make(chan struct{}, 1)
+	sharer, _ := startLosing(t, control, "sharer", 50, func(topic string, v any) {
+		switch topic {
+		case "encode":
+			bitrate.Store(int64(v.(encoding).Bitrate))
+		case "keyframe":
+			select {
+			case asked <- struct{}{}:
+			default:
+			}
 		}
 	}, nil)
-	watcher := start(t, control, "watcher", func(string, any) {}, func(string, []byte) {})
+	var shown atomic.Int64
+	watcher, _ := start(t, control, "watcher", func(string, any) {}, func(string, []byte) { shown.Add(1) })
+	if err := watcher.Watch(context.Background(), "sharer", 0); err != nil {
+		t.Fatal(err)
+	}
+	<-asked // the first ask comes once connected
 
-	for _, allow := range []bool{false, true} {
-		watched := make(chan error, 1)
-		go func() { watched <- watcher.Watch(context.Background(), "sharer") }()
+	const frames = 300 // 10 s at 30 a second
+	for i := range frames {
+		key := i == 0
 		select {
-		case v := <-asked:
-			if v.(map[string]string)["device"] != "watcher" {
-				t.Fatalf("the sharer was asked for %v", v)
+		case <-asked:
+			key = true
+		default:
+		}
+		sharer.Frame(encoded(int(bitrate.Load()), key), int64(i)*33_333)
+		time.Sleep(33 * time.Millisecond)
+	}
+	time.Sleep(time.Second)
+	if got := shown.Load(); got < frames*9/10 {
+		t.Errorf("the watcher saw %d of %d frames", got, frames)
+	}
+	// A busy machine lowers the estimate too; unrepaired loss sinks it to the floor.
+	if got := bitrate.Load(); got < 4*minBitrate {
+		t.Errorf("the bitrate fell to %d", got)
+	}
+}
+
+// encoded is a frame as an encoder aiming at bitrate makes it, in four
+// slices: a key frame worth a quarter second, any other a thirtieth.
+func encoded(bitrate int, key bool) []byte {
+	size, unit := bitrate/8/30/4, byte(0x41)
+	var frame []byte
+	if key {
+		size, unit = bitrate/8/4/4, 0x65
+		frame = []byte{0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1f, 0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80} // SPS, PPS
+	}
+	for range 4 {
+		frame = append(frame, 0, 0, 0, 1, unit)
+		frame = append(frame, bytes.Repeat([]byte{0x88}, size)...)
+	}
+	return frame
+}
+
+// A watcher that drops off the network without a word, as when its app is
+// killed, stops counting within seconds, so the sharer stops capturing.
+func TestWatcherDropsOff(t *testing.T) {
+	control := networktest.Control(t)
+	told := make(chan news, 10)
+	start(t, control, "sharer", func(topic string, v any) { told <- news{topic, v} }, nil)
+	watcher, node := start(t, control, "watcher", func(string, any) {}, func(string, []byte) {})
+	if err := watcher.Watch(context.Background(), "sharer", 0); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, told, "watchers")
+	node.Close() // its connection stays open, unheard
+	if got := fmt.Sprint(waitFor(t, told, "watchers")); got != "map[devices:[]]" {
+		t.Fatalf("after the watcher dropped off, the sharer's app heard watchers %s", got)
+	}
+}
+
+// A watcher of a still screen sees it at once and sees its latest change,
+// though the sharer's app sends a frame only when the screen changes or when
+// asked for a key frame.
+func TestStillScreen(t *testing.T) {
+	control := networktest.Control(t)
+	asked := make(chan struct{}, 10)
+	sharer, _ := start(t, control, "sharer", func(topic string, _ any) {
+		if topic == "keyframe" {
+			asked <- struct{}{}
+		}
+	}, nil)
+	frames := make(chan []byte, 10)
+	watcher, _ := start(t, control, "watcher", func(string, any) {}, func(_ string, frame []byte) { frames <- frame })
+	if err := watcher.Watch(context.Background(), "sharer", 0); err != nil {
+		t.Fatal(err)
+	}
+	micros := int64(0)
+	send := func(last byte) {
+		micros += 33_000
+		sharer.Frame([]byte{0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1f, 0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80, 0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21, last}, micros) // SPS, PPS, key frame
+	}
+	timeout := time.After(20 * time.Second)
+	for shown := false; !shown; {
+		select {
+		case <-asked:
+			send(0xa0)
+		case <-frames:
+			shown = true
+		case <-timeout:
+			t.Fatal("the watcher never saw the still screen")
+		}
+	}
+	send(0xa1) // the screen changes once, then stays still
+	timeout = time.After(2 * time.Second)
+	for {
+		select {
+		case <-asked:
+		case frame := <-frames:
+			if frame[len(frame)-1] == 0xa1 {
+				return
 			}
-		case <-time.After(20 * time.Second):
-			t.Fatal("the sharer was never asked")
-		}
-		sharer.Share(allow)
-		err := <-watched
-		if allow && err != nil {
-			t.Fatalf("an allowed watch failed: %v", err)
-		}
-		if !allow && (err == nil || err.Error() != "It didn't share its screen.") {
-			t.Fatalf("a refused watch was told %v", err)
+		case <-timeout:
+			t.Fatal("the watcher didn't see the screen's latest change")
 		}
 	}
 }
 
-// An ask nobody answers is taken back from the app once the last watcher
-// waiting on it gives up, not before.
-func TestUnasked(t *testing.T) {
-	told := make(chan string, 10)
-	sharer := start(t, networktest.Control(t), "sharer", func(topic string, v any) { told <- topic }, nil)
-	first, stop := context.WithCancel(context.Background())
-	stop()
-	second, stopSecond := context.WithCancel(context.Background())
-	gaveUp := make(chan bool)
-	go func() { gaveUp <- sharer.ask(second, "mac") }()
-	if topic := wait(t, told, "the second ask"); topic != "asked" {
-		t.Fatalf("the app was told %q", topic)
-	}
-	sharer.ask(first, "s26")
-	if topic := wait(t, told, "the first ask"); topic != "asked" {
-		t.Fatalf("the app was told %q", topic)
-	}
-	select {
-	case topic := <-told:
-		t.Fatalf("the app was told %q while a watcher still waited", topic)
-	default:
-	}
-	stopSecond()
-	<-gaveUp
-	if topic := wait(t, told, "the ask to be taken back"); topic != "unasked" {
-		t.Fatalf("the app was told %q", topic)
-	}
+func start(t *testing.T, control *testcontrol.Server, hostname string, told func(string, any), shown func(string, []byte)) (*Screen, *network.Node) {
+	return startLosing(t, control, hostname, 0, told, shown)
 }
 
-func start(t *testing.T, control *testcontrol.Server, hostname string, told func(string, any), shown func(string, []byte)) *Screen {
+// startLosing is start on a device that loses every nth packet it sends, or
+// none for 0.
+func startLosing(t *testing.T, control *testcontrol.Server, hostname string, nth int64, told func(string, any), shown func(string, []byte)) (*Screen, *network.Node) {
 	node := networktest.Join(t, control, hostname)
-	s, err := New(node, told, shown)
+	conn, err := node.ListenPacket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := newScreen(node, &losing{PacketConn: conn, nth: nth}, told, shown)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,27 +213,85 @@ func start(t *testing.T, control *testcontrol.Server, hostname string, told func
 	if err := node.Serve(routes); err != nil {
 		t.Fatal(err)
 	}
-	return s
+	return s, node
 }
 
-func wait(t *testing.T, topics chan string, what string) string {
-	select {
-	case topic := <-topics:
-		return topic
-	case <-time.After(20 * time.Second):
-		t.Fatalf("timed out waiting for %s", what)
-		return ""
+// losing is a connection that loses every nth packet it sends, or none for 0.
+type losing struct {
+	net.PacketConn
+	nth  int64
+	sent atomic.Int64
+}
+
+func (l *losing) WriteTo(p []byte, addr net.Addr) (int, error) {
+	if l.nth > 0 && l.sent.Add(1)%l.nth == 0 {
+		return len(p), nil
+	}
+	return l.PacketConn.WriteTo(p, addr)
+}
+
+// news is one event the app was told.
+type news struct {
+	topic string
+	v     any
+}
+
+// waitFor waits for the app to be told topic, passing over other topics,
+// and returns what it was told.
+func waitFor(t *testing.T, told chan news, topic string) any {
+	timeout := time.After(20 * time.Second)
+	for {
+		select {
+		case n := <-told:
+			if n.topic == topic {
+				return n.v
+			}
+		case <-timeout:
+			t.Fatalf("timed out waiting for %q", topic)
+			return nil
+		}
 	}
 }
 
-// whole tells a key frame from a frame that needs the one before it.
-func TestWhole(t *testing.T) {
-	for frame, want := range map[string]bool{
-		"\x00\x00\x00\x01\x67\x42\x00\x00\x00\x01\x68\xce\x00\x00\x00\x01\x65\x88": true, // SPS, PPS, key frame
-		"\x00\x00\x00\x01\x41\x9a\x02":                                             false,
+// One encoder feeds every watcher, so it aims at the slowest connection and
+// the largest picture, and small swings of the estimate aren't told.
+func TestWanted(t *testing.T) {
+	s := &Screen{watchers: map[*webrtc.PeerConnection]watcher{
+		{}: {device: "phone", size: 1280, bitrate: 3_000_000},
+		{}: {device: "mac", size: 2560, bitrate: 9_000_000},
+		{}: {device: "ipad", bitrate: 6_000_000},
+	}}
+	if got := s.wanted(); got != (encoding{On: true, Bitrate: 3_000_000, Size: 2560}) {
+		t.Fatalf("wanted %+v", got)
+	}
+	if !near(3_000_000, 3_200_000) || near(3_000_000, 3_400_000) {
+		t.Fatal("near doesn't hold a 10 % step")
+	}
+}
+
+// A frame is drawn only on an unbroken run from a whole key frame: not
+// after a frame lost without a trace, nor from a key frame missing its start.
+func TestChain(t *testing.T) {
+	key := "\x00\x00\x00\x01\x67\x42\x00\x00\x00\x01\x68\xce\x00\x00\x00\x01\x65\x88" // SPS, PPS, key frame
+	keyWithoutStart := "\x00\x00\x00\x01\x65\x88"
+	delta := "\x00\x00\x00\x01\x41\x9a"
+	var c chain
+	for _, step := range []struct {
+		frame       string
+		first, last uint16
+		drawn       bool
+	}{
+		{delta, 10, 10, false},
+		{key, 11, 13, true},
+		{delta, 14, 14, true},
+		{delta, 16, 16, false}, // 15, a whole frame, never came
+		{keyWithoutStart, 18, 19, false},
+		{key, 20, 22, true},
+		{delta, 23, 23, true},
 	} {
-		if whole([]byte(frame)) != want {
-			t.Fatalf("whole(%x) is %v", frame, !want)
+		frame := &media.Sample{Data: []byte(step.frame), RTPHeaders: []*rtp.Header{{SequenceNumber: step.first}, {SequenceNumber: step.last}}}
+		if c.drawable(frame) != step.drawn {
+			t.Fatalf("packets %d to %d drawn: %v", step.first, step.last, !step.drawn)
 		}
 	}
 }

@@ -67,6 +67,8 @@ type Xenon struct {
 	screen     *screen.Screen
 	cancelAsk  context.CancelFunc // nil when no ask is running
 	toolCalls  map[string]chan toolResult
+
+	toolControls map[string]*time.Timer // lets go of a device the tools took control of
 }
 
 // device is the part of the settings that differs per device.
@@ -99,7 +101,7 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, up: make(chan struct{}), toolCalls: map[string]chan toolResult{}}
+	x := &Xenon{host: host, config: c.Network, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, up: make(chan struct{}), toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
 	x.tools, err = tools.Server(tools.Device{
 		Platform: d.Platform,
 		AppTools: d.Tools,
@@ -111,6 +113,17 @@ func New(settings string, host Host) (*Xenon, error) {
 		Skills:   filepath.Join(d.Dir, "skills"),
 		Send:     x.sendFile,
 		Allow:    x.allow,
+		Screens: tools.Screens{
+			StopShowing: x.stopShowing,
+			Watch:       x.watchScreen,
+			Unwatch:     x.unwatchScreen,
+		},
+		Bluetooth: tools.Bluetooth{
+			Pair:   x.pairKeyboard,
+			Forget: x.forgetKeyboard,
+			Press:  x.pressForTool,
+			State:  x.ownState,
+		},
 	})
 	if err != nil {
 		cancel()
@@ -235,8 +248,9 @@ func (x *Xenon) Start() error {
 	config := x.config
 	x.mu.Unlock()
 	node, err := network.Up(x.ctx, config)
-	// No internet or no server yet: Up gave up waiting, so try again.
-	for err != nil && !errors.Is(err, network.ErrSignIn) && x.ctx.Err() == nil {
+	// No internet or no server yet: Up gave up waiting, so try again. Any
+	// other failure, such as keys that can't be read, would fail again.
+	for errors.Is(err, context.DeadlineExceeded) && x.ctx.Err() == nil {
 		time.Sleep(time.Second)
 		node, err = network.Up(x.ctx, config)
 	}
@@ -388,8 +402,8 @@ func with[A any](do func(A) error) func(args string) (string, error) {
 
 // ShareFrame sends one encoded frame of this device's screen to every
 // watcher: H.264 in Annex B, with SPS and PPS before each key frame. micros
-// is when it was captured. The app calls it from one thread, once "share" is
-// on and the event "encode" asked for frames.
+// is when it was captured. The app calls it from one thread, once the event
+// "encode" asked for frames.
 func (x *Xenon) ShareFrame(frame []byte, micros int64) {
 	x.mu.Lock()
 	screen := x.screen
@@ -402,7 +416,14 @@ func (x *Xenon) radio(op control.Op) error {
 	return x.host.Radio(string(body))
 }
 
+// press hands in to the app, once it said it can press on this device.
 func (x *Xenon) press(in control.Input) error {
+	x.mu.Lock()
+	can := x.config.State.Presses
+	x.mu.Unlock()
+	if !can {
+		return errors.New("xenon can't press on this device.")
+	}
 	body, _ := json.Marshal(in)
 	return x.host.Press(string(body))
 }

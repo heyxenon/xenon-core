@@ -1,29 +1,19 @@
 package screen
 
 import (
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
-
-	"github.com/heyxenon/xenon/libxenon/network"
 )
 
-// Share says whether this device's screen can be watched now, while the app
-// captures it. Turning it off ends every watch of it.
-func (s *Screen) Share(on bool) {
+// StopShowing ends every watch of this screen, as the person at it asks; a
+// device may watch it again.
+func (s *Screen) StopShowing() {
 	s.mu.Lock()
-	s.node.SetState(func(st *network.State) { st.Sharing = on })
-	if s.answered != nil { // the app's answer to an ask
-		close(s.answered)
-		s.answered = nil
-	}
-	var watchers []*webrtc.PeerConnection
-	if !on {
-		for pc := range s.watchers {
-			watchers = append(watchers, pc)
-		}
-	}
+	watchers := slices.Collect(maps.Keys(s.watchers))
 	s.mu.Unlock()
 	for _, pc := range watchers {
 		pc.Close()

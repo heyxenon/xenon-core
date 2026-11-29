@@ -5,6 +5,12 @@
 //
 // Every function returns an error string, or NULL when it worked. Strings
 // Go hands out, errors included, are freed with xenon_free.
+//
+// Go calls the app back on its own threads: press with each input to press
+// on this device, a control.Input as JSON, in the order given, and frame with
+// each frame of a screen this device watches, H.264 in Annex B that is only
+// valid during the call. A desktop is never another device's Bluetooth
+// keyboard, so Radio refuses.
 package main
 
 /*
@@ -12,9 +18,19 @@ package main
 #include <stdlib.h>
 
 typedef void (*xenon_event)(uintptr_t app, char *topic, char *body);
+typedef void (*xenon_press)(uintptr_t app, char *input);
+typedef void (*xenon_frame)(uintptr_t app, char *device, void *data, int length);
 
 static void call_event(xenon_event f, uintptr_t app, char *topic, char *body) {
 	f(app, topic, body);
+}
+
+static void call_press(xenon_press f, uintptr_t app, char *input) {
+	f(app, input);
+}
+
+static void call_frame(xenon_frame f, uintptr_t app, char *device, void *data, int length) {
+	f(app, device, data, length);
 }
 */
 import "C"
@@ -29,9 +45,11 @@ import (
 
 func main() {}
 
-// host calls the app's event function with the app's own pointer.
+// host calls the app's functions with the app's own pointer.
 type host struct {
 	event C.xenon_event
+	press C.xenon_press
+	frame C.xenon_frame
 	app   C.uintptr_t
 }
 
@@ -46,15 +64,25 @@ func (h host) Radio(string) error {
 	return errors.New("This device can't be a Bluetooth keyboard.")
 }
 
-func (h host) Press(string) error {
-	return errors.New("xenon can't press on this device.")
+func (h host) Press(input string) error {
+	in := C.CString(input)
+	defer C.free(unsafe.Pointer(in))
+	C.call_press(h.press, h.app, in)
+	return nil
 }
 
-func (h host) Frame(string, []byte) {}
+func (h host) Frame(device string, frame []byte) {
+	if len(frame) == 0 {
+		return
+	}
+	d := C.CString(device)
+	defer C.free(unsafe.Pointer(d))
+	C.call_frame(h.frame, h.app, d, unsafe.Pointer(&frame[0]), C.int(len(frame)))
+}
 
 //export xenon_new
-func xenon_new(settings *C.char, event C.xenon_event, app C.uintptr_t, xenon *C.uintptr_t) *C.char {
-	x, err := bind.New(C.GoString(settings), host{event, app})
+func xenon_new(settings *C.char, event C.xenon_event, press C.xenon_press, frame C.xenon_frame, app C.uintptr_t, xenon *C.uintptr_t) *C.char {
+	x, err := bind.New(C.GoString(settings), host{event, press, frame, app})
 	if err != nil {
 		return C.CString(err.Error())
 	}
@@ -86,6 +114,22 @@ func xenon_call(xenon C.uintptr_t, name, args *C.char, out **C.char) *C.char {
 	}
 	*out = C.CString(body)
 	return nil
+}
+
+// xenon_set_presses says whether this device can press on itself now.
+//
+//export xenon_set_presses
+func xenon_set_presses(xenon C.uintptr_t, on C.int) {
+	xenonOf(xenon).SetPresses(on != 0)
+}
+
+// xenon_share_frame sends one frame of this device's screen, H.264 in Annex
+// B captured at micros, to every watcher.
+//
+//export xenon_share_frame
+func xenon_share_frame(xenon C.uintptr_t, data unsafe.Pointer, length C.int, micros C.int64_t) {
+	// A copy, since the app may reuse its buffer once this returns.
+	xenonOf(xenon).ShareFrame(C.GoBytes(data, length), int64(micros))
 }
 
 //export xenon_free
