@@ -76,7 +76,8 @@ call("pair", {"device":"iphone","bluetooth":"iPhone","buddy":"s26"})   from any 
 └─ Buddy.Pair(device, bluetooth, via "s26")
    ├─ via is this device, or none ──► pairs here
    └─ via is another ──► POST /pair/iphone on s26, up to 3 min ──► pairs there
-pairs here: no Bluetooth name ──► "Enter the Bluetooth name of iphone to pair with it."
+pairs here: no Bluetooth name ──► "Enter the Bluetooth name of iphone to pair with it.", except on Linux,
+            where the device that bonds while it advertises is it, named "iphone" on the computer
             else Radio pair ──► the person accepts on both ──► control.db ──► BuddyFor in State
 call("forget", …): the same through POST /forget/iphone; the pairing goes even if Bluetooth won't let go
 ```
