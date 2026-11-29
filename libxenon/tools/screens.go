@@ -5,14 +5,16 @@ import (
 	"errors"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/heyxenon/xenon/libxenon/internal/wait"
 )
 
 // Screens is what share_screen does on this device.
 type Screens struct {
 	// StopShowing ends every watch of this screen.
 	StopShowing func()
-	// Watch shows device's screen here, and with control takes control of
-	// it.
+	// Watch shows device's screen here, returning once it shows, and with
+	// control takes control of it.
 	Watch func(ctx context.Context, device string, control bool) error
 	// Unwatch stops showing device's screen here, and lets go of it.
 	Unwatch func(device string)
@@ -66,13 +68,20 @@ func (d Device) shareScreen(ctx context.Context, _ *mcp.CallToolRequest, in shar
 }
 
 // showHere shows another device's screen on this one, or with stop stops
-// showing it.
+// showing it. A screen not shown within wait.Limit stays open, as its
+// person may still be answering a prompt to share it.
 func (d Device) showHere(ctx context.Context, in shareScreenArgs) error {
 	if in.Stop {
 		d.Screens.Unwatch(in.Device)
 		return nil
 	}
-	return d.Screens.Watch(ctx, in.Device, in.Control)
+	ctx, cancel := context.WithTimeout(ctx, wait.Limit)
+	defer cancel()
+	err := d.Screens.Watch(ctx, in.Device, in.Control)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return wait.ErrWaiting
+	}
+	return err
 }
 
 // runTool runs one of another device's tools, failing with its error.
