@@ -112,7 +112,7 @@ func openDevice(t *testing.T, name string, p *parrot, answerer string) *device {
 		Device: func() string { return d.name },
 		Agent: func() (Agent, error) {
 			if d.noModel.Load() {
-				return nil, errNothingAnswers
+				return nil, &words.Word{Key: "model.nothing_answers"}
 			}
 			return p, nil
 		},
