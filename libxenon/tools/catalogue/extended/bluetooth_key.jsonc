@@ -10,5 +10,5 @@
     "required": ["device", "key"],
     "additionalProperties": false,
   },
-  "platforms": ["android", "macos", "linux"],
+  "platforms": ["android", "linux"],
 }

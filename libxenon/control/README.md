@@ -24,8 +24,13 @@ controller = target                                 no socket: presses on itself
   - It's sent as JSON over one open connection. There's no binary encoding.
 - **The controller** turns its own events into `Input`. It removes its own letterbox bars first, because only it knows where the picture sits in its window.
 - **The pressing device** keeps one controller at a time (`ControlledBy`), then presses on itself or translates for Bluetooth. Which one is a single "is the target me?" check.
-- **Radio** is the app's Bluetooth code: `Radio.kt` on Android, `Radio.swift` on Mac, `Radio.Linux.cs` on Linux. Go can't reach Bluetooth, so it gives the app small orders: pair, link, send these bytes, unlink, forget. The app decides nothing.
-  - Android and the Mac are classic Bluetooth keyboards; Linux is a Bluetooth LE one (HID over GATT), since BlueZ keeps the classic keyboard ports for itself.
+- **Radio** is the app's Bluetooth code: `Radio.kt` on Android, `Radio.Linux.cs` on Linux. Go can't reach Bluetooth, so it gives the app small orders: pair, link, send these bytes, unlink, forget. The app decides nothing.
+  - Android is a classic Bluetooth keyboard; Linux is a Bluetooth LE one (HID over GATT), since BlueZ keeps the classic keyboard ports for itself.
+  - A Mac can't be one for an iPhone. macOS 27 takes no keyboard class of device (the private
+    `setClassOfDevice:forTimeInterval:` succeeds, and the class reads back 0), so an iPhone pairs with
+    it as a computer and refuses its HID control channel (L2CAP 0x11: 0xe00002bc). CoreBluetooth won't
+    serve HID over LE either: adding service 0x1812 fails with CBErrorDomain 8, "The specified UUID is
+    not allowed for this operation." A Mac's Control view says so instead of offering Pair.
   - Each pairs the same way: it shows itself as a keyboard, and the target's person taps it in the target's Bluetooth settings, so nobody types a name and each side asks once.
   - Windows can't be one: it won't name an app's Bluetooth LE keyboard, and iPhones list only named ones.
 - **No rotation in State.** An iPhone maps the absolute pointer's 0..1 to its screen as the person sees it, upright or turned (tested). Pair iPhones with touch for that pointer. The mouse lands only roughly, because the iPhone speeds it up on fast moves and the screen's turn swaps its range, so it's a fallback.
@@ -79,7 +84,7 @@ Who pages whom, and what is kept:
    Only a pairing the iPhone starts makes it take the buddy as a keyboard; one the buddy starts
    leaves its HID channels refused (seen on the SE).
 2. The buddy keeps two things: in `control.db`, that it is iphone's keyboard; in its radio, which bond
-   is "iphone" (BlueZ's alias on Linux, the address on the Mac and Android).
+   is "iphone" (BlueZ's alias on Linux, the address on Android).
 3. **Link** comes with the first press: the buddy pages the iPhone once and opens the keyboard's control
    then interrupt channels on that page (Linux waits for the iPhone to connect). No second page: one
    while a pairing is pending asks for a code again. After 30 s it fails, saying what to do.
@@ -136,7 +141,7 @@ A keyboard report is 8 bytes: `[modifiers, 0, up to six keys]`.
 
 For a device that can't run xenon, such as a TV or a tablet, the model pairs a device of the
 network as its Bluetooth keyboard, mouse and touchscreen, then presses on it, with Go tools
-(`tools/bluetooth.go`) on Android, Macs and Linux:
+(`tools/bluetooth.go`) on Android and Linux:
 
 | Tool | Takes | Does |
 |---|---|---|

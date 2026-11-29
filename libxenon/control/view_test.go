@@ -9,11 +9,12 @@ import (
 
 // Each device sees who presses on it and on whom it presses: an iPhone its
 // buddies and the buddies it could have, a buddy its iPhones and the iPhones
-// it could be the keyboard of, with who is controlling through it now.
+// it could be the keyboard of, with who is controlling through it now; a Mac,
+// which can be no iPhone's keyboard, sees why.
 func TestViewOf(t *testing.T) {
 	iphone := network.State{Platform: network.IOS}
 	s26 := network.State{Platform: network.Android, Buddy: true, BuddyFor: []string{"iphone"}, LinkedTo: "iphone", ControlledBy: "mac"}
-	mac := network.State{Platform: network.MacOS, Buddy: true}
+	mac := network.State{Platform: network.MacOS}
 	ipad := network.State{Platform: network.IPadOS}
 	peers := func(all map[string]network.State, online ...string) []network.Peer {
 		var list []network.Peer
@@ -29,14 +30,14 @@ func TestViewOf(t *testing.T) {
 		want View
 	}{
 		{"iphone", View{Controlling: []Row{
-			{Device: "mac", Online: true},
 			{Device: "s26", Online: true, Paired: true, Busy: "mac"},
 		}}},
+		{"mac", View{Hint: macNoKeyboard}},
 		{"s26", View{Controlled: []Row{
 			{Device: "ipad", Online: true},
 			{Device: "iphone", Online: true, Paired: true, Busy: "mac"},
 		}}},
-		{"ipad", View{Controlling: []Row{{Device: "mac", Online: true}, {Device: "s26", Online: true}}, Hint: "Pair at least one."}},
+		{"ipad", View{Controlling: []Row{{Device: "s26", Online: true}}, Hint: "Pair at least one."}},
 	} {
 		var others []string
 		for _, name := range []string{"ipad", "iphone", "mac", "s26"} {

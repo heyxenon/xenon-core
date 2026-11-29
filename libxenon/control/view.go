@@ -54,11 +54,19 @@ func ViewOf(me string, own network.State, peers []network.Peer) View {
 		v.Controlled = append(v.Controlled, Row{Device: target, Online: online[target], Paired: true, Busy: busy})
 	}
 	slices.SortFunc(v.Controlled, func(a, b Row) int { return strings.Compare(a.Device, b.Device) })
-	if needsBuddy(own.Platform) && !slices.ContainsFunc(v.Controlling, func(r Row) bool { return r.Paired }) {
+	switch {
+	case needsBuddy(own.Platform) && !slices.ContainsFunc(v.Controlling, func(r Row) bool { return r.Paired }):
 		v.Hint = "Pair at least one."
+	case own.Platform == network.MacOS && slices.ContainsFunc(peers, func(p network.Peer) bool { return needsBuddy(p.State.Platform) }):
+		v.Hint = macNoKeyboard
 	}
 	return v
 }
+
+// macNoKeyboard is why a Mac is no iPhone's keyboard: macOS takes no keyboard
+// class of device, so an iPhone pairs with it as a computer and refuses its
+// keyboard, and CoreBluetooth refuses to serve the HID service (0x1812).
+const macNoKeyboard = "A Mac can't be an iPhone's keyboard. A Linux computer or an Android phone can."
 
 // needsBuddy says whether a device on platform can't press on itself, so
 // others reach it only through a buddy.
