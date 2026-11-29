@@ -65,6 +65,36 @@ func TestShareAndWatch(t *testing.T) {
 	}
 }
 
+// Two devices watch each other at once, and each gets the other's frames.
+func TestWatchEachOther(t *testing.T) {
+	control := networktest.Control(t)
+	aFrames, bFrames := make(chan []byte, 10), make(chan []byte, 10)
+	a, _ := start(t, control, "a", func(string, any) {}, func(_ string, frame []byte) { aFrames <- frame })
+	b, _ := start(t, control, "b", func(string, any) {}, func(_ string, frame []byte) { bFrames <- frame })
+	if err := a.Watch(context.Background(), "b", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Watch(context.Background(), "a", 0); err != nil {
+		t.Fatal(err)
+	}
+	key := []byte{0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1f, 0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80, 0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21, 0xa0}
+	timeout := time.After(20 * time.Second)
+	var aGot, bGot bool
+	for micros := int64(0); !aGot || !bGot; micros += 33_000 {
+		a.Frame(key, micros)
+		b.Frame(key, micros)
+		select {
+		case <-aFrames:
+			aGot = true
+		case <-bFrames:
+			bGot = true
+		case <-timeout:
+			t.Fatalf("a got a frame: %v, b got one: %v", aGot, bGot)
+		case <-time.After(33 * time.Millisecond):
+		}
+	}
+}
+
 // A screen streamed for seconds over a link that loses one packet in 50
 // stays whole and off the bitrate floor: lost packets are resent in time,
 // and not taken for a link too slow.
@@ -259,11 +289,11 @@ func start(t *testing.T, control *testcontrol.Server, hostname string, told func
 // none for 0.
 func startLosing(t *testing.T, control *testcontrol.Server, hostname string, nth int64, told func(string, any), shown func(string, []byte)) (*Screen, *network.Node) {
 	node := networktest.Join(t, control, hostname)
-	conn, err := node.ListenPacket()
-	if err != nil {
-		t.Fatal(err)
+	listen := func() (net.PacketConn, error) {
+		conn, err := node.ListenPacket()
+		return &losing{PacketConn: conn, nth: nth}, err
 	}
-	s, err := newScreen(node, &losing{PacketConn: conn, nth: nth}, told, shown)
+	s, err := newScreen(node, listen, told, shown)
 	if err != nil {
 		t.Fatal(err)
 	}
