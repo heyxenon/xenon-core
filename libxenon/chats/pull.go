@@ -139,10 +139,13 @@ func (c *Chats) takeChange(ctx context.Context, node *network.Node, peer string,
 	return c.pullEvents(ctx, node, peer, mine, theirs)
 }
 
-// same reports whether two summaries tell of copies alike.
+// same reports whether two summaries tell of copies alike. Deleted copies
+// are alike whatever title each kept, as there is nothing left to take.
 func (s Summary) same(other Summary) bool {
-	return s.Last == other.Last && s.Deleted == other.Deleted &&
-		s.Title == other.Title && s.TitledAt.Equal(other.TitledAt)
+	if s.Deleted || other.Deleted {
+		return s.Deleted == other.Deleted
+	}
+	return s.Last == other.Last && s.Title == other.Title && s.TitledAt.Equal(other.TitledAt)
 }
 
 // chatLock is the lock held while chat is caught up with a peer. A turn of
