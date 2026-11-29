@@ -25,7 +25,7 @@ type codes struct {
 
 type waiting struct {
 	registration string // the device's sign-in at Headscale
-	hostname     string // the name it joins with
+	device       string // its DeviceID, or "" from an older app
 	until        time.Time
 }
 
@@ -33,9 +33,9 @@ func newCodes() *codes {
 	return &codes{waiting: map[string]waiting{}}
 }
 
-// make gives the device waiting at registration as hostname a new code, in
-// place of any it had.
-func (c *codes) make(registration, hostname string) (string, error) {
+// make gives the device waiting at registration a new code, in place of any
+// it had; device is its DeviceID.
+func (c *codes) make(registration, device string) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
@@ -50,7 +50,7 @@ func (c *codes) make(registration, hostname string) (string, error) {
 	for {
 		code := randomCode()
 		if _, taken := c.waiting[code]; !taken {
-			c.waiting[code] = waiting{registration: registration, hostname: hostname, until: now.Add(codeLife)}
+			c.waiting[code] = waiting{registration: registration, device: device, until: now.Add(codeLife)}
 			return code, nil
 		}
 	}

@@ -3,11 +3,13 @@ package network
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
 
+	"github.com/heyxenon/xenon/libxenon/internal/secrets"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
@@ -20,11 +22,11 @@ const (
 )
 
 // CodeAsk is what a device waiting sends for a code: the sign-in link it
-// waits at, and the hostname it joins with, which the service frees from an
-// offline copy of the same device, so it isn't renamed "watch-2".
+// waits at, and its DeviceID, by which the service tells its old copy in the
+// network and removes it, so it keeps its name rather than become "watch-2".
 type CodeAsk struct {
-	Link     string `json:"link"`
-	Hostname string `json:"hostname"`
+	Link   string `json:"link"`
+	Device string `json:"device"`
 }
 
 // CodeTyped is what a device in the network sends: the code its person typed.
@@ -40,10 +42,11 @@ type Code struct {
 }
 
 // AskCode asks the join service at url for a code that adds this device,
-// waiting to sign in at link as hostname, to the network of whoever types it.
-func AskCode(ctx context.Context, url, link, hostname string) (Code, error) {
+// waiting to sign in at link, to the network of whoever types it; device is
+// its DeviceID.
+func AskCode(ctx context.Context, url, link, device string) (Code, error) {
 	client := &http.Client{Timeout: 30 * time.Second}
-	response, err := post(ctx, client, url+CodesPath, CodeAsk{Link: link, Hostname: hostname})
+	response, err := post(ctx, client, url+CodesPath, CodeAsk{Link: link, Device: device})
 	if err != nil {
 		return Code{}, err
 	}
@@ -54,6 +57,24 @@ func AskCode(ctx context.Context, url, link, hostname string) (Code, error) {
 	var code Code
 	err = json.NewDecoder(response.Body).Decode(&code)
 	return code, err
+}
+
+// deviceSecret holds the DeviceID. Leaving the network keeps it.
+const deviceSecret = "network.device"
+
+// DeviceID is a random ID that stays with this device in kept, its secrets,
+// across reinstalls and joins, made the first time it is asked for; "" with
+// no secrets to keep it in.
+func DeviceID(kept secrets.Store) (string, error) {
+	if kept == nil {
+		return "", nil
+	}
+	id, err := kept.Secret(deviceSecret)
+	if err != nil || id != "" {
+		return id, err
+	}
+	id = rand.Text()
+	return id, kept.SetSecret(deviceSecret, id)
 }
 
 // Add adds the device showing code to this network, through the join

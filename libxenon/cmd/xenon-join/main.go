@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 
 	"tailscale.com/envknob"
@@ -26,10 +27,15 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:8792", "where the web server in front sends devices asking for a code")
 	flag.Parse()
 
+	devices, err := openDevices(filepath.Join(*dir, "devices.json"))
+	if err != nil {
+		log.Fatal(err)
+	}
 	api := headscale{
-		url:    os.Getenv("HEADSCALE_URL"),
-		key:    os.Getenv("HEADSCALE_API_KEY"),
-		client: &http.Client{Timeout: 30 * time.Second},
+		url:     os.Getenv("HEADSCALE_URL"),
+		key:     os.Getenv("HEADSCALE_API_KEY"),
+		client:  &http.Client{Timeout: 30 * time.Second},
+		devices: devices,
 	}
 	if api.url == "" || api.key == "" {
 		log.Fatal("set HEADSCALE_URL and HEADSCALE_API_KEY")

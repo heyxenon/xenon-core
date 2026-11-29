@@ -14,36 +14,48 @@ import (
 
 // headscale is Headscale's API. Headscale keeps each network as one user.
 type headscale struct {
-	url    string
-	key    string
-	client *http.Client
+	url     string
+	key     string
+	client  *http.Client
+	devices *devices // the DeviceIDs of the nodes added through it
 }
 
-// register adds the device waiting to network, first freeing its hostname.
+// register adds the device waiting to network, first deleting its old copies
+// there.
 func (h headscale) register(ctx context.Context, network tailcfg.UserID, device waiting) error {
 	user, err := h.userName(ctx, network)
 	if err != nil {
 		return err
 	}
-	if err := h.freeName(ctx, user, device.hostname); err != nil {
+	if err := h.deleteOldCopies(ctx, user, device.device); err != nil {
 		return err
 	}
 	asked := map[string]string{"user": user, "authId": device.registration}
-	return h.call(ctx, http.MethodPost, "/api/v1/auth/register", asked, nil)
+	var added struct {
+		Node struct {
+			ID string `json:"id"`
+		} `json:"node"`
+	}
+	if err := h.call(ctx, http.MethodPost, "/api/v1/auth/register", asked, &added); err != nil {
+		return err
+	}
+	if device.device == "" {
+		return nil
+	}
+	return h.devices.add(added.Node.ID, device.device)
 }
 
-// freeName deletes user's offline devices named hostname, taken for old
-// copies of the device joining: Headscale keeps names unique, and would call
-// it "watch-2" while an old copy stays. Only the network of the person who
-// typed the code is touched.
-func (h headscale) freeName(ctx context.Context, user, hostname string) error {
-	if hostname == "" {
+// deleteOldCopies deletes user's offline nodes that this service added for
+// device: the same device, which lost its keys and joins again. Headscale
+// keeps names unique, and would call it "watch-2" while an old copy stays.
+// Another device, even one with the same name, is never touched.
+func (h headscale) deleteOldCopies(ctx context.Context, user, device string) error {
+	if device == "" {
 		return nil
 	}
 	var found struct {
 		Nodes []struct {
 			ID     string `json:"id"`
-			Name   string `json:"name"` // the hostname it asked for
 			Online bool   `json:"online"`
 		} `json:"nodes"`
 	}
@@ -51,10 +63,14 @@ func (h headscale) freeName(ctx context.Context, user, hostname string) error {
 		return err
 	}
 	for _, node := range found.Nodes {
-		if node.Name == hostname && !node.Online {
-			if err := h.call(ctx, http.MethodDelete, "/api/v1/node/"+node.ID, nil, nil); err != nil {
-				return err
-			}
+		if node.Online || h.devices.of(node.ID) != device {
+			continue
+		}
+		if err := h.call(ctx, http.MethodDelete, "/api/v1/node/"+node.ID, nil, nil); err != nil {
+			return err
+		}
+		if err := h.devices.forget(node.ID); err != nil {
+			return err
 		}
 	}
 	return nil

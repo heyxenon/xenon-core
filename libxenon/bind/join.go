@@ -18,6 +18,10 @@ func (x *Xenon) signIn(c network.Config) (*network.Node, error) {
 	if !x.joinWithCode {
 		return network.Ask(x.ctx, c, func(link string) { x.send("link", map[string]string{"link": link}) })
 	}
+	device, err := network.DeviceID(c.Secrets)
+	if err != nil {
+		return nil, err
+	}
 	stop := func() {}
 	defer func() { stop() }()
 	return network.Ask(x.ctx, c, func(link string) {
@@ -25,25 +29,25 @@ func (x *Xenon) signIn(c network.Config) (*network.Node, error) {
 		stop()
 		var ctx context.Context
 		ctx, stop = context.WithCancel(x.ctx)
-		go x.showCodes(ctx, c.JoinURL, link, c.Hostname)
+		go x.showCodes(ctx, c.JoinURL, link, device)
 	})
 }
 
 // showCodes shows a code for link, and a new one each time the last runs
-// out, until ctx ends.
-func (x *Xenon) showCodes(ctx context.Context, url, link, hostname string) {
+// out, until ctx ends; device is this device's DeviceID.
+func (x *Xenon) showCodes(ctx context.Context, url, link, device string) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(x.showCode(ctx, url, link, hostname)):
+		case <-time.After(x.showCode(ctx, url, link, device)):
 		}
 	}
 }
 
 // showCode shows a new code for link and says when to ask for the next one.
-func (x *Xenon) showCode(ctx context.Context, url, link, hostname string) time.Duration {
-	code, err := network.AskCode(ctx, url, link, hostname)
+func (x *Xenon) showCode(ctx context.Context, url, link, device string) time.Duration {
+	code, err := network.AskCode(ctx, url, link, device)
 	if err != nil {
 		return codeRetry
 	}

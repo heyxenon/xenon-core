@@ -59,7 +59,7 @@ func (s *server) serveCode(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Send the sign-in link.", http.StatusBadRequest)
 		return
 	}
-	code, err := s.codes.make(registration, asked.Hostname)
+	code, err := s.codes.make(registration, asked.Device)
 	if err != nil {
 		http.Error(w, "Too many codes waiting. Try again later.", http.StatusServiceUnavailable)
 		return
