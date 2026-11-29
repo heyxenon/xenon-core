@@ -22,6 +22,7 @@
     "leave": "Leave",
     "not_now": "Not now",
     "on": "On",
+    "or": "or",
     "open_settings": "Open settings",
     "quit": "Quit",
     "save": "Save",
@@ -101,6 +102,7 @@
     "this": "This is {device}",
     "this_about": "Other devices see this name.",
     "this_computer": "This computer",
+    "this_device": "This device",
     "this_iphone": "This iPhone",
     "this_mac": "This Mac",
     "this_phone": "This phone",
@@ -181,7 +183,7 @@
     "watching": "Watching {device}"
   },
   "watching": {
-    "asking": "Asking {device}…",
+    "asking_share": "Waiting for {device} to share…",
     "click": "Click",
     "didnt_arrive": "{device}'s screen didn't arrive. Try again.",
     "ended": "{device} stopped showing.",
@@ -189,12 +191,14 @@
     "full_screen": "Full screen",
     "hover": "Hover",
     "keyboard": "Keyboard",
+    "needs_plugins": "Seeing screens needs GStreamer's H.264 plugins: gstreamer1.0-plugins-ugly and gstreamer1.0-libav.",
     "not_answering": "{device} isn't answering.",
     "not_shared": "{device} couldn't share its screen: {why}",
     "screen": "{device}'s screen",
     "scroll": "Scroll",
     "stop_controlling": "Stop controlling",
-    "take_control": "Take control"
+    "take_control": "Take control",
+    "taking_control": "Taking control of {device}…"
   },
   "pair": {
     "how": "On {device}, open Bluetooth settings and wait to pair.",
@@ -299,6 +303,7 @@
     "key_save_failed": "Couldn't save the API key: {why}",
     "label": "Model",
     "list_failed": "Couldn't list the models: {why}.",
+    "none": "No model",
     "nothing_answers": "Nothing answers yet.",
     "on_this_computer": "On this computer",
     "on_this_mac": "On this Mac",
@@ -311,7 +316,9 @@
     "who_answers": "Who answers",
     "runs_on": "Runs on",
     "answers": "{device} answers",
-    "add": "Add"
+    "add": "Add",
+    "add_model": "Add a model",
+    "another_device": "Another device"
   },
   "chat": {
     "actions": "Rename or delete",

@@ -147,7 +147,6 @@
         "watching": "Viendo {device}"
     },
     "watching": {
-        "asking": "Preguntando a {device}…",
         "click": "Clic",
         "didnt_arrive": "No llegó la pantalla de {device}. Cierra esto y vuelve a intentarlo.",
         "ended": "{device} dejó de mostrar su pantalla.",
@@ -160,7 +159,8 @@
         "screen": "Pantalla de {device}",
         "scroll": "Desplazar",
         "stop_controlling": "Dejar de controlar",
-        "take_control": "Tomar el control"
+        "take_control": "Tomar el control",
+        "taking_control": "Tomando el control de {device}…"
     },
     "pair": {
         "how": "En {device}, abre Configuración y luego Bluetooth, y déjalo abierto hasta que pida vincularse.",
