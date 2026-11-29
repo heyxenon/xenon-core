@@ -202,6 +202,7 @@
   "pair": {
     "how": "On {device}, open Bluetooth settings and wait to pair.",
     "how_iphone": "Tap Pair here, and on {device} if asked.",
+    "how_iphone_linux": "Tap {device} in Settings › Bluetooth here, then Pair.",
     "how_mac": "Tap Pair on {device}, then Connect here if asked.",
     "name": "Its Bluetooth name",
     "name_here": "Find it in Settings › General › About. Keep Bluetooth open.",

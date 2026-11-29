@@ -166,6 +166,7 @@
     "pair": {
         "how": "En {device}, abre Configuración y luego Bluetooth, y déjalo abierto hasta que pida vincularse.",
         "how_iphone": "Toca Enlazar aquí cuando lo pida, y acepta en {device} si lo pide.",
+        "how_iphone_linux": "Toca {device} en Ajustes › Bluetooth aquí y luego Enlazar.",
         "how_mac": "Acepta la vinculación en {device} cuando lo pida, y toca Conectar aquí si esta Mac lo pide.",
         "name": "Su nombre de Bluetooth",
         "name_here": "Es el nombre en Configuración › General › Información › Nombre. Abre Configuración › Bluetooth aquí y déjalo abierto.",
