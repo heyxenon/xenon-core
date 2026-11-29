@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/pion/rtcp"
@@ -21,51 +22,99 @@ import (
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
+// watch is this device watching another's screen.
+type watch struct {
+	pc    *webrtc.PeerConnection
+	shown chan struct{} // closed at its first frame
+	ended chan struct{} // closed once it ends, after why is set
+	why   error         // why it ended, or nil when the device stopped showing
+	end   sync.Once
+}
+
 // Watch starts watching device's screen, replacing an earlier watch of it:
 // each frame goes to the app until Unwatch, device stops sharing, or either
 // drops off the network; then the app is told "unwatched", also when Watch
 // itself fails. size is the long side of the largest picture this device
 // shows, in pixels, or 0 to leave it to device.
 func (s *Screen) Watch(ctx context.Context, device string, size int) error {
-	pc, err := s.api.NewPeerConnection(webrtc.Configuration{})
+	_, err := s.watch(ctx, device, size)
+	return err
+}
+
+// WatchShown is Watch that returns only once device's screen shows here, or
+// with why the watch ended before it did.
+func (s *Screen) WatchShown(ctx context.Context, device string, size int) error {
+	w, err := s.watch(ctx, device, size)
 	if err != nil {
 		return err
+	}
+	select {
+	case <-w.shown:
+		return nil
+	case <-w.ended:
+		if w.why != nil {
+			return w.why
+		}
+		return &words.Word{Key: "watching.ended", Args: words.Args{"device": device}}
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// watch is Watch, returning the watch it opened.
+func (s *Screen) watch(ctx context.Context, device string, size int) (*watch, error) {
+	pc, err := s.api.NewPeerConnection(webrtc.Configuration{})
+	if err != nil {
+		return nil, err
 	}
 	recvonly := webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly}
 	if _, err := pc.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, recvonly); err != nil {
 		pc.Close()
-		return err
+		return nil, err
 	}
-	pc.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) { s.receive(device, pc, track) })
+	w := &watch{pc: pc, shown: make(chan struct{}), ended: make(chan struct{})}
+	pc.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) { s.receive(device, w, track) })
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		switch state {
 		case webrtc.PeerConnectionStateFailed: // nothing came from device for seconds
-			s.unwatched(device, pc, &words.Word{Key: "watching.not_answering", Args: words.Args{"device": device}})
+			s.unwatched(device, w, &words.Word{Key: "watching.not_answering", Args: words.Args{"device": device}})
 		case webrtc.PeerConnectionStateClosed:
-			s.unwatched(device, pc, nil)
+			s.unwatched(device, w, nil)
 		}
 	})
 	s.mu.Lock()
 	old := s.watching[device]
-	s.watching[device] = pc
+	s.watching[device] = w
 	s.mu.Unlock()
 	if old != nil {
-		old.Close()
+		old.pc.Close()
 	}
 	if err := s.offer(ctx, device, size, pc); err != nil {
+		w.finish(err)
 		pc.Close()
-		return err
+		if w.why != nil {
+			return nil, w.why // the reason device gave, if it came first
+		}
+		return nil, err
 	}
-	return nil
+	return w, nil
+}
+
+// finish ends w with why, unless it ended already.
+func (w *watch) finish(why error) {
+	w.end.Do(func() {
+		w.why = why
+		close(w.ended)
+	})
 }
 
 // Unwatch stops watching device's screen.
 func (s *Screen) Unwatch(device string) {
 	s.mu.Lock()
-	pc := s.watching[device]
+	w := s.watching[device]
 	s.mu.Unlock()
-	if pc != nil {
-		pc.Close()
+	if w != nil {
+		w.pc.Close()
 	}
 }
 
@@ -111,11 +160,13 @@ func (s *Screen) offer(ctx context.Context, device string, size int, pc *webrtc.
 // receive hands each whole frame of track to the app until the watch ends. It
 // asks for a key frame at the start and after a loss, so the picture
 // recovers.
-func (s *Screen) receive(device string, pc *webrtc.PeerConnection, track *webrtc.TrackRemote) {
+func (s *Screen) receive(device string, w *watch, track *webrtc.TrackRemote) {
+	pc := w.pc
 	lost := []rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(track.SSRC())}}
 	pc.WriteRTCP(lost)
 	frames := newFrames(track.Codec().ClockRate)
 	var chain chain
+	shown := false
 	for {
 		packet, _, err := track.ReadRTP()
 		var timeout net.Error
@@ -133,6 +184,10 @@ func (s *Screen) receive(device string, pc *webrtc.PeerConnection, track *webrtc
 				continue
 			}
 			s.shown(device, frame.Data)
+			if !shown {
+				shown = true
+				close(w.shown)
+			}
 		}
 		track.SetReadDeadline(frames.pauseAt())
 	}
@@ -229,16 +284,17 @@ const (
 	spsUnit      = 7
 )
 
-// unwatched forgets the watch of device on pc, once, and tells the app, with
-// why when it ended without device saying so.
-func (s *Screen) unwatched(device string, pc *webrtc.PeerConnection, why error) {
+// unwatched forgets the watch w of device, once, and tells the app, with why
+// when it ended without device saying so.
+func (s *Screen) unwatched(device string, w *watch, why error) {
 	s.mu.Lock()
-	was := s.watching[device] == pc
+	was := s.watching[device] == w
 	if was {
 		delete(s.watching, device)
 	}
 	s.mu.Unlock()
-	pc.Close()
+	w.finish(why) // first, as closing ends it again without why
+	w.pc.Close()
 	if !was {
 		return
 	}
