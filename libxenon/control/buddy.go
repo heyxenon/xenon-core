@@ -186,25 +186,21 @@ func (b *Buddy) send(target string, s stroke) error {
 
 // Pair pairs a buddy with device, found by its Bluetooth name, as its
 // keyboard and mouse: this device, or via when it names another. It returns
-// once the person accepted on both. A Linux buddy needs no name, as the
-// device finds it.
+// once the person accepted on both. Without a name, the device pairs from its
+// own Bluetooth settings, and goes by device after.
 func (b *Buddy) Pair(ctx context.Context, device, bluetooth, via string) error {
 	if via != "" && via != b.node.Name {
 		ctx, cancel := context.WithTimeout(ctx, pairWait)
 		defer cancel()
 		return b.node.Call(ctx, via, "POST", pairPath+device, bluetooth, nil)
 	}
-	own := b.node.StateOf(b.node.Name)
 	if strings.TrimSpace(bluetooth) == "" {
-		if own.Platform != network.Linux {
-			return fmt.Errorf("Enter the Bluetooth name of %s to pair with it.", device)
-		}
-		// Linux waits for the device to connect, and names it after device.
+		// The app takes whichever device pairs from its side now, under device.
 		bluetooth = device
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	touch := own.Touch
+	touch := b.node.StateOf(b.node.Name).Touch
 	if err := b.radio(Op{Do: "pair", Name: bluetooth, Descriptor: descriptor(touch)}); err != nil {
 		return err
 	}

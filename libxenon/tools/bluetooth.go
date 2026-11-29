@@ -17,9 +17,9 @@ import (
 // through another device of the network, a device that can't run xenon,
 // such as a TV, gets a Bluetooth keyboard, mouse and touchscreen.
 type Bluetooth struct {
-	// Pair pairs this device, or via, as device's keyboard, under the name
-	// device has in its own Bluetooth settings.
-	Pair func(ctx context.Context, device, name, via string) error
+	// Pair pairs this device, or via, as device's keyboard, once the person
+	// pairs device with it from device's own Bluetooth settings.
+	Pair func(ctx context.Context, device, via string) error
 	// Forget unpairs device's keyboard on this device, or on via.
 	Forget func(ctx context.Context, device, via string) error
 	// Press presses inputs on device, in order, through its keyboard.
@@ -51,9 +51,8 @@ type pairings struct {
 // The schemas are in catalogue/extended/bluetooth_*.jsonc.
 type (
 	bluetoothPairArgs struct {
-		Device        string `json:"device"`
-		BluetoothName string `json:"bluetooth_name"`
-		Via           string `json:"via,omitempty"`
+		Device string `json:"device"`
+		Via    string `json:"via,omitempty"`
 	}
 	bluetoothForgetArgs struct {
 		Device string `json:"device"`
@@ -93,7 +92,7 @@ func (d Device) bluetoothPair(ctx context.Context, _ *mcp.CallToolRequest, in bl
 	if err := d.unlocked(ctx); err != nil {
 		return nil, nil, err
 	}
-	if err := d.Bluetooth.Pair(ctx, in.Device, in.BluetoothName, in.Via); err != nil {
+	if err := d.Bluetooth.Pair(ctx, in.Device, in.Via); err != nil {
 		return nil, nil, err
 	}
 	return nil, bluetoothDone{Device: in.Device}, nil

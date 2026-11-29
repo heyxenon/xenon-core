@@ -25,8 +25,8 @@ controller = target                                 no socket: presses on itself
 - **The controller** turns its own events into `Input`. It removes its own letterbox bars first, because only it knows where the picture sits in its window.
 - **The pressing device** keeps one controller at a time (`ControlledBy`), then presses on itself or translates for Bluetooth. Which one is a single "is the target me?" check.
 - **Radio** is the app's Bluetooth code: `Radio.kt` on Android, `Radio.swift` on Mac, `Radio.Linux.cs` on Linux. Go can't reach Bluetooth, so it gives the app small orders: pair, link, send these bytes, unlink, forget. The app decides nothing.
-  - Android and the Mac are classic Bluetooth keyboards, and pair by finding the target.
-  - Linux is a Bluetooth LE one (HID over GATT), since BlueZ keeps the classic keyboard ports for itself. The target connects to it, so pairing waits for its person to tap the computer in its Bluetooth settings.
+  - Android and the Mac are classic Bluetooth keyboards; Linux is a Bluetooth LE one (HID over GATT), since BlueZ keeps the classic keyboard ports for itself.
+  - Each pairs the same way: it shows itself as a keyboard, and the target's person taps it in the target's Bluetooth settings, so nobody types a name and each side asks once.
   - Windows can't be one: it won't name an app's Bluetooth LE keyboard, and iPhones list only named ones.
 - **No rotation in State.** An iPhone maps the absolute pointer's 0..1 to its screen as the person sees it, upright or turned (tested). Pair iPhones with touch for that pointer. The mouse lands only roughly, because the iPhone speeds it up on fast moves and the screen's turn swaps its range, so it's a fallback.
 
@@ -76,8 +76,8 @@ call("pair", {"device":"iphone","bluetooth":"iPhone","buddy":"s26"})   from any 
 └─ Buddy.Pair(device, bluetooth, via "s26")
    ├─ via is this device, or none ──► pairs here
    └─ via is another ──► POST /pair/iphone on s26, up to 3 min ──► pairs there
-pairs here: no Bluetooth name ──► "Enter the Bluetooth name of iphone to pair with it.", except on Linux,
-            where the device that bonds while it advertises is it, named "iphone" on the computer
+pairs here: no Bluetooth name ──► the buddy shows itself as a keyboard, and the device the person pairs
+            from its own Bluetooth settings within 2 minutes is it, known to the app as "iphone" after
             else Radio pair ──► the person accepts on both ──► control.db ──► BuddyFor in State
 call("forget", …): the same through POST /forget/iphone; the pairing goes even if Bluetooth won't let go
 ```
@@ -136,7 +136,7 @@ network as its Bluetooth keyboard, mouse and touchscreen, then presses on it, wi
 
 | Tool | Takes | Does |
 |---|---|---|
-| `bluetooth_pair` | `device`, `bluetooth_name`, `via`? | `Buddy.Pair`, here or on `via`; the person accepts on both |
+| `bluetooth_pair` | `device`, `via`? | `Buddy.Pair`, here or on `via`; the person pairs from the device's Bluetooth settings |
 | `bluetooth_status` | | each paired device: its keyboard, online, linked, controlled by |
 | `bluetooth_tap` | `device`, `x`, `y`, `seconds`? | a finger down and up, 0 to 1000 across and down |
 | `bluetooth_swipe` | `device`, `from_x`, `from_y`, `to_x`, `to_y` | a finger down, 8 moves, up |
@@ -156,7 +156,7 @@ the network once it isn't in front. Its Bluetooth keyboard does both, with Full 
 
 ```
 watch iphone
-├─ offline ──► ⌘Space, "xenon", Return ──► online within 15 s, or "may be locked"
+├─ xenon there doesn't answer (no link) ──► ⌘Space, "xenon", Return ──► answers within 15 s, or "may be locked"
 └─ watch asks for frames ──► xenon offers iOS's broadcast sheet itself
    └─ no picture within 3 s ──► Tab, Space: Start Broadcast ──► the picture
 ```

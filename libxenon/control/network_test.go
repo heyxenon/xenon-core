@@ -270,8 +270,9 @@ func buddyFor(t *testing.T, target string, radio func(Op) error) (*Controller, c
 	return NewController(mac, buddy, func(device string) { ended <- device }), ended
 }
 
-// A device asks another to be its buddy, and later to forget it: the buddy's
-// radio pairs and forgets, and its state says whom it is the buddy of.
+// A device asks another to be its buddy, with no Bluetooth name, and later
+// to forget it: the buddy's radio pairs and forgets, and its state says whom
+// it is the buddy of.
 func TestAskBuddy(t *testing.T) {
 	control := networktest.Control(t)
 	helper := networktest.Join(t, control, "helper")
@@ -283,13 +284,10 @@ func TestAskBuddy(t *testing.T) {
 	serveOn(t, helper, buddy)
 	phone := networktest.Join(t, control, "phone")
 
-	if err := phone.Call(context.Background(), "helper", "POST", "/pair/phone", "", nil); err == nil {
-		t.Fatal("the buddy paired with no Bluetooth name")
-	}
-	if err := phone.Call(context.Background(), "helper", "POST", "/pair/phone", "Phone", nil); err != nil {
+	if err := phone.Call(context.Background(), "helper", "POST", "/pair/phone", "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if op := <-radioed; op.Do != "pair" || op.Name != "Phone" {
+	if op := <-radioed; op.Do != "pair" || op.Name != "phone" { // the device it takes goes by its network name
 		t.Fatalf("the buddy's radio was asked to %s %q", op.Do, op.Name)
 	}
 	if got := helper.StateOf("helper").BuddyFor; len(got) != 1 || got[0] != "phone" {
