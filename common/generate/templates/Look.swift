@@ -2,52 +2,52 @@
 import SwiftUI
 
 enum Look {
-{{- range .Colors}}
-    static let {{.Name}} = color(light: 0x{{.Value.Light.ARGB}}, dark: 0x{{.Value.Dark.ARGB}})
+{{- range $name, $color := .Colors}}
+    static let {{$name}} = color(light: 0x{{$color.Light.ARGB}}, dark: 0x{{$color.Dark.ARGB}})
 {{- end}}
 
     enum Space {
-{{- range .Space}}
-        static let {{.Name}}: CGFloat = {{.Value}}
+{{- range $name, $value := .Space}}
+        static let {{$name}}: CGFloat = {{$value}}
 {{- end}}
     }
 
     enum Radius {
-{{- range .Radius}}
-        static let {{.Name}}: CGFloat = {{.Value}}
+{{- range $name, $value := .Radius}}
+        static let {{$name}}: CGFloat = {{$value}}
 {{- end}}
     }
 
     // The smallest a control may be on each kind of device.
     enum Target {
-{{- range .Target}}
-        static let {{.Name}}: CGFloat = {{.Value}}
+{{- range $name, $value := .Target}}
+        static let {{$name}}: CGFloat = {{$value}}
 {{- end}}
     }
 
     enum Size {
-{{- range .Size}}
-        static let {{.Name}}: CGFloat = {{.Value}}
+{{- range $name, $value := .Size}}
+        static let {{$name}}: CGFloat = {{$value}}
 {{- end}}
     }
 
     enum TextSize {
-{{- range .TextSize}}
-        static let {{.Name}}: CGFloat = {{.Value}}
+{{- range $name, $value := .TextSize}}
+        static let {{$name}}: CGFloat = {{$value}}
 {{- end}}
     }
 
     static let font = "{{.Font}}"
 
     enum Motion {
-{{- range .Motion}}
-        static let {{.Name}}: TimeInterval = {{seconds .Value}}
+{{- range $name, $value := .Motion}}
+        static let {{$name}}: TimeInterval = {{seconds $value}}
 {{- end}}
     }
 
     enum Curve {
-{{- range .Curves}}
-        static let {{.Name}} = UnitCurve.bezier(startControlPoint: UnitPoint(x: {{number (index .Value 0)}}, y: {{number (index .Value 1)}}), endControlPoint: UnitPoint(x: {{number (index .Value 2)}}, y: {{number (index .Value 3)}}))
+{{- range $name, $curve := .Curves}}
+        static let {{$name}} = UnitCurve.bezier(startControlPoint: UnitPoint(x: {{number (index $curve 0)}}, y: {{number (index $curve 1)}}), endControlPoint: UnitPoint(x: {{number (index $curve 2)}}, y: {{number (index $curve 3)}}))
 {{- end}}
     }
 

@@ -47,8 +47,8 @@ import (
 	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"sync"
-	"sync/atomic"
 
 	"github.com/heyxenon/xenon/libxenon/bind"
 	"github.com/heyxenon/xenon/libxenon/internal/desktop"
@@ -95,6 +95,7 @@ func main() {
 	if err := in.Decode(&settings); err != nil {
 		return // no settings: the app sees stdout close
 	}
+	a.Dir = appFolder(settings)
 	x, err := bind.New(string(settings), a)
 	a.reply(0, "", err)
 	if err != nil {
@@ -123,13 +124,22 @@ func main() {
 	running.Wait() // a Start that Stop ended still replies
 }
 
+// appFolder is the app's own folder, which holds the network's folder that
+// the settings name.
+func appFolder(settings json.RawMessage) string {
+	var network struct {
+		Dir string `json:"dir"`
+	}
+	json.Unmarshal(settings, &network)
+	return filepath.Dir(network.Dir)
+}
+
 // app is the desktop app at the other end of stdout. It hears from many
 // goroutines, so they write one message at a time.
 type app struct {
 	desktop.Host
-	mu      sync.Mutex
-	out     *json.Encoder
-	presses atomic.Bool // the app said it can press on this device
+	mu  sync.Mutex
+	out *json.Encoder
 }
 
 func (a *app) Event(topic, body string) {
@@ -140,12 +150,8 @@ func (a *app) Radio(string) error {
 	return errors.New("This device can't be a Bluetooth keyboard.")
 }
 
-// Press hands input to the app, once it said it can press here, and returns
-// before it is pressed.
+// Press hands input to the app and returns before it is pressed.
 func (a *app) Press(input string) error {
-	if !a.presses.Load() {
-		return errors.New("xenon can't press on this device.")
-	}
 	a.send(press{input})
 	return nil
 }
@@ -162,7 +168,6 @@ func (a *app) run(x *bind.Xenon, r request) {
 		body, err := x.Call(r.Name, r.Args)
 		a.reply(r.ID, body, err)
 	case "setPresses":
-		a.presses.Store(r.On)
 		x.SetPresses(r.On)
 		a.reply(r.ID, "", nil)
 	default:

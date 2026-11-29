@@ -189,7 +189,9 @@ func (b *Buddy) send(target string, s stroke) error {
 // once the person accepted on both.
 func (b *Buddy) Pair(ctx context.Context, device, bluetooth, via string) error {
 	if via != "" && via != b.node.Name {
-		return ask(ctx, b.node, via, pairPath+device, bluetooth)
+		ctx, cancel := context.WithTimeout(ctx, pairWait)
+		defer cancel()
+		return b.node.Call(ctx, via, "POST", pairPath+device, bluetooth, nil)
 	}
 	if strings.TrimSpace(bluetooth) == "" {
 		return fmt.Errorf("Enter the Bluetooth name of %s to pair with it.", device)
@@ -209,7 +211,9 @@ func (b *Buddy) Pair(ctx context.Context, device, bluetooth, via string) error {
 // Bluetooth won't let go, which the error then says.
 func (b *Buddy) Forget(ctx context.Context, device, via string) error {
 	if via != "" && via != b.node.Name {
-		return ask(ctx, b.node, via, forgetPath+device, "")
+		ctx, cancel := context.WithTimeout(ctx, pairWait)
+		defer cancel()
+		return b.node.Call(ctx, via, "POST", forgetPath+device, nil, nil)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()

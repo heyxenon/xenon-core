@@ -23,7 +23,8 @@ each app says it in the person's language: e.g.
 `{"word":"chat.offline","args":{"device":"mac"}}`, where `args` fills the
 word's holes by name. A call's error, and a turn's `error`, is a `Word` as
 JSON, or else plain text from outside xenon, such as a model service's own
-message: show that as it is, under a line of the app's own.
+message: show that as it is, under a line of the app's own. The words file
+comes with the apps' design PR.
 
 ## Calls
 
@@ -38,26 +39,20 @@ message: show that as it is, under a line of the app's own.
 | `rename` | `{"chat","title"}` | `{}` |
 | `delete` | `{"chat"}` | `{}`; deletes the chat on every device |
 | `leave` | `{"anyway"?}` | `{}`; see Leaving |
+| `models` | `{}` | `[Provider]`: the providers and models a device can answer with |
 | `model` | `Who` | `{}`; see Who answers |
+| `sources` | `{}` | `[Source]`: the model this device answers with, if any, for the Model page |
 
 `message` is the message's ID. An app that makes its own, e.g. a UUID, and
 sends again with the same one after an error, doesn't get it answered
 twice, even for a new chat: a new chat is named after its first message.
 Without one, Go makes one.
 
-`send` can take up to about 20 seconds while it reaches the device that runs
-the chat, so call it off the UI thread. It fails when:
-- the text is blank, or over 64 KB;
-- the chat was deleted;
-- the device is leaving the network;
-- this device has no model, thinks on no other device, and the message
-  needs a model here: a new chat, an idle chat, or a chat whose device is
-  away;
-- this device thinks on another device, and the device the message must go
-  to can't be reached: it fails with `chat.offline`;
-- the device that runs the chat refuses it, e.g. because it is leaving;
-- the device that runs the chat handed it on and the next one can't say who
-  runs it, a short race. Sending again works.
+`send` can take up to a minute while it reaches the device that runs the
+chat, so call it off the UI thread. Two of its errors need more than
+showing: `chat.offline`, when the device the message must go to can't be
+reached (see Who answers), and `model.nothing_answers`, when the message
+needs a model here and this device has none: offer to choose who answers.
 
 A new chat shows up in `chats` and `history` once its first turn has stored
 its first message. Until then, show it from `send`'s answer and the `queue`
@@ -68,14 +63,21 @@ event.
 ## Shapes
 
 ```
-Who     {"provider"?, "name"?, "key"?, "thinkOn"?}
-Chat    {"id", "title", "updated", "turn"?}
-Entry   {"id", "author", "at", "device", "parts", "stopped"?}
-Queued  {"id", "chat", "text", "from", "arrived"}
-Turn    {"chat", "device", "state", "error"?}
-Word    {"word", "args"?}
+Who      {"provider"?, "name"?, "key"?, "thinkOn"?}
+Provider {"id", "name", "models":[{"id", "name", …}], …}
+Source   {"id", "kind", "provider", "name", "model", "state", "why"?, "inUse"}
+Chat     {"id", "title", "updated", "turn"?}
+Entry    {"id", "author", "at", "device", "parts", "stopped"?}
+Queued   {"id", "chat", "text", "from", "arrived"}
+Turn     {"chat", "device", "state", "error"?}
+Word     {"word", "args"?}
 ```
 
+- **`Provider`**: catwalk's provider, as `models` lists it. `Who.provider`
+  is its `id`, and `Who.name` the `id` of one of its models.
+- **`Source`**: `kind` is `"cloud"`; `name` is the model's name to show and
+  `model` its ID. `state` is `"ready"`, or `"failed"` with `why`, a `Word`
+  as JSON, when the model can't be used.
 - **`Chat.title`**: the start of its first message until someone renames it.
   It may be `""` for a moment while a chat starts.
 - **`Chat.turn`**: the chat's last turn this device knows of since it
@@ -111,6 +113,7 @@ Word    {"word", "args"?}
 | `turn` | `Turn` | A turn starts or ends |
 | `queue` | `{"chat","queue":[Queued]}` | What waits for the chat's next turn changes, on any device |
 | `status` | `Word`, or `{}` | What to say about who answers changes; see Who answers |
+| `sources` | `[Source]` | `model` changes who answers |
 
 - **Steps show a reply as it is written.** A step's parts are `{"text"}`
   and `{"text","thought":true}` only, and each adds to the text before it.
@@ -121,9 +124,8 @@ Word    {"word", "args"?}
     the entry holds all of it, tool calls too. Clear it too when the turn
     ends.
 
-  On every device, a reply's entry comes after its last step: Go drops a
-  step relayed from another device that would come after the entry, or
-  after its turn ended.
+  On every device, a reply's entry comes after its last step, and no step
+  comes after its turn ended.
 - **Turn events can skip.** Another device's quick turn may arrive as `done`
   with no `running` before it.
 - **`whole:true` comes after a fork.** Two devices that wrote a chat while
@@ -155,31 +157,25 @@ of its own.
 `model` takes `Who`, who answers from now on, and the app passes the same
 `Who` to `New` as `"model"` the next time it starts:
 - `{"provider","name","key"}`: this device's own model, from `models`;
-- `{"provider":"local","name"}`: a model that runs on this device, with no
-  key, `name` as `quants` gives it;
 - `{"thinkOn":"mac"}`: the device named `mac` answers. Send the device's
   own model with it too, if it keeps one: `model` replaces the whole `Who`;
 - `{}`: nothing answers yet.
 
 It takes effect at once, with no restart: a turn already running ends with
-the model it began with, and messages that waited for a model are answered.
+the model it began with, and messages that waited for a model are answered:
+a device with no model of its own hands them to the device it thinks on.
 When the model can't be used, e.g. its key is missing, `model` fails and who
-answered before still does. A local model, and the model `New` is given,
-load in the background, since a local one can take minutes: `model`
-answers at once, who answered before answers meanwhile, and the event
-`model`, `{}` or `{"error"}`, says when the new one is in place or why it
-isn't. A local model that is replaced is closed.
+answered before still does.
 
 Each device's state, in the `state` and `peers` events, has `model`: the ID
 of the model it answers with, as `models` lists it, or `""` when it has
 none. Only a device whose `model` isn't `""` can be thought on.
 
 The `status` event says what to show about who answers, for the empty chat,
-the composer, the ask panel and the tray alike: `model.loading` while
-this device's model loads, `model.nothing_answers` when nothing answers,
-`chat.offline` while the device this one thinks on is offline, and `{}`
-when all is well. It comes as `Start` begins, and on every
-change.
+the composer, the ask panel and the tray alike: `model.nothing_answers`
+when nothing answers, `chat.offline` while the device this one thinks on is
+offline, `chat.nothing_answers_on` while it has no model, and `{}` when all
+is well. It comes as `Start` begins, and on every change.
 
 While this device thinks on another:
 - A new chat, or an idle chat this device ran last, goes to that device,
@@ -191,7 +187,8 @@ While this device thinks on another:
   Offer to wait for it, to think on another device, or to choose who
   answers.
 - Thinking on doesn't chain: the device thought on answers with its own
-  model, or refuses the message when it has none.
+  model, or refuses the message with `chat.nothing_answers_on` when it has
+  none.
 
 ## Leaving
 

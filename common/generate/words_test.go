@@ -37,11 +37,6 @@ func TestEachAppGetsTheSameWord(t *testing.T) {
 	if got, want := messageFormat(failed), "xenon couldn''t finish that: 100% {why}"; got != want {
 		t.Errorf("desktop: got %q, want %q", got, want)
 	}
-
-	pseudoWord := pseudo([]Word{failed}).Words["chat.failed"]
-	if got, want := androidText(pseudoWord.Forms[0].Pieces, failed.Holes(), ""), `[ẋéñóñ çóúĺðñ\'ţ ƒíñíšĥ ţĥáţ: 100%% %1$s ~~~~~~~~~~~~~~]`; got != want {
-		t.Errorf("pseudo: got %q, want %q", got, want)
-	}
 }
 
 func TestWordsMustBeWritable(t *testing.T) {

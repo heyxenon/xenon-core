@@ -8,11 +8,11 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
-	"sync"
 	"testing"
 
 	"google.golang.org/genai"
 
+	"github.com/heyxenon/xenon/libxenon/bind/bindtest"
 	"github.com/heyxenon/xenon/libxenon/internal/nettest"
 	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/providers"
@@ -62,28 +62,11 @@ func fakeProvider(t *testing.T) providers.Config {
 	}
 }
 
-// browser follows a sign-in page's redirect back to xenon, and keeps
-// secrets in memory.
-type browser struct {
-	mu      sync.Mutex
-	secrets map[string]string
-}
+// browser follows a sign-in page's redirect back to xenon.
+type browser struct{ bindtest.Host }
 
 func (b *browser) OpenURL(page string) error {
 	go http.Get(page)
-	return nil
-}
-
-func (b *browser) Secret(name string) (string, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.secrets[name], nil
-}
-
-func (b *browser) SetSecret(name, secret string) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.secrets[name] = secret
 	return nil
 }
 
@@ -91,7 +74,7 @@ func (b *browser) SetSecret(name, secret string) error {
 // through the model call with no key, answers with the account's token.
 func TestModelCallUsesAccount(t *testing.T) {
 	x := join(t, nettest.Control(t), device{Hostname: "mac", State: network.State{Platform: network.MacOS}})
-	x.accounts = providers.Open([]providers.Config{fakeProvider(t)}, &browser{secrets: map[string]string{}}, func(providers.Status) {})
+	x.accounts = providers.Open([]providers.Config{fakeProvider(t)}, &browser{}, func(providers.Status) {})
 	if _, err := x.Call("account.signIn", `{"provider":"chatgpt"}`); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +82,7 @@ func TestModelCallUsesAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	agent, err := x.thinker()
+	agent, err := x.ownAgent()
 	if err != nil {
 		t.Fatal(err)
 	}

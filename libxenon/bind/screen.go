@@ -9,8 +9,8 @@ import (
 // screenCall is the screen call named name, or nil if there's none.
 func screenCall(ctx context.Context, name string, s *screen.Screen) func(args string) (string, error) {
 	switch name {
-	case "stopShowing": // {}; ends every watch of this screen, and the event "watchers" says who watches now
-		return with(func(struct{}) error { s.StopShowing(); return nil })
+	case "stopShowing": // {}, or {"why":"…"} when the app couldn't capture; ends every watch of this screen, and the event "watchers" says who watches now
+		return with(func(a struct{ Why string }) error { s.StopShowing(a.Why); return nil })
 	case "watch": // e.g. {"device":"s26","size":2560}, size being the long side of the largest picture this device shows; frames come to Host.Frame, then the event "unwatched"
 		return with(func(a struct {
 			Device string
@@ -27,20 +27,21 @@ func screenCall(ctx context.Context, name string, s *screen.Screen) func(args st
 // stopShowing ends every watch of this screen for the tool share_screen.
 func (x *Xenon) stopShowing() {
 	if s, err := x.screenNow(); err == nil {
-		s.StopShowing()
+		s.StopShowing("")
 	}
 }
 
 // watchScreen shows device's screen here for the tool share_screen: the
-// event "watchOpened" has the app open it before the frames come, and with
-// takeControl this device then takes control, once the person there allows it.
+// event "watchOpened" has the app open it before the frames come, it returns
+// once the first frame shows, and with takeControl this device then takes
+// control.
 func (x *Xenon) watchScreen(ctx context.Context, device string, takeControl bool) error {
 	s, err := x.screenNow()
 	if err != nil {
 		return err
 	}
 	x.send("watchOpened", map[string]any{"device": device, "control": takeControl})
-	if err := s.Watch(ctx, device, 0); err != nil {
+	if err := s.WatchShown(ctx, device, 0); err != nil {
 		return err
 	}
 	if !takeControl {

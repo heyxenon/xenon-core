@@ -1,6 +1,7 @@
 package chats
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/heyxenon/xenon/libxenon/internal/nettest"
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
@@ -124,6 +126,49 @@ func TestThinkingOnAnotherDevice(t *testing.T) {
 	}
 }
 
+// Messages waiting on a device that comes to think on another, with no
+// model of its own, go to that device once the running turn ends.
+func TestThinkingOnAnotherDeviceMidQueue(t *testing.T) {
+	control := nettest.Control(t)
+	mac, phone := newWaitingDevice(t, "mac"), newWaitingDevice(t, "phone")
+	mac.join(t, control)
+	phone.join(t, control)
+	ctx := t.Context()
+
+	sent, err := phone.Send(ctx, "", "hi", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := sent.Chat
+	phone.parrot.turnStarts(t)
+	if _, err := phone.Send(ctx, chat, "and then?", ""); err != nil {
+		t.Fatal(err)
+	}
+	phone.thinkOn(mac.name)
+	phone.parrot.reply <- struct{}{}
+
+	if got := mac.parrot.turnStarts(t); got != "and then?" {
+		t.Fatalf("the mac answers %q", got)
+	}
+	eventually(t, "the phone's queue empties", func() bool {
+		queue, _ := phone.localQueue(ctx, chat)
+		return len(queue) == 0
+	})
+	mac.parrot.reply <- struct{}{}
+}
+
+// A device with no model refuses a message sent to it in its own name.
+func TestADeviceWithNoModelSaysSo(t *testing.T) {
+	mac := newDevice(t, "mac")
+	mac.noModel.Store(true)
+	m := Queued{ID: "m1", Chat: "c1", Text: "hi", From: "phone"}
+	_, err := mac.receive(t.Context(), "phone", Forwarded{Message: m})
+	var w *words.Word
+	if !errors.As(err, &w) || w.Key != "chat.nothing_answers_on" || w.Args["device"] != mac.name {
+		t.Errorf("the mac refused with %v", err)
+	}
+}
+
 // A device sent a message for a chat by the device it thinks runs the chat
 // takes the chat on: that device handed it over, and this one hasn't taken
 // it on yet.
@@ -141,7 +186,7 @@ func TestTakingOnAChatHandedOver(t *testing.T) {
 	copyChat(t, mac, phone, chat)
 
 	m := Queued{ID: "m2", Chat: chat, Text: "from the mac", From: mac.name}
-	answer, err := phone.receive(ctx, mac.name, Handoff{Message: m, CanRun: true})
+	answer, err := phone.receive(ctx, mac.name, Forwarded{Message: m, CanRun: true})
 	if err != nil || !answer.Queued {
 		t.Fatalf("the phone answered %+v, %v", answer, err)
 	}
@@ -160,10 +205,11 @@ func TestASecondMessageIsHandedOverToo(t *testing.T) {
 		t.Fatal(err)
 	}
 	chat := sent.Chat
-	eventually(t, "the mac answers", func() bool { return len(mac.said(chat)) == 2 })
+	// Idle once the turn ends, a little after its reply is stored.
+	eventually(t, "the mac's turn is done", func() bool { return mac.app.turnOf(chat) == mac.name+" done" })
 	for _, id := range []string{"m2", "m3"} {
 		m := Queued{ID: id, Chat: chat, Text: "from the phone", From: "phone"}
-		answer, err := mac.receive(ctx, "phone", Handoff{Message: m, CanRun: true})
+		answer, err := mac.receive(ctx, "phone", Forwarded{Message: m, CanRun: true})
 		if err != nil || !answer.Yours || answer.Summary == nil {
 			t.Fatalf("%s got %+v, %v", id, answer, err)
 		}
@@ -215,7 +261,8 @@ func TestAHandOffWearsOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	chat := sent.Chat
-	eventually(t, "the mac answers", func() bool { return len(mac.said(chat)) == 2 })
+	// Idle once the turn ends, a little after its reply is stored.
+	eventually(t, "the mac's turn is done", func() bool { return mac.app.turnOf(chat) == mac.name+" done" })
 	last, _, _ := mac.lastEvent(ctx, chat)
 	for _, tc := range []struct {
 		handed time.Time
@@ -225,7 +272,7 @@ func TestAHandOffWearsOff(t *testing.T) {
 		{time.Now().Add(-2 * handedOffFor), mac.name},
 	} {
 		mac.mu.Lock()
-		mac.handed[chat] = handedOff{to: "phone", last: last, at: tc.handed}
+		mac.handed[chat] = handover{to: "phone", last: last, at: tc.handed}
 		mac.mu.Unlock()
 		if runner, _ := mac.runnerOf(ctx, chat); runner != tc.runner {
 			t.Errorf("handed over at %v, the runner is %q, not %q", tc.handed, runner, tc.runner)
@@ -234,7 +281,8 @@ func TestAHandOffWearsOff(t *testing.T) {
 }
 
 // A message for a deleted chat doesn't bring it back: one sent from a peer
-// is refused, and one queued here is dropped.
+// is refused, and one queued here is dropped. Renaming it says it was
+// deleted.
 func TestADeletedChatStaysDeleted(t *testing.T) {
 	mac := newDevice(t, "mac")
 	mac.Ready()
@@ -248,9 +296,12 @@ func TestADeletedChatStaysDeleted(t *testing.T) {
 	if err := mac.Delete(ctx, chat); err != nil {
 		t.Fatal(err)
 	}
+	if err := mac.Rename(ctx, chat, "lights"); !isWord(err, "chat.deleted") {
+		t.Errorf("renaming the deleted chat says %v", err)
+	}
 
 	m := Queued{ID: "m2", Chat: chat, Text: "again", From: "phone", Arrived: time.Now().UTC()}
-	if _, err := mac.receive(ctx, "phone", Handoff{Message: m, CanRun: true}); err == nil {
+	if _, err := mac.receive(ctx, "phone", Forwarded{Message: m, CanRun: true}); err == nil {
 		t.Error("the mac took a message for the deleted chat")
 	}
 	if err := mac.db.Create(&m).Error; err != nil {

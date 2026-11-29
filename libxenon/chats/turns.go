@@ -2,7 +2,6 @@ package chats
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"maps"
 	"slices"
@@ -17,19 +16,18 @@ import (
 // turn is the turn this device runs: the chat it answers, the messages it
 // answers, and its context, which Stop cancels.
 type turn struct {
-	id       string
 	chat     string
 	messages []string // their IDs
 	ctx      context.Context
 	stop     context.CancelCauseFunc // with thinking.ErrStopped when a person stops it
-	stored   *session.Event          // the chat's last event, which its steps come after
 	ended    chan struct{}           // closed once it has ended
 }
 
 // Run answers the queue one turn at a time from when the chats are Ready
 // until ctx ends, passing over a chat whose turn stored none of its
 // messages, as with no model, until another message comes, so it doesn't
-// hold up the others.
+// hold up the others. With no model but an answering peer, it hands the
+// queue to that peer.
 func (c *Chats) Run(ctx context.Context) {
 	select {
 	case <-c.ready:
@@ -38,6 +36,7 @@ func (c *Chats) Run(ctx context.Context) {
 	}
 	passedOver := map[string]bool{}
 	for ctx.Err() == nil {
+		c.handOn(ctx, passedOver)
 		t, messages := c.take(ctx, passedOver)
 		if t == nil {
 			select {
@@ -92,13 +91,10 @@ func (c *Chats) take(ctx context.Context, skip map[string]bool) (*turn, []Queued
 	if err := c.db.WithContext(ctx).Where("chat = ?", chat).Order("arrived, id").Find(&messages).Error; err != nil {
 		return nil, nil
 	}
-	t := &turn{id: rand.Text(), chat: chat, ended: make(chan struct{})}
+	t := &turn{chat: chat, ended: make(chan struct{})}
 	t.ctx, t.stop = context.WithCancelCause(ctx)
 	for _, m := range messages {
 		t.messages = append(t.messages, m.ID)
-	}
-	if last, err := c.get(ctx, chat, 1); err == nil && last.Events().Len() > 0 {
-		t.stored = last.Events().At(0)
 	}
 	c.running = t
 	return t, messages
@@ -149,14 +145,13 @@ func (c *Chats) runTurn(t *turn, messages []Queued) error {
 	for i, m := range messages {
 		said[i] = thinking.Message{ID: m.ID, Text: m.Text}
 	}
-	steps := c.relay(t.chat, t.id)
-	defer steps.close()
 	onParts := func(parts []*genai.Part) {
 		// What only the model needs, such as thought signatures, stays out,
 		// as in history.
 		if parts = written(&genai.Content{Parts: parts}); len(parts) > 0 {
-			c.config.Tell("step", step{Chat: t.chat, Parts: parts})
-			steps.send(parts)
+			s := step{Chat: t.chat, Parts: parts}
+			c.config.Tell("step", s)
+			c.sendAll("step", s)
 		}
 	}
 	return agent.Answer(t.ctx, t.chat, said, onParts)
@@ -198,11 +193,11 @@ func (c *Chats) Stop(ctx context.Context, chat string) error {
 	if c.stopHere(chat) {
 		return nil
 	}
-	net, peer := c.runningOn(chat)
+	peer := c.runningOn(chat)
 	if peer == "" {
 		return nil // no turn of it runs
 	}
-	return net.call(ctx, peer, "POST", "/chats/"+chat+"/stop", nil, nil)
+	return c.joined().Call(ctx, peer, "POST", "/chats/"+chat+"/stop", nil, nil)
 }
 
 // stopHere stops chat's turn if this device runs it, and reports whether it
@@ -219,15 +214,15 @@ func (c *Chats) stopHere(chat string) bool {
 
 // runningOn names the peer that runs a turn of chat, as the peers last
 // told, or "".
-func (c *Chats) runningOn(chat string) (*peers, string) {
+func (c *Chats) runningOn(chat string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for peer, status := range c.statuses[chat] {
 		if status.Turn == Running {
-			return c.net, peer
+			return peer
 		}
 	}
-	return nil, ""
+	return ""
 }
 
 // Ready lets Run start answering; call it once this device has caught up
@@ -284,8 +279,7 @@ func (c *Chats) answering(message string) bool {
 }
 
 // step tells the app a piece of a reply's text or thoughts as it streams.
-// The entry the chat stores of the reply comes after its last step; a step
-// relayed from a peer that comes later than that is dropped.
+// The entry the chat stores of the reply comes after its last step.
 type step struct {
 	Chat  string        `json:"chat"`
 	Parts []*genai.Part `json:"parts"`
@@ -308,13 +302,12 @@ type turnNews struct {
 	Device string    `json:"device"`
 	State  TurnState `json:"state"`
 	Error  string    `json:"error,omitempty"`
-	id     string    // the turn's, which the peers hear in its status
 }
 
 // tellTurn tells the app and the peers that this device's turn of chat
 // started or ended, and keeps how it is for the peers that ask later.
 func (c *Chats) tellTurn(t *turn, state TurnState, err error) {
-	news := turnNews{Chat: t.chat, Device: c.config.Device(), State: state, id: t.id}
+	news := turnNews{Chat: t.chat, Device: c.config.Device(), State: state}
 	if err != nil {
 		news.Error = err.Error()
 		var said *words.Word

@@ -17,36 +17,17 @@ func (x *Xenon) accountList() (string, error) {
 	return reply(listed, nil)
 }
 
-// accountCall runs an account call on the provider args name, e.g.
-// {"provider":"chatgpt"}, and account.cancel without one cancels every
-// sign-in.
-func (x *Xenon) accountCall(name, args string) (string, error) {
+// account is the account args names, such as {"provider":"chatgpt"}.
+func (x *Xenon) account(args string) (*providers.Account, error) {
 	var in struct{ Provider string }
 	if err := json.Unmarshal([]byte(args), &in); err != nil {
-		return "", err
+		return nil, err
 	}
-	if name == "account.cancel" && in.Provider == "" {
-		for _, a := range x.accounts {
-			a.Cancel()
-		}
-		return "{}", nil
-	}
-	a, err := x.account(in.Provider)
-	if err != nil {
-		return "", err
-	}
-	switch name {
-	case "account.signIn": // can take minutes
-		return reply(a.SignIn(x.ctx))
-	case "account.cancel":
-		a.Cancel()
-		return "{}", nil
-	}
-	return "{}", a.SignOut()
+	return x.accountOf(in.Provider)
 }
 
-// account is the account with provider.
-func (x *Xenon) account(provider string) (*providers.Account, error) {
+// accountOf is the account with provider.
+func (x *Xenon) accountOf(provider string) (*providers.Account, error) {
 	for _, a := range x.accounts {
 		if a.Provider.ID == provider {
 			return a, nil
@@ -55,8 +36,7 @@ func (x *Xenon) account(provider string) (*providers.Account, error) {
 	return nil, &words.Word{Key: "account.unknown", Args: words.Args{"provider": provider}}
 }
 
-// thinkingAccounts gives thinking each account, by provider, to call its
-// models with.
+// thinkingAccounts gives thinking each account by provider, to call its models with.
 func (x *Xenon) thinkingAccounts() map[string]thinking.Account {
 	byProvider := map[string]thinking.Account{}
 	for _, a := range x.accounts {

@@ -20,17 +20,18 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/heyxenon/xenon/libxenon/internal/sqlite"
+	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
 // Config says where the chats are kept, who answers them and whom to tell
 // about them.
 type Config struct {
-	Dir     string                    // chats.db is kept here
-	Device  func() string             // this device's name on the network
-	Agent   func() (Agent, error)     // this device's agent, or why it has none
-	ThinkOn func() string             // the device that answers what this one would, or "" for this one
-	Tell    func(topic string, v any) // tells the app what changed
+	Dir      string                    // chats.db is kept here
+	Device   func() string             // this device's name on the network
+	Agent    func() (Agent, error)     // this device's agent, or why it has none
+	Answerer func() string             // the device whose model answers for this one, or "" for this one
+	Tell     func(topic string, v any) // tells the app what changed
 }
 
 // Agent answers a chat's messages: a *thinking.Agent, or a stand-in in
@@ -53,12 +54,11 @@ type Chats struct {
 	mu        sync.Mutex
 	running   *turn                        // the turn this device runs, or nil
 	leaving   bool                         // the device is leaving the network: no new messages or turns
-	net       *peers                       // nil until Join
+	node      *network.Node                // nil until Join
+	behind    map[string]bool              // the peers online at Join not caught up with yet
 	statuses  map[string]map[string]Status // what each peer says it runs of each chat
 	lastTurns map[string]turnNews          // how this device's last turn of each chat is
-	handed    map[string]handedOff         // the chats this device handed to a peer
-	telling   map[string]bool              // chats whose news is on its way to the peers
-	retell    map[string]bool              // and those that changed again since
+	handed    map[string]handover          // the chats this device handed to a peer
 }
 
 // Chat is a chat as the list of chats shows it.
@@ -100,9 +100,7 @@ func Open(c Config) (*Chats, error) {
 		ready:     make(chan struct{}),
 		statuses:  map[string]map[string]Status{},
 		lastTurns: map[string]turnNews{},
-		handed:    map[string]handedOff{},
-		telling:   map[string]bool{},
-		retell:    map[string]bool{},
+		handed:    map[string]handover{},
 	}
 	if err := chats.migrate(); err != nil {
 		chats.Close()
@@ -170,7 +168,11 @@ func (c *Chats) titles(ctx context.Context) (map[string]string, error) {
 
 // Rename gives chat a title of the person's choosing.
 func (c *Chats) Rename(ctx context.Context, chat, title string) error {
-	if _, err := c.get(ctx, chat, 1); err != nil {
+	_, err := c.get(ctx, chat, 1)
+	if errors.Is(err, session.ErrNotFound) {
+		return errDeleted // the app renames only chats it listed, so another device deleted it
+	}
+	if err != nil {
 		return err
 	}
 	if err := c.setTitle(ctx, chat, title, time.Now()); err != nil {

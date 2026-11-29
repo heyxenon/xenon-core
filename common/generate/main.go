@@ -14,6 +14,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -68,4 +69,19 @@ func repoRoot() (string, error) {
 		}
 		dir = parent
 	}
+}
+
+// readJSON reads path into v, refusing unknown fields so a misspelt one fails.
+func readJSON(root, path string, v any) error {
+	f, err := os.Open(filepath.Join(root, path))
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	d := json.NewDecoder(f)
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
 }
