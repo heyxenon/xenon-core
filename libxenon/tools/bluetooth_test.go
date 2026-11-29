@@ -83,30 +83,6 @@ func TestBluetoothStatus(t *testing.T) {
 	}
 }
 
-func TestKeyPress(t *testing.T) {
-	inputs, err := keyPress("ctrl+shift+t")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var said []string
-	for _, in := range inputs {
-		if in.Key.Down {
-			said = append(said, in.Key.Name+" down")
-		} else {
-			said = append(said, in.Key.Name+" up")
-		}
-	}
-	if want := []string{"ctrl down", "shift down", "t down", "t up", "shift up", "ctrl up"}; !slices.Equal(said, want) {
-		t.Errorf("ctrl+shift+t pressed %v", said)
-	}
-	if _, err := keyPress("hyper+a"); err == nil || err.Error() != "There is no modifier called hyper." {
-		t.Errorf("hyper+a gave %v", err)
-	}
-	if _, err := keyPress("volumeUp"); err != nil {
-		t.Errorf("volumeUp gave %v", err)
-	}
-}
-
 func TestSwipe(t *testing.T) {
 	inputs := swipe(bluetoothSwipeArgs{FromX: 0, FromY: 1000, ToX: 800, ToY: 200})
 	first, last := inputs[0].Touch, inputs[len(inputs)-1].Touch

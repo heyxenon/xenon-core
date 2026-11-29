@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -142,7 +141,7 @@ func (d Device) bluetoothType(ctx context.Context, _ *mcp.CallToolRequest, in bl
 }
 
 func (d Device) bluetoothKey(ctx context.Context, _ *mcp.CallToolRequest, in bluetoothKeyArgs) (*mcp.CallToolResult, any, error) {
-	inputs, err := keyPress(in.Key)
+	inputs, err := control.KeyPress(in.Key)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -235,31 +234,6 @@ func swipe(in bluetoothSwipeArgs) []control.Input {
 		inputs = append(inputs, control.Input{Touch: &control.Touch{X: place(x), Y: place(y), Down: true}})
 	}
 	return append(inputs, control.Input{Touch: &control.Touch{X: place(in.ToX), Y: place(in.ToY)}})
-}
-
-// modifiers are the keys a key press may hold down first.
-var modifiers = []string{"ctrl", "shift", "alt", "cmd"}
-
-// keyPress is a key, such as "ctrl+a", pressed and let go: its modifiers go
-// down first and come up last.
-func keyPress(key string) ([]control.Input, error) {
-	names := strings.Split(strings.TrimSpace(key), "+")
-	if names[len(names)-1] == "" {
-		return nil, errors.New("key is missing.")
-	}
-	for _, m := range names[:len(names)-1] {
-		if !slices.Contains(modifiers, m) {
-			return nil, fmt.Errorf("There is no modifier called %s.", m)
-		}
-	}
-	var inputs []control.Input
-	for _, name := range names {
-		inputs = append(inputs, control.Input{Key: &control.Key{Name: name, Down: true}})
-	}
-	for _, name := range slices.Backward(names) {
-		inputs = append(inputs, control.Input{Key: &control.Key{Name: name}})
-	}
-	return inputs, nil
 }
 
 var errLocked = errors.New("The screen is locked. Ask the person to unlock it.")
