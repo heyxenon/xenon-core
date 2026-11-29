@@ -10,6 +10,22 @@ import (
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
+// models answers with catwalk's providers and those of the accounts signed in here.
+func (x *Xenon) models() (string, error) {
+	providers := thinking.Models()
+	for _, a := range x.accounts {
+		if !a.SignedIn() {
+			continue
+		}
+		offered, err := a.Models(x.ctx)
+		if err != nil {
+			return "", err
+		}
+		providers = append(providers, thinking.AccountProvider(a.Provider, offered))
+	}
+	return reply(providers, nil)
+}
+
 // whoAnswers is who answers the chats this device would answer itself: the
 // device ThinkOn names, if any, else this device's own model.
 type whoAnswers struct {
@@ -28,8 +44,13 @@ func (x *Xenon) setWhoAnswers(args string) (string, error) {
 	}
 	var agent *thinking.Agent
 	if who.Name != "" {
+		typed := who.Key
+		who.Model = x.withSavedKey(who.Model)
 		var err error
 		if agent, err = x.newAgent(who.Model); err != nil {
+			return "", err
+		}
+		if err := x.keepKey(who.Provider, typed); err != nil {
 			return "", err
 		}
 	}
@@ -39,12 +60,35 @@ func (x *Xenon) setWhoAnswers(args string) (string, error) {
 	return "{}", nil
 }
 
+// withSavedKey fills in m's saved key when the app sent none, so the app never keeps keys itself.
+func (x *Xenon) withSavedKey(m thinking.Model) thinking.Model {
+	if m.Key == "" && m.Provider != "" {
+		m.Key, _ = x.host.Secret(keyName(m.Provider))
+	}
+	return m
+}
+
+// keepKey keeps the key the person typed, once its model works.
+func (x *Xenon) keepKey(provider, key string) error {
+	if key == "" {
+		return nil
+	}
+	if err := x.host.SetSecret(keyName(provider), key); err != nil {
+		return &words.Word{Key: "model.key_save_failed", Args: words.Args{"why": err.Error()}}
+	}
+	return nil
+}
+
+// keyName is the secret a cloud provider's key is kept under; the apps use the same name.
+func keyName(provider string) string { return provider }
+
 // startWith answers as the app starts with, or keeps why its model can't,
 // so a bad model setting doesn't stop xenon from starting.
 func (x *Xenon) startWith(who whoAnswers) {
 	var agent *thinking.Agent
 	var err error
 	if who.Name != "" {
+		who.Model = x.withSavedKey(who.Model)
 		agent, err = x.newAgent(who.Model)
 	}
 	x.use(who, agent, err)

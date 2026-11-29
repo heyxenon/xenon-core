@@ -7,8 +7,8 @@ import (
 	"google.golang.org/adk/v2/session"
 )
 
-// Config holds the thinking settings: Chats, Zone and Model come from the
-// app, per device, and the rest from xenon.json.
+// Config holds the thinking settings: Chats, Zone, Model and Accounts come
+// from the app, per device, and the rest from xenon.json.
 type Config struct {
 	CompactTokens   int     `json:"compactTokens"`   // compact once a chat is this long
 	CompactAt       float64 `json:"compactAt"`       // or this fraction of the context window, if smaller
@@ -20,12 +20,13 @@ type Config struct {
 	EssentialWindow int     `json:"essentialWindow"` // a model with a context window this small gets only EssentialTools
 	StandardWindow  int     `json:"standardWindow"`  // and one up to this window, only StandardTools
 
-	Chats          session.Service `json:"-"` // where the chats are kept
-	Zone           *time.Location  `json:"-"` // Go's local zone is UTC on mobile
-	Model          Model           `json:"-"`
-	Tools          mcp.Transport   `json:"-"` // reaches the tools the model can call
-	EssentialTools []string        `json:"-"`
-	StandardTools  []string        `json:"-"` // EssentialTools and the standard ones
+	Chats          session.Service    `json:"-"` // where the chats are kept
+	Zone           *time.Location     `json:"-"` // Go's local zone is UTC on mobile
+	Model          Model              `json:"-"`
+	Accounts       map[string]Account `json:"-"` // by provider: those called with a sign-in, not a key
+	Tools          mcp.Transport      `json:"-"` // reaches the tools the model can call
+	EssentialTools []string           `json:"-"`
+	StandardTools  []string           `json:"-"` // EssentialTools and the standard ones
 }
 
 // toolsFor names the tools a model with this context window gets, or nil for
@@ -40,7 +41,8 @@ func (c Config) toolsFor(window int) []string {
 	return nil
 }
 
-// Model is a provider and model from catwalk, e.g. anthropic and claude-opus-5-5.
+// Model is a catwalk provider and model, e.g. anthropic and claude-opus-5-5,
+// with a key unless the provider is an account's, such as chatgpt.
 type Model struct {
 	Provider string
 	Name     string

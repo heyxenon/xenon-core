@@ -49,7 +49,7 @@ type Agent struct {
 
 // New returns an Agent for c.Model.
 func New(c Config) (*Agent, error) {
-	p, m, err := find(c.Model)
+	p, m, err := find(c)
 	if err != nil {
 		return nil, err
 	}

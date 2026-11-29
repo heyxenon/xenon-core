@@ -9,6 +9,7 @@ import (
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
@@ -309,6 +310,10 @@ func (c *Chats) tellTurn(t *turn, state TurnState, err error) {
 	news := turnNews{Chat: t.chat, Device: c.config.Device(), State: state}
 	if err != nil {
 		news.Error = err.Error()
+		var said *words.Word
+		if errors.As(err, &said) { // such as an account's, inside the model client's error
+			news.Error = said.Error()
+		}
 	}
 	c.mu.Lock()
 	c.lastTurns[t.chat] = news

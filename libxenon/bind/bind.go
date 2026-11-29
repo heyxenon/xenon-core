@@ -22,8 +22,10 @@ import (
 	"github.com/heyxenon/xenon/libxenon"
 	"github.com/heyxenon/xenon/libxenon/chats"
 	"github.com/heyxenon/xenon/libxenon/control"
+	"github.com/heyxenon/xenon/libxenon/internal/secrets"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/providers"
 	"github.com/heyxenon/xenon/libxenon/screen"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 	"github.com/heyxenon/xenon/libxenon/tools"
@@ -45,6 +47,10 @@ type Host interface {
 	// watches: H.264 in Annex B for the app to decode. It is called from one
 	// goroutine per watched device.
 	Frame(device string, frame []byte)
+	// OpenURL shows a sign-in page in a browser, which the app may close on
+	// the event "account".
+	OpenURL(url string) error
+	secrets.Store
 }
 
 // Xenon is the Go side of the app.
@@ -57,6 +63,7 @@ type Xenon struct {
 
 	chats    *chats.Chats
 	answered chan struct{} // closed when chats.Run returns
+	accounts []*providers.Account
 	tools    *tools.Tools
 	thinking thinking.Config // xenon.json's, which every model's agent starts from
 	zone     string          // the device's time zone, e.g. "Asia/Kolkata"
@@ -103,10 +110,15 @@ func New(settings string, host Host) (*Xenon, error) {
 		return nil, err
 	}
 	c.Network.Dir = d.Dir
+	c.Network.Secrets = host
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
 	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
+	x.accounts = providers.Open(c.Accounts, host, func(s providers.Status) {
+		x.send("account", s)
+		x.tellSources() // a sign-in or sign-out changes the accounts listed
+	})
 	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send})
 	if err != nil {
 		cancel()
@@ -155,7 +167,7 @@ func (x *Xenon) newAgent(m thinking.Model) (*thinking.Agent, error) {
 		return nil, err
 	}
 	c := x.thinking
-	c.Chats, c.Zone, c.Model = x.chats.Service(), zone, m
+	c.Chats, c.Zone, c.Model, c.Accounts = x.chats.Service(), zone, m, x.thinkingAccounts()
 	c.Tools = ownTools{x}
 	c.EssentialTools = tools.Names(tools.Essential)
 	c.StandardTools = tools.Names(tools.Essential, tools.Standard)
@@ -201,7 +213,7 @@ func (x *Xenon) Start() error {
 		x.chats.Ready()
 	}
 	// No internet or no server yet: Up gave up waiting, so try again. Any
-	// other failure, such as keys that can't be read, would fail again.
+	// other failure, such as keys that can't be read, wouldn't pass by itself.
 	for errors.Is(err, context.DeadlineExceeded) && x.ctx.Err() == nil {
 		time.Sleep(time.Second)
 		node, err = network.Up(x.ctx, config)
@@ -300,11 +312,32 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	case "result":
 		return x.result(args)
 	case "models":
-		return reply(thinking.Models(), nil)
+		return x.models()
 	case "model":
 		return x.setWhoAnswers(args)
 	case "sources":
 		return x.sources()
+	case "source.remove":
+		return x.removeSource(args)
+	case "accounts":
+		return x.accountList()
+	case "account.signIn": // {"provider":"chatgpt"}; can take minutes
+		a, err := x.account(args)
+		if err != nil {
+			return "", err
+		}
+		return reply(a.SignIn(x.ctx))
+	case "account.cancel": // ends every sign-in under way, as the app may not know which
+		for _, a := range x.accounts {
+			a.Cancel()
+		}
+		return "{}", nil
+	case "account.signOut": // {"provider":"chatgpt"}
+		a, err := x.account(args)
+		if err != nil {
+			return "", err
+		}
+		return "{}", a.SignOut()
 	}
 	if do := chatCall(x.ctx, name, x.chats); do != nil {
 		return do(args)

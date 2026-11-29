@@ -47,9 +47,11 @@ import (
 	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/heyxenon/xenon/libxenon/bind"
+	"github.com/heyxenon/xenon/libxenon/internal/desktop"
 )
 
 type request struct {
@@ -93,6 +95,7 @@ func main() {
 	if err := in.Decode(&settings); err != nil {
 		return // no settings: the app sees stdout close
 	}
+	a.Dir = appFolder(settings)
 	x, err := bind.New(string(settings), a)
 	a.reply(0, "", err)
 	if err != nil {
@@ -121,9 +124,20 @@ func main() {
 	running.Wait() // a Start that Stop ended still replies
 }
 
+// appFolder is the app's own folder, which holds the network's folder that
+// the settings name.
+func appFolder(settings json.RawMessage) string {
+	var network struct {
+		Dir string `json:"dir"`
+	}
+	json.Unmarshal(settings, &network)
+	return filepath.Dir(network.Dir)
+}
+
 // app is the desktop app at the other end of stdout. It hears from many
 // goroutines, so they write one message at a time.
 type app struct {
+	desktop.Host
 	mu  sync.Mutex
 	out *json.Encoder
 }

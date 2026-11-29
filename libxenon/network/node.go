@@ -48,14 +48,18 @@ type Account struct {
 // accepts them: it was removed, or signed out elsewhere. Ask joins it again.
 var ErrSignIn = errors.New("this device must sign in again")
 
-// Up brings back a device that has joined before: its keys are in c.Dir.
+// Up brings back a device that has joined before, with the keys it kept.
 // If there are none, or the server no longer accepts them, Up returns
 // ErrSignIn; when the server only says so just after Up returns, OnRemoved
 // fires instead.
 func Up(ctx context.Context, c Config) (*Node, error) {
-	// tsnet keeps the keys in Dir/tailscaled.state. Without them, starting it
-	// would begin a sign-in that Ask then begins again with new keys.
-	if _, err := os.Stat(filepath.Join(c.Dir, "tailscaled.state")); err != nil {
+	// Without keys, starting tsnet would begin a sign-in that Ask then
+	// begins again with new keys.
+	has, err := hasKeys(c)
+	if err != nil {
+		return nil, err
+	}
+	if !has {
 		return nil, ErrSignIn
 	}
 	ctx, signIn := context.WithCancelCause(ctx)
@@ -95,6 +99,13 @@ func join(ctx context.Context, c Config, heard func(ipn.Notify)) (*Node, error) 
 		ControlURL: c.ControlURL,
 		Hostname:   c.Hostname,
 		Dir:        c.Dir,
+	}
+	if c.Secrets != nil {
+		store, err := openStore(c)
+		if err != nil {
+			return nil, err
+		}
+		ts.Store = store
 	}
 	stop, err := listen(ctx, ts, heard)
 	if err != nil {
@@ -177,6 +188,11 @@ func (n *Node) SignOut(ctx context.Context) error {
 // new one: after SignOut, or once OnRemoved fires.
 func (n *Node) Forget(c Config) error {
 	n.Close()
+	if c.Secrets != nil {
+		if err := c.Secrets.SetSecret(stateSecret, ""); err != nil {
+			return err
+		}
+	}
 	return os.RemoveAll(c.Dir)
 }
 
@@ -202,6 +218,19 @@ func (n *Node) OnRemoved(removed func()) {
 			}
 		}
 	}()
+}
+
+// hasKeys reports whether the device kept keys from joining before.
+func hasKeys(c Config) (bool, error) {
+	if c.Secrets != nil {
+		store, err := openStore(c)
+		if err != nil {
+			return false, err
+		}
+		return !store.empty(), nil
+	}
+	_, err := os.Stat(filepath.Join(c.Dir, "tailscaled.state"))
+	return err == nil, nil
 }
 
 // mustSignIn tells from a tsnet message that the server no longer accepts
