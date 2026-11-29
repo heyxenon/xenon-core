@@ -59,7 +59,7 @@ func (s *server) serveCode(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Send the sign-in link.", http.StatusBadRequest)
 		return
 	}
-	code, err := s.codes.make(registration)
+	code, err := s.codes.make(registration, asked.Hostname)
 	if err != nil {
 		http.Error(w, "Too many codes waiting. Try again later.", http.StatusServiceUnavailable)
 		return
@@ -90,7 +90,7 @@ func (s *server) serveAdd(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "No device is waiting with that code.", http.StatusNotFound)
 		return
 	}
-	if err := s.headscale.register(r.Context(), user, device.registration); err != nil {
+	if err := s.headscale.register(r.Context(), user, device); err != nil {
 		log.Print(err)
 		s.codes.giveBack(typed.Code, device) // so the person can just try again
 		http.Error(w, "The network's server couldn't add it now.", http.StatusBadGateway)

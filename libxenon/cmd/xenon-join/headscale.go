@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 
 	"tailscale.com/tailcfg"
 )
@@ -18,14 +19,45 @@ type headscale struct {
 	client *http.Client
 }
 
-// register adds the device waiting at registration to network.
-func (h headscale) register(ctx context.Context, network tailcfg.UserID, registration string) error {
+// register adds the device waiting to network, first freeing its hostname.
+func (h headscale) register(ctx context.Context, network tailcfg.UserID, device waiting) error {
 	user, err := h.userName(ctx, network)
 	if err != nil {
 		return err
 	}
-	asked := map[string]string{"user": user, "authId": registration}
+	if err := h.freeName(ctx, user, device.hostname); err != nil {
+		return err
+	}
+	asked := map[string]string{"user": user, "authId": device.registration}
 	return h.call(ctx, http.MethodPost, "/api/v1/auth/register", asked, nil)
+}
+
+// freeName deletes user's offline devices named hostname, taken for old
+// copies of the device joining: Headscale keeps names unique, and would call
+// it "watch-2" while an old copy stays. Only the network of the person who
+// typed the code is touched.
+func (h headscale) freeName(ctx context.Context, user, hostname string) error {
+	if hostname == "" {
+		return nil
+	}
+	var found struct {
+		Nodes []struct {
+			ID     string `json:"id"`
+			Name   string `json:"name"` // the hostname it asked for
+			Online bool   `json:"online"`
+		} `json:"nodes"`
+	}
+	if err := h.call(ctx, http.MethodGet, "/api/v1/node?user="+url.QueryEscape(user), nil, &found); err != nil {
+		return err
+	}
+	for _, node := range found.Nodes {
+		if node.Name == hostname && !node.Online {
+			if err := h.call(ctx, http.MethodDelete, "/api/v1/node/"+node.ID, nil, nil); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // userName is the name of the user with id, as Headscale registers a device

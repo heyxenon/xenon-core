@@ -3,7 +3,9 @@
 Adds a device without a browser, such as a watch, to a network by a six-digit code. The device asks
 for a code from the internet and shows it; a device already in the network sends the code typed on
 it, and this service, itself a device of the network, adds the waiting one to that person's network
-through Headscale. A code works once and lasts 10 minutes, and guesses are limited.
+through Headscale. A code works once and lasts 10 minutes, and guesses are limited. Before adding
+it, the service deletes that person's offline devices with its hostname, taken for its old copies,
+so it keeps its name rather than becoming "watch-2".
 
 ## Set up
 

@@ -20,9 +20,11 @@ const (
 )
 
 // CodeAsk is what a device waiting sends for a code: the sign-in link it
-// waits at.
+// waits at, and the hostname it joins with, which the service frees from an
+// offline copy of the same device, so it isn't renamed "watch-2".
 type CodeAsk struct {
-	Link string `json:"link"`
+	Link     string `json:"link"`
+	Hostname string `json:"hostname"`
 }
 
 // CodeTyped is what a device in the network sends: the code its person typed.
@@ -38,10 +40,10 @@ type Code struct {
 }
 
 // AskCode asks the join service at url for a code that adds this device,
-// waiting to sign in at link, to the network of whoever types it.
-func AskCode(ctx context.Context, url, link string) (Code, error) {
+// waiting to sign in at link as hostname, to the network of whoever types it.
+func AskCode(ctx context.Context, url, link, hostname string) (Code, error) {
 	client := &http.Client{Timeout: 30 * time.Second}
-	response, err := post(ctx, client, url+CodesPath, CodeAsk{Link: link})
+	response, err := post(ctx, client, url+CodesPath, CodeAsk{Link: link, Hostname: hostname})
 	if err != nil {
 		return Code{}, err
 	}

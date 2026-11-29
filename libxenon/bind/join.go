@@ -25,25 +25,25 @@ func (x *Xenon) signIn(c network.Config) (*network.Node, error) {
 		stop()
 		var ctx context.Context
 		ctx, stop = context.WithCancel(x.ctx)
-		go x.showCodes(ctx, c.JoinURL, link)
+		go x.showCodes(ctx, c.JoinURL, link, c.Hostname)
 	})
 }
 
 // showCodes shows a code for link, and a new one each time the last runs
 // out, until ctx ends.
-func (x *Xenon) showCodes(ctx context.Context, url, link string) {
+func (x *Xenon) showCodes(ctx context.Context, url, link, hostname string) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(x.showCode(ctx, url, link)):
+		case <-time.After(x.showCode(ctx, url, link, hostname)):
 		}
 	}
 }
 
 // showCode shows a new code for link and says when to ask for the next one.
-func (x *Xenon) showCode(ctx context.Context, url, link string) time.Duration {
-	code, err := network.AskCode(ctx, url, link)
+func (x *Xenon) showCode(ctx context.Context, url, link, hostname string) time.Duration {
+	code, err := network.AskCode(ctx, url, link, hostname)
 	if err != nil {
 		return codeRetry
 	}

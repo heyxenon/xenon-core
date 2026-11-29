@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -23,7 +25,8 @@ import (
 )
 
 // A watch shows a code, a phone in the network types it, and the watch joins
-// the phone's network. The code works once.
+// the phone's network under its own name, as its old offline copy is
+// deleted first. The code works once.
 func TestAddingADeviceByItsCode(t *testing.T) {
 	control := nettest.Control(t)
 	api := &fakeHeadscale{control: control}
@@ -37,7 +40,7 @@ func TestAddingADeviceByItsCode(t *testing.T) {
 	go func() {
 		c := network.Config{ControlURL: control.HTTPTestServer.URL, JoinSeconds: 60, PeerPort: 8790, Hostname: "watch", Dir: t.TempDir()}
 		watch, err := network.Ask(ctx, c, func(link string) {
-			code, err := network.AskCode(ctx, waitingURL, link)
+			code, err := network.AskCode(ctx, waitingURL, link, "watch")
 			if err != nil {
 				t.Error(err)
 			}
@@ -58,6 +61,9 @@ func TestAddingADeviceByItsCode(t *testing.T) {
 	}
 	if want := "person-123"; api.addedTo() != want { // the one person nettest signs everyone in as
 		t.Errorf("added to %q, want %q", api.addedTo(), want)
+	}
+	if got := api.deletedNodes(); !slices.Equal(got, []string{"1"}) {
+		t.Errorf("deleted %v, want only the old offline watch, 1", got)
 	}
 
 	if err := phone.Add(ctx, memberURL, code); !isWord(err, "devices.add_wrong_code") {
@@ -127,18 +133,27 @@ func isWord(err error, key string) bool {
 	return errors.As(err, &word) && word.Key == key
 }
 
-// fakeHeadscale answers Headscale's user lookup and registration, and signs
-// the registered device in to control as the real one would.
+// fakeHeadscale answers Headscale's user lookup, node list and deletion, and
+// registration, signing the registered device in to control as the real one
+// would. Its person has an old copy of the watch offline, which alone may be
+// deleted, a phone online, and another device offline under another name.
 type fakeHeadscale struct {
 	control *testcontrol.Server
 	mu      sync.Mutex
-	user    string // whom the last device was added to
+	user    string   // whom the last device was added to
+	deleted []string // the IDs of the nodes deleted
 }
 
 func (f *fakeHeadscale) addedTo() string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.user
+}
+
+func (f *fakeHeadscale) deletedNodes() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.deleted
 }
 
 func (f *fakeHeadscale) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -150,6 +165,17 @@ func (f *fakeHeadscale) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/v1/user":
 		id := r.URL.Query().Get("id")
 		fmt.Fprintf(w, `{"users":[{"id":%q,"name":"person-%s"}]}`, id, id)
+	case "GET /api/v1/node":
+		if r.URL.Query().Get("user") == "person-123" {
+			w.Write([]byte(`{"nodes":[{"id":"1","name":"watch","online":false},{"id":"2","name":"phone","online":true},{"id":"3","name":"watch-old","online":false}]}`))
+		} else {
+			w.Write([]byte(`{"nodes":[]}`))
+		}
+	case "DELETE /api/v1/node/1", "DELETE /api/v1/node/2", "DELETE /api/v1/node/3":
+		f.mu.Lock()
+		f.deleted = append(f.deleted, path.Base(r.URL.Path))
+		f.mu.Unlock()
+		w.Write([]byte(`{}`))
 	case "POST /api/v1/auth/register":
 		var asked struct{ User, AuthID string }
 		json.NewDecoder(r.Body).Decode(&asked)
