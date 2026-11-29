@@ -55,8 +55,8 @@ func (s *server) serveCode(w http.ResponseWriter, r *http.Request) {
 	var asked network.CodeAsk
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&asked)
 	registration, found := registrationIn(asked.Link)
-	if err != nil || !found {
-		http.Error(w, "Send the sign-in link.", http.StatusBadRequest)
+	if err != nil || !found || asked.Device == "" {
+		http.Error(w, "Send the sign-in link and the device's ID.", http.StatusBadRequest)
 		return
 	}
 	code, err := s.codes.make(registration, asked.Device)

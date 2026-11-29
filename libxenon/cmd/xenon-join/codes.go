@@ -25,7 +25,7 @@ type codes struct {
 
 type waiting struct {
 	registration string // the device's sign-in at Headscale
-	device       string // its DeviceID, or "" from an older app
+	id           string // its DeviceID
 	until        time.Time
 }
 
@@ -50,7 +50,7 @@ func (c *codes) make(registration, device string) (string, error) {
 	for {
 		code := randomCode()
 		if _, taken := c.waiting[code]; !taken {
-			c.waiting[code] = waiting{registration: registration, device: device, until: now.Add(codeLife)}
+			c.waiting[code] = waiting{registration: registration, id: device, until: now.Add(codeLife)}
 			return code, nil
 		}
 	}

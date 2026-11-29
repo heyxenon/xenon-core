@@ -63,12 +63,8 @@ func AskCode(ctx context.Context, url, link, device string) (Code, error) {
 const deviceSecret = "network.device"
 
 // DeviceID is a random ID that stays with this device in kept, its secrets,
-// across reinstalls and joins, made the first time it is asked for; "" with
-// no secrets to keep it in.
+// across reinstalls and joins, made the first time it is asked for.
 func DeviceID(kept secrets.Store) (string, error) {
-	if kept == nil {
-		return "", nil
-	}
 	id, err := kept.Secret(deviceSecret)
 	if err != nil || id != "" {
 		return id, err

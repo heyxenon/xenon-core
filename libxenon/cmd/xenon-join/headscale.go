@@ -27,7 +27,7 @@ func (h headscale) register(ctx context.Context, network tailcfg.UserID, device 
 	if err != nil {
 		return err
 	}
-	if err := h.deleteOldCopies(ctx, user, device.device); err != nil {
+	if err := h.deleteOldCopies(ctx, user, device.id); err != nil {
 		return err
 	}
 	asked := map[string]string{"user": user, "authId": device.registration}
@@ -39,10 +39,7 @@ func (h headscale) register(ctx context.Context, network tailcfg.UserID, device 
 	if err := h.call(ctx, http.MethodPost, "/api/v1/auth/register", asked, &added); err != nil {
 		return err
 	}
-	if device.device == "" {
-		return nil
-	}
-	return h.devices.add(added.Node.ID, device.device)
+	return h.devices.add(added.Node.ID, device.id)
 }
 
 // deleteOldCopies deletes user's offline nodes that this service added for
@@ -50,9 +47,6 @@ func (h headscale) register(ctx context.Context, network tailcfg.UserID, device 
 // keeps names unique, and would call it "watch-2" while an old copy stays.
 // Another device, even one with the same name, is never touched.
 func (h headscale) deleteOldCopies(ctx context.Context, user, device string) error {
-	if device == "" {
-		return nil
-	}
 	var found struct {
 		Nodes []struct {
 			ID     string `json:"id"`

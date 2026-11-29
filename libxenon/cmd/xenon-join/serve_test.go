@@ -85,7 +85,7 @@ func TestOtherDevicesKept(t *testing.T) {
 	devices := keptDevices(t, map[string]string{"1": "watch-id", "3": "another-watch-id"})
 	h := headscale{url: headscaleAPI.URL, key: "key", client: headscaleAPI.Client(), devices: devices}
 
-	if err := h.register(t.Context(), 123, waiting{registration: "r", device: "third-watch-id"}); err != nil {
+	if err := h.register(t.Context(), 123, waiting{registration: "r", id: "third-watch-id"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := api.deletedNodes(); len(got) != 0 {
