@@ -142,7 +142,6 @@ func New(settings string, host Host) (*Xenon, error) {
 			Picture:     x.screenPicture,
 		},
 		Bluetooth: tools.Bluetooth{
-			Pair:   x.pairKeyboard,
 			Forget: x.forgetKeyboard,
 			Press:  x.pressForTool,
 			State:  x.ownState,

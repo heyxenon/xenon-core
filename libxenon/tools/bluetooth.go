@@ -17,9 +17,6 @@ import (
 // through another device of the network, a device that can't run xenon,
 // such as a TV, gets a Bluetooth keyboard, mouse and touchscreen.
 type Bluetooth struct {
-	// Pair pairs this device, or via, as device's keyboard, once the person
-	// pairs device with it from device's own Bluetooth settings.
-	Pair func(ctx context.Context, device, via string) error
 	// Forget unpairs device's keyboard on this device, or on via.
 	Forget func(ctx context.Context, device, via string) error
 	// Press presses inputs on device, in order, through its keyboard.
@@ -50,10 +47,6 @@ type pairings struct {
 
 // The schemas are in catalogue/extended/bluetooth_*.jsonc.
 type (
-	bluetoothPairArgs struct {
-		Device string `json:"device"`
-		Via    string `json:"via,omitempty"`
-	}
 	bluetoothForgetArgs struct {
 		Device string `json:"device"`
 		Via    string `json:"via,omitempty"`
@@ -86,16 +79,6 @@ type (
 type bluetoothDone struct {
 	Device string `json:"device"`
 	Screen string `json:"screen,omitempty"`
-}
-
-func (d Device) bluetoothPair(ctx context.Context, _ *mcp.CallToolRequest, in bluetoothPairArgs) (*mcp.CallToolResult, any, error) {
-	if err := d.unlocked(ctx); err != nil {
-		return nil, nil, err
-	}
-	if err := d.Bluetooth.Pair(ctx, in.Device, in.Via); err != nil {
-		return nil, nil, err
-	}
-	return nil, bluetoothDone{Device: in.Device}, nil
 }
 
 func (d Device) bluetoothForget(ctx context.Context, _ *mcp.CallToolRequest, in bluetoothForgetArgs) (*mcp.CallToolResult, any, error) {
@@ -194,7 +177,7 @@ func (d Device) paired(ctx context.Context, device string) error {
 	if offline != "" {
 		return fmt.Errorf("%s's Bluetooth keyboard, %s, is offline.", device, offline)
 	}
-	return fmt.Errorf("No Bluetooth keyboard is paired with %s. Pair one with bluetooth_pair.", device)
+	return fmt.Errorf("No Bluetooth keyboard is paired with %s. Ask the person to pair one in xenon's Devices on it.", device)
 }
 
 // pairings lists the devices paired with a keyboard of the network, from

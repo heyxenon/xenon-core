@@ -12,7 +12,7 @@ import (
 )
 
 // bluetoothTools run where a device can be a Bluetooth keyboard.
-var bluetoothTools = []string{"bluetooth_forget", "bluetooth_key", "bluetooth_pair", "bluetooth_status", "bluetooth_swipe", "bluetooth_tap", "bluetooth_type"}
+var bluetoothTools = []string{"bluetooth_forget", "bluetooth_key", "bluetooth_status", "bluetooth_swipe", "bluetooth_tap", "bluetooth_type"}
 
 func TestServer(t *testing.T) {
 	for _, c := range []struct {

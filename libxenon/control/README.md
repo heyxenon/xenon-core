@@ -136,7 +136,6 @@ network as its Bluetooth keyboard, mouse and touchscreen, then presses on it, wi
 
 | Tool | Takes | Does |
 |---|---|---|
-| `bluetooth_pair` | `device`, `via`? | `Buddy.Pair`, here or on `via`; the person pairs from the device's Bluetooth settings |
 | `bluetooth_status` | | each paired device: its keyboard, online, linked, controlled by |
 | `bluetooth_tap` | `device`, `x`, `y`, `seconds`? | a finger down and up, 0 to 1000 across and down |
 | `bluetooth_swipe` | `device`, `from_x`, `from_y`, `to_x`, `to_y` | a finger down, 8 moves, up |

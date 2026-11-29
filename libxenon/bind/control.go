@@ -37,16 +37,6 @@ func controlCall(ctx context.Context, name string, buddy *control.Buddy, control
 // press, so presses in a row don't connect Bluetooth again each time.
 const toolIdle = 2 * time.Minute
 
-// pairKeyboard pairs this device, or via, as device's Bluetooth keyboard
-// for the tool bluetooth_pair.
-func (x *Xenon) pairKeyboard(ctx context.Context, device, via string) error {
-	buddy, _, err := x.controlNow()
-	if err != nil {
-		return err
-	}
-	return buddy.Pair(ctx, device, "", via)
-}
-
 // forgetKeyboard unpairs device's Bluetooth keyboard for the tool
 // bluetooth_forget.
 func (x *Xenon) forgetKeyboard(ctx context.Context, device, via string) error {
