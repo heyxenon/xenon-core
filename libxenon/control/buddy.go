@@ -193,7 +193,7 @@ func (b *Buddy) Pair(ctx context.Context, device, bluetooth, via string) error {
 	if via != "" && via != b.node.Name {
 		ctx, cancel := context.WithTimeout(ctx, pairWait)
 		defer cancel()
-		return b.node.Call(ctx, via, "POST", pairPath+device, bluetooth, nil)
+		return answered(via, b.node.Call(ctx, via, "POST", pairPath+device, bluetooth, nil))
 	}
 	if strings.TrimSpace(bluetooth) == "" {
 		// The app takes whichever device pairs from its side now, under device.
@@ -222,7 +222,7 @@ func (b *Buddy) Forget(ctx context.Context, device, via string) error {
 	if via != "" && via != b.node.Name {
 		ctx, cancel := context.WithTimeout(ctx, pairWait)
 		defer cancel()
-		return b.node.Call(ctx, via, "POST", forgetPath+device, nil, nil)
+		return answered(via, b.node.Call(ctx, via, "POST", forgetPath+device, nil, nil))
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -237,6 +237,14 @@ func (b *Buddy) Forget(ctx context.Context, device, via string) error {
 		}
 	})
 	return errors.Join(b.unpaired(device), err)
+}
+
+// answered is err from asking via, in words when via never answered.
+func answered(via string, err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%s didn't answer.", via)
+	}
+	return err
 }
 
 // Close lets go of the device this one is linked to, stops the idle wait and

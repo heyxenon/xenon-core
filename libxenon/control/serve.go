@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"slices"
 
@@ -37,7 +38,9 @@ func (b *Buddy) pair(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	log.Printf("control: %s asks to pair with %s", network.Caller(r), r.PathValue("target"))
 	if err := b.Pair(r.Context(), r.PathValue("target"), name, ""); err != nil {
+		log.Printf("control: pairing with %s: %v", r.PathValue("target"), err)
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 	}
 }
