@@ -139,8 +139,6 @@
         "small": "Reducir",
         "stop_watching": "Dejar de ver",
         "take": "Controlar",
-        "this_iphone_controls": "Este iPhone controla",
-        "this_mac_controls": "Esta Mac controla",
         "this_phone_controls": "Este celular controla",
         "type_on": "Escribir en {device}",
         "watch": "Ver",
@@ -166,7 +164,6 @@
     "pair": {
         "how": "En {device}, toca este teléfono en Ajustes › Bluetooth y luego Enlazar.",
         "how_iphone": "Toca {device} en Ajustes › Bluetooth aquí y luego Enlazar.",
-        "how_mac": "En {device}, toca esta Mac en Ajustes › Bluetooth y luego Enlazar.",
         "title": "Ser el teclado de {device}"
     },
     "presser": {

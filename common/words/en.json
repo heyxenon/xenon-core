@@ -175,8 +175,6 @@
     "someone_pressing": "{controller} is pressing on {device} now.",
     "stop_watching": "Stop watching",
     "take": "Control",
-    "this_iphone_controls": "This iPhone controls",
-    "this_mac_controls": "This Mac controls",
     "this_phone_controls": "This phone controls",
     "type_on": "Type on {device}",
     "watch": "Watch",
@@ -202,7 +200,6 @@
   "pair": {
     "how": "On {device}, tap this phone in Settings › Bluetooth, then Pair.",
     "how_iphone": "Tap {device} in Settings › Bluetooth here, then Pair.",
-    "how_mac": "On {device}, tap this Mac in Settings › Bluetooth, then Pair.",
     "title": "Be {device}'s keyboard"
   },
   "presser": {
