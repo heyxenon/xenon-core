@@ -8,6 +8,10 @@ const (
 	// answer.
 	answerWait = 20 * time.Second
 
+	// stopWait is how long a sharer waits for a watcher to hear why its
+	// watch ended.
+	stopWait = 5 * time.Second
+
 	// keyFrameGap is how often at most a watcher's asks for a key frame reach
 	// the app: a key frame is many times a delta's size.
 	keyFrameGap = 500 * time.Millisecond

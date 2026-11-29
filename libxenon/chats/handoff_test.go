@@ -205,7 +205,8 @@ func TestASecondMessageIsHandedOverToo(t *testing.T) {
 		t.Fatal(err)
 	}
 	chat := sent.Chat
-	eventually(t, "the mac answers", func() bool { return len(mac.said(chat)) == 2 })
+	// Idle once the turn ends, a little after its reply is stored.
+	eventually(t, "the mac's turn is done", func() bool { return mac.app.turnOf(chat) == mac.name+" done" })
 	for _, id := range []string{"m2", "m3"} {
 		m := Queued{ID: id, Chat: chat, Text: "from the phone", From: "phone"}
 		answer, err := mac.receive(ctx, "phone", Forwarded{Message: m, CanRun: true})
@@ -260,7 +261,8 @@ func TestAHandOffWearsOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	chat := sent.Chat
-	eventually(t, "the mac answers", func() bool { return len(mac.said(chat)) == 2 })
+	// Idle once the turn ends, a little after its reply is stored.
+	eventually(t, "the mac's turn is done", func() bool { return mac.app.turnOf(chat) == mac.name+" done" })
 	last, _, _ := mac.lastEvent(ctx, chat)
 	for _, tc := range []struct {
 		handed time.Time
