@@ -1,0 +1,17 @@
+{
+  "images" : [
+    {
+      "filename" : "{{.Name}}.svg",
+      "idiom" : "universal"{{if .Mirrored}},
+      "language-direction" : "left-to-right"{{end}}
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  },
+  "properties" : {
+    "preserves-vector-representation" : true,
+    "template-rendering-intent" : "template"
+  }
+}
