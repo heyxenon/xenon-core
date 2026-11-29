@@ -108,7 +108,8 @@
     "share": {
         "failed": "Este celular no pudo enviar su pantalla, así que dejó de compartirla.",
         "screen": "Compartir esta pantalla",
-        "screen_about": "Tus otros dispositivos pueden verla."
+        "screen_about": "Tus otros dispositivos pueden verla.",
+        "screen_recording_off": "La grabación de pantalla está desactivada para xenon."
     },
     "asks": {
         "channel": "Solicitudes para ver",
@@ -147,6 +148,7 @@
         "watching": "Viendo {device}"
     },
     "watching": {
+        "asking": "Preguntando a {device}…",
         "click": "Clic",
         "didnt_arrive": "No llegó la pantalla de {device}. Cierra esto y vuelve a intentarlo.",
         "ended": "{device} dejó de mostrar su pantalla.",
@@ -186,7 +188,6 @@
         "label": "Control remoto de xenon",
         "mac_about": "Tus otros dispositivos pueden controlar esta Mac y ver su pantalla mientras la compartes.",
         "mac_turn_on_line": "Permitir que tus otros dispositivos hagan clic en esta Mac",
-        "next": "En la siguiente pantalla, activa Control remoto de xenon.",
         "open_app_info": "Abrir Información de la app",
         "restricted": "Android bloquea esto en apps que no vienen de una tienda. En Información de la app de xenon, toca ⋮ y luego Permitir configuración restringida.",
         "turn_on_line": "Permitir que tus otros dispositivos toquen este celular",
@@ -217,8 +218,6 @@
         "location": "Ubicación",
         "location_about": "Permite que xenon sepa dónde está este iPhone.",
         "may_use_computer": "Lo que xenon puede usar en esta computadora",
-        "may_use_iphone": "Lo que xenon puede usar en este iPhone",
-        "may_use_mac": "Lo que xenon puede usar en esta Mac",
         "may_use_phone": "Lo que xenon puede usar en este celular",
         "notices": "Acceso a notificaciones",
         "notices_about": "Permite que xenon lea tus notificaciones y actúe sobre ellas.",
@@ -255,15 +254,10 @@
         "tap": "Toca para permitir."
     },
     "model": {
-        "about": "xenon piensa con un servicio en la nube. Este recibe lo que pides y lo que xenon lee para responder.",
-        "change": "Cambiar modelo",
-        "choose_first": "Primero, elige el modelo con el que piensa xenon.",
         "choose_provider": "Elige un proveedor",
         "choose_who": "Elige quién responde",
-        "cloud_note": "Un servicio en la nube recibe lo que pides y lo que xenon lee para responder.",
         "key": "Clave de API",
         "key_empty_keeps": "Déjala vacía para conservar la clave guardada.",
-        "key_kept_computer": "xenon la guarda en el almacén de credenciales de esta computadora.",
         "key_kept_keychain": "xenon la guarda en el llavero de este dispositivo.",
         "key_kept_phone": "Guardada en este celular, cifrada.",
         "key_missing": "Ese modelo necesita una clave de API.",
@@ -274,7 +268,6 @@
         "nothing_answers": "Todavía no hay nada que responda.",
         "provider": "Proveedor",
         "saved": "{provider} · {model}",
-        "saved_account": "{provider} · {email}",
         "title": "Elige un modelo",
         "unknown": "xenon no conoce el modelo {model}.",
         "who_answers": "Quién responde"
@@ -389,13 +382,6 @@
     },
     "watch": {
         "add_title": "Agregar este reloj",
-        "disconnect": "Desconectar",
-        "disconnect_anyway": "Desconectar de todos modos",
-        "disconnect_anyway_text": "{why} Si lo desconectas de todos modos, se perderá lo que los otros dispositivos no hayan copiado.",
-        "disconnect_couldnt": "No se pudo desconectar",
-        "disconnect_text": "Deja de comunicarse con tus dispositivos. Puedes volver a agregarlo iniciando sesión de nuevo.",
-        "disconnect_title": "¿Desconectar este reloj?",
-        "disconnecting": "Desconectando…",
         "get_xenon": "¿Todavía no tienes xenon? Consíguelo en heyxenon.com",
         "offline": "Este reloj está sin conexión. Activa el Wi-Fi o acerca tu celular.",
         "offline_short": "Este reloj está sin conexión.",

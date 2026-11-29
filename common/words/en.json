@@ -131,13 +131,14 @@
     "iphone_cannot": "This iPhone can't share its screen yet.",
     "screen": "Share this screen",
     "screen_about": "Other devices can watch it.",
+    "screen_recording_off": "Screen Recording is off for xenon.",
     "showing_computer": "Showing this computer on {devices}",
     "showing_mac": "Showing this Mac on {devices}",
     "showing_phone": "Showing this phone on {devices}",
     "stop_showing": "Stop showing"
   },
   "asks": {
-    "channel": "Asks to watch",
+    "channel": "Asks from your devices",
     "text": "Tap to share it.",
     "title": "{device} wants to see this screen"
   },
@@ -163,7 +164,7 @@
     "forget": "Forget",
     "home": "Home",
     "no_answer": "{device} didn't answer.",
-    "no_picture": "{device} doesn't share its screen. This area stands for it.",
+    "no_picture": "{device} doesn't share its screen.",
     "open_xenon": "Open xenon on it to use it.",
     "pair": "Pair",
     "paired": "Paired",
@@ -183,6 +184,7 @@
     "watching": "Watching {device}"
   },
   "watching": {
+    "asking": "Asking {device}…",
     "asking_share": "Waiting for {device} to share…",
     "click": "Click",
     "didnt_arrive": "{device}'s screen didn't arrive. Try again.",
@@ -214,7 +216,7 @@
     "how_mac": "Tap Pair on {device}, then Connect here if asked.",
     "name": "Its Bluetooth name",
     "name_here": "Find it in Settings › General › About. Keep Bluetooth open.",
-    "name_on": "Find it in Settings › General › About on {device}. Keep Bluetooth open there.",
+    "name_on": "On {device}: Settings › General › About.",
     "name_short": "Bluetooth name",
     "this_iphone_name": "This iPhone's Bluetooth name",
     "this_mac_name": "This Mac's Bluetooth name",
@@ -225,7 +227,6 @@
     "label": "xenon remote control",
     "mac_about": "Let your devices control this Mac.",
     "mac_turn_on_line": "Remote control",
-    "next": "Next, turn on xenon remote control.",
     "open_app_info": "Open App info",
     "restricted": "App info › ⋮ › Allow restricted settings.",
     "turn_on_line": "Remote control",
@@ -256,8 +257,6 @@
     "location": "Location",
     "location_about": "Tell where this iPhone is.",
     "may_use_computer": "What xenon may use",
-    "may_use_iphone": "What xenon may use",
-    "may_use_mac": "What xenon may use",
     "may_use_phone": "What xenon may use",
     "notices": "Notification access",
     "notices_about": "Read and act on notifications.",
@@ -295,15 +294,10 @@
     "tap": "Tap to allow."
   },
   "model": {
-    "about": "A cloud service sees what you ask and what xenon reads.",
-    "change": "Change model",
-    "choose_first": "Choose who answers first.",
     "choose_provider": "Choose a provider",
     "choose_who": "Choose who answers",
-    "cloud_note": "A cloud service sees what you ask and what xenon reads.",
     "key": "API key",
     "key_empty_keeps": "Leave empty to keep the saved key.",
-    "key_kept_computer": "Saved in this computer's credential store.",
     "key_kept_keychain": "Saved in this device's keychain.",
     "key_kept_phone": "Saved encrypted on this phone.",
     "key_missing": "That model needs an API key.",
@@ -313,12 +307,10 @@
     "list_failed": "Couldn't list the models: {why}.",
     "none": "No model",
     "nothing_answers": "Nothing answers yet.",
-    "on_this_computer": "On this computer",
     "on_this_mac": "On this Mac",
     "on_this_phone": "On this phone",
     "provider": "Provider",
     "saved": "{provider} · {model}",
-    "saved_account": "{provider} · {email}",
     "title": "Choose a model",
     "unknown": "xenon doesn't know the model {model}.",
     "who_answers": "Who answers",
@@ -426,7 +418,8 @@
     "unsupported": "Add a shortcut that runs xenon in keyboard settings."
   },
   "accessibility": {
-    "description": "Reads and taps your screen."
+    "description": "Reads and taps your screen.",
+    "description_remote": "Reads and taps your screen. Your devices can control and watch it."
   },
   "screen": {
     "service": "xenon tools"
@@ -438,13 +431,6 @@
   },
   "watch": {
     "add_title": "Add this watch",
-    "disconnect": "Disconnect",
-    "disconnect_anyway": "Disconnect anyway",
-    "disconnect_anyway_text": "{why} Disconnecting now loses chats not yet copied.",
-    "disconnect_couldnt": "Couldn't disconnect",
-    "disconnect_text": "It leaves your devices. Sign in again to add it back.",
-    "disconnect_title": "Disconnect this watch?",
-    "disconnecting": "Disconnecting…",
     "get_xenon": "No xenon yet? Get it at heyxenon.com",
     "offline": "Offline. Turn on Wi-Fi or bring your phone close.",
     "offline_short": "This watch is offline.",
