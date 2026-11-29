@@ -436,6 +436,7 @@
     "disconnect_title": "Disconnect this watch?",
     "disconnecting": "Disconnecting…",
     "get_xenon": "No xenon yet? Get it at heyxenon.com",
+    "keychain_failed": "This watch's keychain isn't working.",
     "offline": "Offline. Turn on Wi-Fi or bring your phone close.",
     "offline_short": "This watch is offline.",
     "removed": "This watch isn't in your devices any more.",

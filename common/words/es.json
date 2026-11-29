@@ -389,6 +389,7 @@
         "disconnect_title": "¿Desconectar este reloj?",
         "disconnecting": "Desconectando…",
         "get_xenon": "¿Todavía no tienes xenon? Consíguelo en heyxenon.com",
+        "keychain_failed": "El llavero de este reloj no funciona.",
         "offline": "Este reloj está sin conexión. Activa el Wi-Fi o acerca tu celular.",
         "offline_short": "Este reloj está sin conexión.",
         "removed": "Este reloj ya no está en tus dispositivos.",
