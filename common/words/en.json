@@ -175,8 +175,6 @@
     "someone_pressing": "{controller} is pressing on {device} now.",
     "stop_watching": "Stop watching",
     "take": "Control",
-    "this_iphone_controls": "This iPhone controls",
-    "this_mac_controls": "This Mac controls",
     "this_phone_controls": "This phone controls",
     "type_on": "Type on {device}",
     "watch": "Watch",
@@ -211,15 +209,8 @@
     "off": "Bluetooth is off."
   },
   "pair": {
-    "how": "On {device}, open Bluetooth settings and wait to pair.",
-    "how_iphone": "Tap Pair here, and on {device} if asked.",
-    "how_mac": "Tap Pair on {device}, then Connect here if asked.",
-    "name": "Its Bluetooth name",
-    "name_here": "Find it in Settings › General › About. Keep Bluetooth open.",
-    "name_on": "On {device}: Settings › General › About.",
-    "name_short": "Bluetooth name",
-    "this_iphone_name": "This iPhone's Bluetooth name",
-    "this_mac_name": "This Mac's Bluetooth name",
+    "how": "On {device}, tap this phone in Settings › Bluetooth, then Pair.",
+    "how_iphone": "Tap {device} in Settings › Bluetooth here, then Pair.",
     "title": "Be {device}'s keyboard"
   },
   "presser": {

@@ -139,8 +139,6 @@
         "small": "Reducir",
         "stop_watching": "Dejar de ver",
         "take": "Controlar",
-        "this_iphone_controls": "Este iPhone controla",
-        "this_mac_controls": "Esta Mac controla",
         "this_phone_controls": "Este celular controla",
         "type_on": "Escribir en {device}",
         "watch": "Ver",
@@ -172,15 +170,8 @@
         "off": "El Bluetooth está desactivado."
     },
     "pair": {
-        "how": "En {device}, abre Configuración y luego Bluetooth, y déjalo abierto hasta que pida vincularse.",
-        "how_iphone": "Toca Enlazar aquí cuando lo pida, y acepta en {device} si lo pide.",
-        "how_mac": "Acepta la vinculación en {device} cuando lo pida, y toca Conectar aquí si esta Mac lo pide.",
-        "name": "Su nombre de Bluetooth",
-        "name_here": "Es el nombre en Configuración › General › Información › Nombre. Abre Configuración › Bluetooth aquí y déjalo abierto.",
-        "name_on": "Es el nombre en Configuración › General › Información en {device}. Abre Configuración › Bluetooth allí y déjalo abierto.",
-        "name_short": "Nombre de Bluetooth",
-        "this_iphone_name": "Nombre de Bluetooth de este iPhone",
-        "this_mac_name": "Nombre de Bluetooth de esta Mac",
+        "how": "En {device}, toca este teléfono en Ajustes › Bluetooth y luego Enlazar.",
+        "how_iphone": "Toca {device} en Ajustes › Bluetooth aquí y luego Enlazar.",
         "title": "Ser el teclado de {device}"
     },
     "presser": {
