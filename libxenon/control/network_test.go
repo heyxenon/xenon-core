@@ -185,15 +185,13 @@ func TestIdleUnlinks(t *testing.T) {
 	if err := mac.Control(context.Background(), "iphone"); err != nil {
 		t.Fatal(err)
 	}
-	for do := ""; do != "unlink"; {
-		select {
-		case do = <-radioed:
-		case <-time.After(20 * time.Second):
+	// The state, not the radio: it clears only after the radio's unlink returns.
+	for deadline := time.Now().Add(20 * time.Second); mac.node.StateOf("mac").LinkedTo != ""; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
 			t.Fatal("the buddy never unlinked")
 		}
 	}
-	if linked := mac.node.StateOf("mac").LinkedTo; linked != "" {
-		t.Fatalf("the buddy says it is linked to %q", linked)
+	for do := ""; do != "unlink"; do = <-radioed {
 	}
 	if by := mac.node.StateOf("mac").ControlledBy; by != "mac" {
 		t.Fatalf("the buddy says %q controls it", by)
@@ -201,8 +199,9 @@ func TestIdleUnlinks(t *testing.T) {
 	if err := mac.Press(context.Background(), "iphone", Input{Text: "hi"}); err != nil {
 		t.Fatal(err)
 	}
-	if linked := mac.node.StateOf("mac").LinkedTo; linked != "iphone" {
-		t.Fatalf("the buddy says it is linked to %q", linked)
+	// The radio, not the state: typing outlasts idleLink, so it may unlink again first.
+	if do := <-radioed; do != "link" {
+		t.Fatalf("the buddy's radio was asked to %s after unlinking", do)
 	}
 }
 
