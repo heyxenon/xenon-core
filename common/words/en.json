@@ -135,6 +135,7 @@
     "iphone_cannot": "This iPhone can't share its screen yet.",
     "screen": "Share this screen",
     "screen_about": "Other devices can watch it.",
+    "screen_recording_off": "Screen Recording is off for xenon.",
     "showing_computer": "Showing this computer on {devices}",
     "showing_mac": "Showing this Mac on {devices}",
     "showing_phone": "Showing this phone on {devices}",
