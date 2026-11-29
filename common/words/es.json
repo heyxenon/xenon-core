@@ -164,9 +164,10 @@
         "take_control": "Tomar el control"
     },
     "pair": {
-        "how": "En {device}, abre Configuración y luego Bluetooth, y déjalo abierto hasta que pida vincularse.",
+        "how": "En {device}, toca este teléfono en Ajustes › Bluetooth y luego Enlazar.",
         "how_iphone": "Toca {device} en Ajustes › Bluetooth aquí y luego Enlazar.",
-        "how_mac": "En {device}, toca esta Mac en Ajustes › Bluetooth y luego Enlazar."
+        "how_mac": "En {device}, toca esta Mac en Ajustes › Bluetooth y luego Enlazar.",
+        "title": "Ser el teclado de {device}"
     },
     "presser": {
         "about": "Permite que tus otros dispositivos toquen, escriban y deslicen en este celular, y vean su pantalla cuando la miran.",

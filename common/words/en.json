@@ -200,9 +200,10 @@
     "take_control": "Take control"
   },
   "pair": {
-    "how": "On {device}, open Bluetooth settings and wait to pair.",
+    "how": "On {device}, tap this phone in Settings › Bluetooth, then Pair.",
     "how_iphone": "Tap {device} in Settings › Bluetooth here, then Pair.",
-    "how_mac": "On {device}, tap this Mac in Settings › Bluetooth, then Pair."
+    "how_mac": "On {device}, tap this Mac in Settings › Bluetooth, then Pair.",
+    "title": "Be {device}'s keyboard"
   },
   "presser": {
     "about": "Let your devices control this phone.",
