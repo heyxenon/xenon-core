@@ -200,6 +200,13 @@
     "take_control": "Take control",
     "taking_control": "Taking control of {device}…"
   },
+  "bluetooth": {
+    "cant_be_keyboard": "This computer can't be a Bluetooth keyboard.",
+    "didnt_answer": "{device} didn't answer over Bluetooth.",
+    "didnt_pair": "{device} didn't pair. On it, tap {computer} in Bluetooth settings.",
+    "forgotten": "{device} has forgotten this computer. Pair it again.",
+    "off": "Bluetooth is off."
+  },
   "pair": {
     "how": "On {device}, open Bluetooth settings and wait to pair.",
     "how_iphone": "Tap Pair here, and on {device} if asked.",

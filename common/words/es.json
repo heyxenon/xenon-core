@@ -162,6 +162,13 @@
         "take_control": "Tomar el control",
         "taking_control": "Tomando el control de {device}…"
     },
+    "bluetooth": {
+        "cant_be_keyboard": "Esta computadora no puede ser un teclado Bluetooth.",
+        "didnt_answer": "{device} no respondió por Bluetooth.",
+        "didnt_pair": "{device} no se vinculó. Allí, toca {computer} en la configuración de Bluetooth.",
+        "forgotten": "{device} olvidó esta computadora. Vincúlala de nuevo.",
+        "off": "El Bluetooth está desactivado."
+    },
     "pair": {
         "how": "En {device}, abre Configuración y luego Bluetooth, y déjalo abierto hasta que pida vincularse.",
         "how_iphone": "Toca Enlazar aquí cuando lo pida, y acepta en {device} si lo pide.",
