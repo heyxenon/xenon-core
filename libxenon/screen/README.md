@@ -117,6 +117,9 @@ Quality is automatic: there is no picker.
 - **Bitrate:** Google's congestion control (pion's `gcc`) measures each watcher's connection from the
   watcher's reports of when each packet arrived. One encoder feeds every watcher, so `encode` asks for
   the lowest estimate among them: 8 Mbps at first, between 0.5 and 20. A change under 10 % isn't told.
+- **Pacing:** pion's pacer sends each frame's packets at that rate, not all at once. A key frame is
+  many times a delta's size; sent at once, it overflows the queue of a link slower than the sender's,
+  such as a home router's, and its lost tail costs another key frame.
 - **Size:** each watcher says the long side of the largest picture it shows. `encode` carries the
   largest of them, or no `size` when none said, and the app captures at its largest size that fits:
   Android 2560, 1920, 1280, 960 or 640; Apple 1920, 1280, 960 or 640.

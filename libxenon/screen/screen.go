@@ -109,7 +109,9 @@ var h264 = webrtc.RTPCodecParameters{
 
 // newAPI is WebRTC with settings, which also estimates how much each
 // watcher's connection carries, as Google's congestion control does from the
-// watcher's reports of when each packet arrived.
+// watcher's reports of when each packet arrived. Its pacer spreads each frame
+// over time at that rate: a key frame sent at once overflows the queue of a
+// link slower than the sender's, and loses its tail.
 func (s *Screen) newAPI(settings webrtc.SettingEngine) (*webrtc.API, error) {
 	media := &webrtc.MediaEngine{}
 	// H.264 without RTX: pion's congestion control sends only on each
@@ -123,9 +125,6 @@ func (s *Screen) newAPI(settings webrtc.SettingEngine) (*webrtc.API, error) {
 			gcc.SendSideBWEInitialBitrate(startBitrate),
 			gcc.SendSideBWEMinBitrate(minBitrate),
 			gcc.SendSideBWEMaxBitrate(maxBitrate),
-			// The app's encoder follows the estimate, so packets go out as
-			// they come rather than wait in a pacer's queue.
-			gcc.SendSideBWEPacer(gcc.NewNoOpPacer()),
 		)
 	})
 	if err != nil {
