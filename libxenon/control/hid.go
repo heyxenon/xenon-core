@@ -216,14 +216,21 @@ func (h *hand) pointed(x, y float64, buttons byte) []stroke {
 	switch {
 	case h.point:
 		at := [2]int{edge(x), edge(y)}
+		if at == h.at && buttons == h.down {
+			return nil // an iPhone scrolls only by wheel turns close together, so nothing goes between them
+		}
 		strokes := []stroke{{[]Report{pointAt(at, 0)}, tapPause, 0}}
 		if h.down != 0 {
-			// A held pointer that jumps taps or flings, so it glides there.
+			// A held pointer that jumps doesn't drag as a finger does, so it glides there.
 			strokes = []stroke{{glided(h.at, at, h.down), movePause, 0}}
 		}
 		if buttons != h.down {
 			// An iPhone presses and lets go where the pointer already is, so it moves there first.
-			strokes = append(strokes, stroke{[]Report{pointAt(at, buttons)}, tapPause, 0})
+			pause := tapPause
+			if buttons != 0 {
+				pause = movePause // a press that rests before it moves doesn't drag
+			}
+			strokes = append(strokes, stroke{[]Report{pointAt(at, buttons)}, pause, 0})
 		}
 		h.at, h.down = at, buttons
 		return strokes
