@@ -184,6 +184,7 @@
     "watching": "Watching {device}"
   },
   "watching": {
+    "asking": "Asking {device}…",
     "asking_share": "Waiting for {device} to share…",
     "click": "Click",
     "didnt_arrive": "{device}'s screen didn't arrive. Try again.",
