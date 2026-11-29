@@ -323,6 +323,8 @@ func failed(e *session.Event) bool {
 	return e.ErrorCode != "" || e.ErrorMessage != ""
 }
 
+// stamp is the person's time as a context note, which reads as xenon's
+// rather than as words of theirs to answer or repeat.
 func stamp(now time.Time) string {
-	return "[now " + now.Format("Monday 2006-01-02 15:04 MST") + "]"
+	return "<context>The person's local time is " + now.Format("Monday 2 January 2006, 15:04 MST") + ".</context>"
 }
