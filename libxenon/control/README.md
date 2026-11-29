@@ -69,18 +69,22 @@ The target always shows who controls it, with Stop:
 | `call("stopControl", {})` | app → Go | that Stop: ends the control |
 | `"released"` `{"target":"tv","why":"nothing can press on tv now"}` | Go → app, on the controller | control the tool `share_screen` asked for didn't start, and why; without `why`, control that had started ended |
 
-## Pairing
+## Pairing and linking
 
-```
-call("pair", {"device":"iphone","bluetooth":"iPhone","buddy":"s26"})   from any device
-└─ Buddy.Pair(device, bluetooth, via "s26")
-   ├─ via is this device, or none ──► pairs here
-   └─ via is another ──► POST /pair/iphone on s26, up to 3 min ──► pairs there
-pairs here: no Bluetooth name ──► the buddy shows itself as a keyboard, and the device the person pairs
-            from its own Bluetooth settings within 2 minutes is it, known to the app as "iphone" after
-            else Radio pair ──► the person accepts on both ──► control.db ──► BuddyFor in State
-call("forget", …): the same through POST /forget/iphone; the pairing goes even if Bluetooth won't let go
-```
+Who pages whom, and what is kept:
+
+1. **Pair** is the person's tap in Devices, never the model's; one runs at a time. The iPhone asks its
+   buddy (`POST /pair/iphone`). The buddy drops any bond it had with it, shows itself as a keyboard, and
+   takes the device that pairs from its own Bluetooth settings within 2 minutes: one prompt on each.
+   Only a pairing the iPhone starts makes it take the buddy as a keyboard; one the buddy starts
+   leaves its HID channels refused (seen on the SE).
+2. The buddy keeps two things: in `control.db`, that it is iphone's keyboard; in its radio, which bond
+   is "iphone" (BlueZ's alias on Linux, the address on the Mac and Android).
+3. **Link** comes with the first press: the buddy pages the iPhone once and opens the keyboard's control
+   then interrupt channels on that page (Linux waits for the iPhone to connect). No second page: one
+   while a pairing is pending asks for a code again. After 30 s it fails, saying what to do.
+4. **Send** writes reports while the interrupt channel is open. **Unlink** after 2 minutes idle closes
+   the channels; the bond stays. **Forget** removes the bond and the record.
 
 ## Control view
 
