@@ -5,7 +5,6 @@ import (
 	"context"
 	_ "embed"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -32,12 +31,8 @@ const (
 	UserID  = "user"
 )
 
-var (
-	//go:embed persona.md
-	persona string
-	//go:embed persona-small.md
-	personaSmall string // for local models
-)
+//go:embed persona.md
+var persona string
 
 var errIdle = &words.Word{Key: "chat.model_silent"}
 
@@ -52,7 +47,7 @@ type Agent struct {
 	runner *runner.Runner
 }
 
-// New returns an Agent for c.Model; NewLocal is for local models.
+// New returns an Agent for c.Model.
 func New(c Config) (*Agent, error) {
 	p, m, err := find(c)
 	if err != nil {
@@ -62,12 +57,12 @@ func New(c Config) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newAgent(c, llm, gen, int(m.ContextWindow), persona)
+	return newAgent(c, llm, gen, int(m.ContextWindow))
 }
 
 // newAgent takes the model's context window, which sizes compaction and
 // picks the tools the model gets.
-func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window int, prompt string) (*Agent, error) {
+func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window int) (*Agent, error) {
 	kept := &pictures{}
 	client := mcp.NewClient(&mcp.Implementation{Name: AppName}, nil)
 	client.AddSendingMiddleware(kept.keep)
@@ -86,7 +81,7 @@ func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window 
 		Toolsets:              []tool.Toolset{tools},
 		BeforeModelCallbacks:  []llmagent.BeforeModelCallback{kept.show},
 		// Instruction would treat {braces} as template variables.
-		InstructionProvider: func(agent.ReadonlyContext) (string, error) { return prompt, nil },
+		InstructionProvider: func(agent.ReadonlyContext) (string, error) { return persona, nil },
 	})
 	if err != nil {
 		return nil, err
@@ -189,29 +184,34 @@ func (a *Agent) stopped(ctx context.Context, chat, invocation, text string) erro
 	events, err := a.events(ctx, chat)
 	switch {
 	case err != nil:
-		return fmt.Errorf("%w, and what it wrote wasn't kept: %w", ErrStopped, err)
+		return notKept(err)
 	case answered(events):
 		return nil
 	case strings.TrimSpace(text) == "" || wroteLast(events):
 		return ErrStopped
 	}
 	if err := a.keepStopped(ctx, chat, invocation, text); err != nil {
-		return fmt.Errorf("%w, and what it wrote wasn't kept: %w", ErrStopped, err)
+		return notKept(err)
 	}
 	return ErrStopped
 }
 
-// wroteLast reports whether the last of events, leaving out compaction's
-// bookkeeping, is a reply xenon wrote rather than a tool's result.
+// stoppedNotKept is ErrStopped for a turn whose text so far couldn't be
+// kept, as a word for the app.
+type stoppedNotKept struct{ *words.Word }
+
+func (e stoppedNotKept) Unwrap() []error { return []error{ErrStopped, e.Word} }
+
+func notKept(why error) error {
+	return stoppedNotKept{&words.Word{Key: "chat.stopped_not_kept", Args: words.Args{"why": why.Error()}}}
+}
+
+// wroteLast reports whether the last of events is a reply xenon wrote
+// rather than a tool's result.
 func wroteLast(events []*session.Event) bool {
-	for _, e := range slices.Backward(events) {
-		if e.Actions.Compaction != nil {
-			continue
-		}
-		return e.Author == AppName && e.Content != nil &&
-			!slices.ContainsFunc(e.Content.Parts, func(p *genai.Part) bool { return p.FunctionResponse != nil })
-	}
-	return false
+	e := lastEvent(events)
+	return e != nil && e.Author == AppName && e.Content != nil &&
+		!slices.ContainsFunc(e.Content.Parts, func(p *genai.Part) bool { return p.FunctionResponse != nil })
 }
 
 // keepStopped stores text, what a reply had written when it was stopped,
@@ -302,15 +302,20 @@ func unstored(events []*session.Event, messages []Message) []Message {
 }
 
 // answered reports whether xenon has replied to everything in events: the
-// last of them, leaving out compaction's bookkeeping, is its final reply.
+// last of them is its final reply, or nothing has been said.
 func answered(events []*session.Event) bool {
+	e := lastEvent(events)
+	return e == nil || e.Author == AppName && e.IsFinalResponse() && !failed(e)
+}
+
+// lastEvent is the last of events, leaving out compaction's bookkeeping, or nil.
+func lastEvent(events []*session.Event) *session.Event {
 	for _, e := range slices.Backward(events) {
-		if e.Actions.Compaction != nil {
-			continue
+		if e.Actions.Compaction == nil {
+			return e
 		}
-		return e.Author == AppName && e.IsFinalResponse() && !failed(e)
 	}
-	return true // nothing has been said
+	return nil
 }
 
 // failed reports whether e tells of an error, such as a model that refused.
@@ -318,6 +323,8 @@ func failed(e *session.Event) bool {
 	return e.ErrorCode != "" || e.ErrorMessage != ""
 }
 
+// stamp is the person's time as a context note, which reads as xenon's
+// rather than as words of theirs to answer or repeat.
 func stamp(now time.Time) string {
-	return "[now " + now.Format("Monday 2006-01-02 15:04 MST") + "]"
+	return "<context>The person's local time is " + now.Format("Monday 2 January 2006, 15:04 MST") + ".</context>"
 }

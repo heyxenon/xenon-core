@@ -3,23 +3,21 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 )
 
 // Look is common/look/tokens.json: xenon's colours, sizes, font and motion.
 type Look struct {
-	Colors   Ordered[Color]      `json:"colors"`
-	Space    Ordered[int]        `json:"space"`    // points (dp on Android)
-	Radius   Ordered[int]        `json:"radius"`   // points
-	Target   Ordered[int]        `json:"target"`   // the smallest a control may be on each kind of device
-	Size     Ordered[int]        `json:"size"`     // fixed sizes of particular things, such as the quick-ask panel's width
-	TextSize Ordered[int]        `json:"textSize"` // points (sp on Android)
-	Font     string              `json:"font"`
-	Motion   Ordered[int]        `json:"motion"` // milliseconds
-	Curves   Ordered[[4]float64] `json:"curves"` // cubic Bézier control points: x1, y1, x2, y2
+	Colors   map[string]Color      `json:"colors"`
+	Space    map[string]int        `json:"space"`    // points (dp on Android)
+	Radius   map[string]int        `json:"radius"`   // points
+	Target   map[string]int        `json:"target"`   // the smallest a control may be on each kind of device
+	Size     map[string]int        `json:"size"`     // fixed sizes of particular things, such as the quick-ask panel's width
+	TextSize map[string]int        `json:"textSize"` // points (sp on Android)
+	Font     string                `json:"font"`
+	Motion   map[string]int        `json:"motion"` // milliseconds
+	Curves   map[string][4]float64 `json:"curves"` // cubic Bézier control points: x1, y1, x2, y2
 }
 
 // Color is one colour role, with its shade in light mode and in dark mode.
@@ -55,19 +53,12 @@ func (h Hex) ARGB() string {
 
 func readLook(root string) (Look, error) {
 	var look Look
-	f, err := os.Open(filepath.Join(root, "common/look/tokens.json"))
-	if err != nil {
+	if err := readJSON(root, "common/look/tokens.json", &look); err != nil {
 		return look, err
 	}
-	defer f.Close()
-	d := json.NewDecoder(f)
-	d.DisallowUnknownFields()
-	if err := d.Decode(&look); err != nil {
-		return look, fmt.Errorf("common/look/tokens.json: %w", err)
-	}
-	for _, color := range look.Colors {
-		if color.Value.Light == "" || color.Value.Dark == "" {
-			return look, fmt.Errorf("common/look/tokens.json: %s needs a light and a dark shade", color.Name)
+	for name, color := range look.Colors {
+		if color.Light == "" || color.Dark == "" {
+			return look, fmt.Errorf("common/look/tokens.json: %s needs a light and a dark shade", name)
 		}
 	}
 	return look, nil
@@ -97,6 +88,6 @@ func (g generated) addLook(root string) error {
 
 // shades is the data of an Android colours file, one shade of each colour.
 type shades struct {
-	Colors Ordered[Color]
+	Colors map[string]Color
 	Dark   bool
 }
