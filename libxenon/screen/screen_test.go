@@ -80,13 +80,15 @@ func TestLosingLink(t *testing.T) {
 	}
 }
 
-// A busy screen streamed for seconds over a link slower than the sender's,
-// with a home router's short queue, stays whole without asking for key frames
-// again and again: each key frame is paced out, not sent at once to overflow
-// the queue and lose its tail.
-func TestNarrowLink(t *testing.T) {
+// A busy screen streamed for seconds over a home link, slower than the
+// sender's, with a router's short queue, 80 ms away and losing one packet in
+// 300, stays whole without asking for key frames again and again: each key
+// frame is paced out, not sent at once to overflow the queue, and the watcher
+// waits for a paced key frame and its resends rather than ask for more.
+func TestHomeLink(t *testing.T) {
 	shown, asked, _ := streamOver(t, func(conn net.PacketConn) net.PacketConn {
-		return &narrow{PacketConn: conn, bitrate: 20_000_000, queue: 64 * 1024}
+		far := &delayed{PacketConn: conn, by: 80 * time.Millisecond}
+		return &narrow{PacketConn: &losing{PacketConn: far, nth: 300}, bitrate: 10_000_000, queue: 64 * 1024}
 	}, busy)
 	if shown < streamed*9/10 {
 		t.Errorf("the watcher saw %d of %d frames", shown, streamed)
@@ -325,6 +327,18 @@ func (l *losing) WriteTo(p []byte, addr net.Addr) (int, error) {
 		return len(p), nil
 	}
 	return l.PacketConn.WriteTo(p, addr)
+}
+
+// delayed is a link that delivers each packet by later.
+type delayed struct {
+	net.PacketConn
+	by time.Duration
+}
+
+func (d *delayed) WriteTo(p []byte, addr net.Addr) (int, error) {
+	sent := bytes.Clone(p)
+	time.AfterFunc(d.by, func() { d.PacketConn.WriteTo(sent, addr) })
+	return len(p), nil
 }
 
 // narrow is a link of bitrate bits a second behind a queue of queue bytes:
