@@ -1,9 +1,12 @@
 package screen
 
 import (
+	"context"
 	"maps"
 	"math"
+	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/pion/rtcp"
@@ -11,14 +14,30 @@ import (
 	"github.com/pion/webrtc/v4/pkg/media"
 )
 
-// StopShowing ends every watch of this screen, as the person at it asks; a
-// device may watch it again.
-func (s *Screen) StopShowing() {
+// StopShowing ends every watch of this screen, as the person at it asks, or
+// with why when the app couldn't capture it; a device may watch it again.
+func (s *Screen) StopShowing(why string) {
 	s.mu.Lock()
-	watchers := slices.Collect(maps.Keys(s.watchers))
+	watchers := maps.Clone(s.watchers)
 	s.mu.Unlock()
-	for _, pc := range watchers {
-		pc.Close()
+	for pc, w := range watchers {
+		if why == "" {
+			pc.Close()
+		} else {
+			go s.stopWith(pc, w.device, why)
+		}
+	}
+}
+
+// stopWith tells the watching device why before it ends the watch, so that
+// device doesn't take the end for a stop.
+func (s *Screen) stopWith(pc *webrtc.PeerConnection, device, why string) {
+	defer pc.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), stopWait)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "POST", s.node.URL(device, "/screen/stopped"), strings.NewReader(why))
+	if resp, err := s.node.HTTPClient().Do(req); err == nil {
+		resp.Body.Close()
 	}
 }
 
@@ -42,8 +61,8 @@ func (s *Screen) Close() {
 	for pc := range s.watchers {
 		pcs = append(pcs, pc)
 	}
-	for _, pc := range s.watching {
-		pcs = append(pcs, pc)
+	for _, w := range s.watching {
+		pcs = append(pcs, w.pc)
 	}
 	s.mu.Unlock()
 	for _, pc := range pcs {
