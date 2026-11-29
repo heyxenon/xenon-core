@@ -342,9 +342,7 @@ type narrow struct {
 func (l *narrow) WriteTo(p []byte, addr net.Addr) (int, error) {
 	l.mu.Lock()
 	now := time.Now()
-	if !l.at.IsZero() {
-		l.queued = max(0, l.queued-now.Sub(l.at).Seconds()*l.bitrate/8)
-	}
+	l.queued = max(0, l.queued-now.Sub(l.at).Seconds()*l.bitrate/8)
 	l.at = now
 	fits := l.queued+float64(len(p)) <= l.queue
 	if fits {
