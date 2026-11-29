@@ -40,7 +40,7 @@ type Screen struct {
 
 	mu       sync.Mutex
 	watchers map[*webrtc.PeerConnection]watcher // connections watching this device
-	watching map[string]*webrtc.PeerConnection  // this device watching others, by name
+	watching map[string]*watch                  // this device watching others, by name
 	encoded  encoding                           // what the app was last told to encode
 	idle     *time.Timer                        // stops the encoding idleShare after the last watcher left; nil until one leaves
 }
@@ -89,7 +89,7 @@ func newScreen(node *network.Node, conn net.PacketConn, told func(topic string, 
 		told:     told,
 		shown:    shown,
 		watchers: map[*webrtc.PeerConnection]watcher{},
-		watching: map[string]*webrtc.PeerConnection{},
+		watching: map[string]*watch{},
 	}
 	if s.api, err = s.newAPI(settings); err != nil {
 		return nil, err
