@@ -12,7 +12,7 @@ type State struct {
 	ControlledBy string `json:"controlledBy"` // the device pressing through it now, or ""; set by whoever presses
 
 	// Buddy: it poses as a Bluetooth keyboard and mouse for devices that can't press on themselves.
-	Buddy    bool     `json:"buddy"`    // it can be one (Android, Mac; never an iPhone)
+	Buddy    bool     `json:"buddy"`    // it can be one (Android, Mac, Linux; never an iPhone)
 	BuddyFor []string `json:"buddyFor"` // the devices it is paired with, e.g. ["iphone"]
 	LinkedTo string   `json:"linkedTo"` // the one it is connected to now, or ""
 	Touch    bool     `json:"touch"`    // it also poses as a touchscreen

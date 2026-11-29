@@ -9,8 +9,9 @@
 // Go calls the app back on its own threads: press with each input to press
 // on this device, a control.Input as JSON, in the order given, and frame with
 // each frame of a screen this device watches, H.264 in Annex B that is only
-// valid during the call. A desktop is never another device's Bluetooth
-// keyboard, so Radio refuses.
+// valid during the call. Windows keeps the classic Bluetooth keyboard for
+// itself and won't name an app's Bluetooth LE one, which iPhones then never
+// list, so Radio refuses.
 package main
 
 /*
@@ -36,12 +37,12 @@ static void call_frame(xenon_frame f, uintptr_t app, char *device, void *data, i
 import "C"
 
 import (
-	"errors"
 	"runtime/cgo"
 	"unsafe"
 
 	"github.com/heyxenon/xenon/libxenon/bind"
 	"github.com/heyxenon/xenon/libxenon/internal/desktop"
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 func main() {}
@@ -64,7 +65,7 @@ func (h host) Event(topic, body string) {
 }
 
 func (h host) Radio(string) error {
-	return errors.New("This device can't be a Bluetooth keyboard.")
+	return &words.Word{Key: "bluetooth.cant_be_keyboard"}
 }
 
 func (h host) Press(input string) error {

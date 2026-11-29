@@ -2,5 +2,5 @@
 {
   "description": "List the devices paired with a Bluetooth keyboard of this network: which device is its keyboard, whether that one is online, linked now, or controlled through by someone.",
   "whileLocked": true,
-  "platforms": ["android", "macos"],
+  "platforms": ["android", "macos", "linux"],
 }

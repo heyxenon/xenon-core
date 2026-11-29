@@ -24,7 +24,10 @@ controller = target                                 no socket: presses on itself
   - It's sent as JSON over one open connection. There's no binary encoding.
 - **The controller** turns its own events into `Input`. It removes its own letterbox bars first, because only it knows where the picture sits in its window.
 - **The pressing device** keeps one controller at a time (`ControlledBy`), then presses on itself or translates for Bluetooth. Which one is a single "is the target me?" check.
-- **Radio** is the app's Bluetooth code: `Radio.kt` on Android, `Radio.swift` on Mac. Go can't reach Bluetooth, so it gives the app small orders: pair, link, send these bytes, unlink, forget. The app decides nothing.
+- **Radio** is the app's Bluetooth code: `Radio.kt` on Android, `Radio.swift` on Mac, `Radio.Linux.cs` on Linux. Go can't reach Bluetooth, so it gives the app small orders: pair, link, send these bytes, unlink, forget. The app decides nothing.
+  - Android and the Mac are classic Bluetooth keyboards, and pair by finding the target.
+  - Linux is a Bluetooth LE one (HID over GATT), since BlueZ keeps the classic keyboard ports for itself. The target connects to it, so pairing waits for its person to tap the computer in its Bluetooth settings.
+  - Windows can't be one: it won't name an app's Bluetooth LE keyboard, and iPhones list only named ones.
 - **No rotation in State.** An iPhone maps the absolute pointer's 0..1 to its screen as the person sees it, upright or turned (tested). Pair iPhones with touch for that pointer. The mouse lands only roughly, because the iPhone speeds it up on fast moves and the screen's turn swaps its range, so it's a fallback.
 
 ## Who presses
@@ -125,7 +128,7 @@ A keyboard report is 8 bytes: `[modifiers, 0, up to six keys]`.
 
 For a device that can't run xenon, such as a TV or a tablet, the model pairs a device of the
 network as its Bluetooth keyboard, mouse and touchscreen, then presses on it, with Go tools
-(`tools/bluetooth.go`) on Android and Macs:
+(`tools/bluetooth.go`) on Android, Macs and Linux:
 
 | Tool | Takes | Does |
 |---|---|---|

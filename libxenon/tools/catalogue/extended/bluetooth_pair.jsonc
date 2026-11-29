@@ -11,5 +11,5 @@
     "required": ["device", "bluetooth_name"],
     "additionalProperties": false,
   },
-  "platforms": ["android", "macos"],
+  "platforms": ["android", "macos", "linux"],
 }
