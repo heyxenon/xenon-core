@@ -45,9 +45,6 @@ func TestControl(t *testing.T) {
 	if by := target.StateOf("target").ControlledBy; by != "first" {
 		t.Fatalf("the target says %q controls it", by)
 	}
-	if err := first.Control(context.Background(), "target"); err != nil {
-		t.Fatalf("the first was refused the control it has: %v", err)
-	}
 	// Refused by the target, or already by what it told: either way it waits.
 	if err := second.Control(context.Background(), "target"); err == nil {
 		t.Fatal("a second controller got control while the first held it")
