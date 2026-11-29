@@ -14,6 +14,8 @@ type toolResult struct {
 }
 
 // runOnApp sends the app a "tool" event and waits for its Call("result").
+// When ctx ends first, as when the person stops the turn, the app hears
+// "cancel_tool" {"id"} and stops that call; nothing waits for its result.
 func (x *Xenon) runOnApp(ctx context.Context, name string, args map[string]any) (map[string]any, error) {
 	id := rand.Text()
 	done := make(chan toolResult, 1)
@@ -36,6 +38,7 @@ func (x *Xenon) runOnApp(ctx context.Context, name string, args map[string]any) 
 		}
 		return r.Result, nil
 	case <-ctx.Done():
+		go x.send("cancel_tool", map[string]any{"id": id})
 		return nil, ctx.Err()
 	}
 }
