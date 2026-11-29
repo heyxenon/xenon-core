@@ -132,6 +132,7 @@
     "open_xenon": "Open xenon, then try again.",
     "screen": "Share this screen",
     "screen_about": "Other devices can watch it.",
+    "screen_recording_off": "Screen Recording is off for xenon.",
     "show": "Show",
     "show_phone": "Show this phone on {devices}?",
     "showing_computer": "Showing this computer on {devices}",
