@@ -108,7 +108,8 @@
     "share": {
         "failed": "Este celular no pudo enviar su pantalla, así que dejó de compartirla.",
         "screen": "Compartir esta pantalla",
-        "screen_about": "Tus otros dispositivos pueden verla."
+        "screen_about": "Tus otros dispositivos pueden verla.",
+        "screen_recording_off": "La grabación de pantalla está desactivada para xenon."
     },
     "asks": {
         "channel": "Solicitudes para ver",
