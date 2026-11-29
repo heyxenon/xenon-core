@@ -22,7 +22,7 @@ const (
 	mouseID    = 2 // 4 bytes: button bits, x, y and wheel moves of -127..127
 	mediaID    = 3 // 2 bytes: one media key, little-endian, e.g. Home 0x223
 	touchID    = 4 // 5 bytes: finger-down bits, x and y of 0..32767, little-endian
-	pointerID  = 5 // 5 bytes: button bits, x and y of 0..32767, little-endian
+	pointerID  = 5 // 6 bytes: button bits, x and y of 0..32767, little-endian, wheel move
 )
 
 // descriptor is what this device says it is when it pairs: a keyboard, a
@@ -64,6 +64,7 @@ var pointer = []byte{
 	0x05, 0x09, 0x19, 0x01, 0x29, 0x03, 0x15, 0x00, 0x25, 0x01, 0x95, 0x03, 0x75, 0x01, 0x81, 0x02,
 	0x95, 0x01, 0x75, 0x05, 0x81, 0x01,
 	0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x15, 0x00, 0x26, 0xff, 0x7f, 0x75, 0x10, 0x95, 0x02, 0x81, 0x02,
+	0x09, 0x38, 0x15, 0x81, 0x25, 0x7f, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06,
 	0xc0, 0xc0,
 }
 
@@ -175,6 +176,7 @@ const (
 	touchMax  = 32767      // the far edge for the touchscreen and absolute pointer
 	most      = 127        // the farthest one mouse report moves or turns the wheel
 	moveStep  = 20         // the farthest one step of a mouse move goes
+	glideStep = 256        // the farthest one step of a held absolute pointer goes
 	parkUnits = -most * 50 // from anywhere on the screen to its top-left corner
 	notch     = 40         // the wheel pixels a controller sends for one notch
 )
@@ -214,13 +216,24 @@ func (h *hand) pointed(x, y float64, buttons byte) []stroke {
 	switch {
 	case h.point:
 		at := [2]int{edge(x), edge(y)}
-		reports := []Report{pointAt(at, buttons)}
-		if buttons != 0 && h.down == 0 {
-			// An iPhone presses where the pointer already is, so it moves there first.
-			reports = append([]Report{pointAt(at, 0)}, reports...)
+		if at == h.at && buttons == h.down {
+			return nil // an iPhone scrolls only by wheel turns close together, so nothing goes between them
+		}
+		strokes := []stroke{{[]Report{pointAt(at, 0)}, tapPause, 0}}
+		if h.down != 0 {
+			// A held pointer that jumps doesn't drag as a finger does, so it glides there.
+			strokes = []stroke{{glided(h.at, at, h.down), movePause, 0}}
+		}
+		if buttons != h.down {
+			// An iPhone presses and lets go where the pointer already is, so it moves there first.
+			pause := tapPause
+			if buttons != 0 {
+				pause = movePause // a press that rests before it moves doesn't drag
+			}
+			strokes = append(strokes, stroke{[]Report{pointAt(at, buttons)}, pause, 0})
 		}
 		h.at, h.down = at, buttons
-		return []stroke{{reports, tapPause, 0}}
+		return strokes
 	case h.touch:
 		if buttons == 0 && h.down == 0 {
 			return nil // hovering: a touchscreen has nothing to show
@@ -253,10 +266,22 @@ func (h *hand) wheeled(pixels int) []stroke {
 	var reports []Report
 	for notches != 0 {
 		n := min(max(notches, -most), most)
-		reports = append(reports, Report{mouseID, []byte{h.buttons, 0, 0, byte(int8(n))}})
+		reports = append(reports, h.turned(n))
 		notches -= n
 	}
 	return []stroke{{reports, movePause, 0}}
+}
+
+// turned is the wheel turned by n notches, more than 0 away from you.
+func (h *hand) turned(n int) Report {
+	if !h.point {
+		return Report{mouseID, []byte{h.buttons, 0, 0, byte(int8(n))}}
+	}
+	// An iPhone scrolls only by the wheel of the pointer it shows, and the
+	// content follows the wheel as it follows a finger.
+	r := pointAt(h.at, h.down)
+	r.Data[5] = byte(int8(-n))
+	return r
 }
 
 // released lets go of every key, button and finger.
@@ -282,11 +307,20 @@ func touchAt(at [2]int, down bool) Report {
 	return Report{touchID, []byte{bits, byte(at[0]), byte(at[0] >> 8), byte(at[1]), byte(at[1] >> 8)}}
 }
 
-// pointAt is the absolute pointer at at with buttons held.
+// pointAt is the absolute pointer at at with buttons held, its wheel still.
 func pointAt(at [2]int, buttons byte) Report {
-	r := touchAt(at, false)
-	r.ID, r.Data[0] = pointerID, buttons
-	return r
+	return Report{pointerID, []byte{buttons, byte(at[0]), byte(at[0] >> 8), byte(at[1]), byte(at[1] >> 8), 0}}
+}
+
+// glided is the absolute pointer moved from, to with buttons held, in even
+// steps of at most glideStep.
+func glided(from, to [2]int, buttons byte) []Report {
+	n := (max(abs(to[0]-from[0]), abs(to[1]-from[1])) + glideStep - 1) / glideStep
+	reports := make([]Report, n)
+	for i := range reports {
+		reports[i] = pointAt([2]int{from[0] + (to[0]-from[0])*(i+1)/n, from[1] + (to[1]-from[1])*(i+1)/n}, buttons)
+	}
+	return reports
 }
 
 // moved is the mouse moved by dx, dy with buttons held, in even steps of at

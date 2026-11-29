@@ -4,6 +4,7 @@ package network
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/netip"
 	"os"
@@ -32,6 +33,7 @@ type Node struct {
 	suffix   string         // e.g. "aither.internal"
 	peerPort uint16
 	table    table
+	links    links
 }
 
 // Account is the person who signed a device in, as their sign-in provider
@@ -117,7 +119,7 @@ func join(ctx context.Context, c Config, heard func(ipn.Notify)) (*Node, error) 
 	suffix := status.CurrentTailnet.MagicDNSSuffix
 	profile := status.User[status.Self.UserID]
 	name := shortName(suffix, status.Self.DNSName) // the server may have renamed us
-	return &Node{
+	node := &Node{
 		Name:     name,
 		IP:       ip4,
 		Account:  Account{Email: profile.LoginName, Name: profile.DisplayName, Picture: profile.ProfilePicURL},
@@ -129,7 +131,10 @@ func join(ctx context.Context, c Config, heard func(ipn.Notify)) (*Node, error) 
 		suffix:   suffix,
 		peerPort: c.PeerPort,
 		table:    table{states: map[string]State{name: c.State}, stateArrived: make(chan struct{}, 1)},
-	}, nil
+		links:    links{open: map[string]*link{}, dialing: map[string]bool{}, handlers: map[string]func(string, json.RawMessage){}},
+	}
+	node.Handle("state", node.hearState)
+	return node, nil
 }
 
 // listen starts ts and hands heard each message on tsnet's message bus, the
@@ -163,17 +168,13 @@ func (n *Node) Close() error {
 	return n.ts.Close()
 }
 
-// Leave takes this device off the network for good: it signs out, so the
-// server stops accepting its keys, then forgets them.
-func (n *Node) Leave(ctx context.Context, c Config) error {
-	if err := n.lc.Logout(ctx); err != nil {
-		return err
-	}
-	return n.Forget(c)
+// SignOut signs this device out, so the server stops accepting its keys.
+func (n *Node) SignOut(ctx context.Context) error {
+	return n.lc.Logout(ctx)
 }
 
 // Forget closes the node and deletes its keys, so the device next joins as a
-// new one. Leave calls it; call it yourself once OnRemoved fires.
+// new one: after SignOut, or once OnRemoved fires.
 func (n *Node) Forget(c Config) error {
 	n.Close()
 	return os.RemoveAll(c.Dir)

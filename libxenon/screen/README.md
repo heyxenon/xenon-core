@@ -48,21 +48,23 @@ the devices: who is watching, WebRTC, the network.
 | Name | File | Who calls it | What it does |
 |---|---|---|---|
 | `New(node, told, shown)` | screen.go | bind, at Start | opens a UDP port on the tailnet address for WebRTC; one H.264 track for this screen |
-| `Routes(mux)` | serve.go | bind, at Start | adds `POST /screen` for the other devices |
+| `Routes(mux)` | serve.go | bind, at Start | adds `POST /screen` and `POST /screen/stopped` for the other devices |
 | `Close()` | share.go | bind, at Stop | ends every watch of this screen and every screen this device watches |
-| `StopShowing()` | share.go | sharer app, `call("stopShowing")` | closes every watcher; a device may watch again |
+| `StopShowing(why)` | share.go | sharer app, `call("stopShowing")` | closes every watcher, first telling each why when the app couldn't capture; a device may watch again |
 | `Frame(frame, micros)` | share.go | sharer app, `ShareFrame` | one encoded frame to the track, so to every watcher |
 | `serve` | serve.go | a watcher's Go, `POST /screen` | `count` + `answer` |
-| `count(pc, watcher)` | serve.go | `serve` | keeps the watcher and tells the app "watchers"; the first one asks the app to encode; once connected, it asks for a key frame |
-| `uncount(pc)` | serve.go | the connection closing or failing | forgets the watcher and tells the app "watchers"; the last one gone stops the encoding 10 s later, unless one came back |
-| `answer(pc, offer)` | serve.go | `serve` | adds the track to the connection, answers with this device's address |
-| `estimated(id, bitrate)` | serve.go | WebRTC's congestion control, as a watcher's connection is measured | keeps that watcher's estimate and tells the app the new aim when it moved 10 % or more |
-| `keyFrames(sender)` | serve.go | `answer`, one per watcher | a watcher's "lost one" (PLI, FIR) asks the app for a key frame, at most once every 500 ms |
+| `count(pc, watcher)` | share.go | `serve` | keeps the watcher and tells the app "watchers"; the first one asks the app to encode; once connected, it asks for a key frame |
+| `uncount(pc)` | share.go | the connection closing or failing | forgets the watcher and tells the app "watchers"; the last one gone stops the encoding 10 s later, unless one came back |
+| `answer(pc, offer)` | share.go | `serve` | adds the track to the connection, answers with this device's address |
+| `estimated(id, bitrate)` | share.go | WebRTC's congestion control, as a watcher's connection is measured | keeps that watcher's estimate and tells the app the new aim when it moved 10 % or more |
+| `keyFrames(sender)` | share.go | `answer`, one per watcher | a watcher's "lost one" (PLI, FIR) asks the app for a key frame, at most once every 500 ms |
 | `Watch(ctx, device, size)` | watch.go | watcher app, `call("watch")` | a connection to device's screen, saying the largest picture this device shows; a second Watch of it replaces the first |
+| `WatchShown(ctx, device, size)` | watch.go | the tool share_screen | `Watch`, returning once the first frame shows, or with why the watch ended first |
 | `Unwatch(device)` | watch.go | watcher app, `call("unwatch")` | closes that connection |
 | `offer` | watch.go | `Watch` | `POST /screen` with the offer, sets the answer; 20 s for a device that can't be reached |
 | `receive` | watch.go | WebRTC, on the track | rebuilds frames from packets to `shown`, each as soon as its last packet is in; asks for a key frame after a gap |
-| `unwatched` | watch.go | the connection closing or failing | forgets it and tells the app "unwatched" |
+| `unwatched` | watch.go | the connection closing or failing | forgets it and tells the app "unwatched", saying why when it failed |
+| `stopped` | serve.go | a sharer's Go, `POST /screen/stopped` | ends the watch of that device with the reason it sent |
 
 ## The apps
 
@@ -73,9 +75,10 @@ the devices: who is watching, WebRTC, the network.
 | `"keyframe"` | Go → app | make the next frame a key frame |
 | `"watchers"` `{"devices":[…]}` | Go → app | who watches this screen now, sorted: show "Showing this phone on mac" with Stop while any does |
 | `call("stopShowing", {})` | app → Go | that Stop: ends every watch |
+| `call("stopShowing", {"why"})` | app → Go | capturing failed, e.g. without Screen Recording: ends every watch, and each watcher hears why |
 | `call("watch", {"device","size"})` / `call("unwatch", {"device"})` | app → Go | open and close another device's screen; `size` is the long side of the largest picture this device shows, in pixels |
 | `Host.Frame(device, frame)` | Go → app | decode and draw it |
-| `"unwatched"` `{"device":…}` | Go → app | the watch ended; when `watch` failed, its error says why |
+| `"unwatched"` `{"device":…,"error":…}` | Go → app | the watch ended, with `error` when the other device stopped answering or couldn't capture; when `watch` failed, its error says why |
 
 The iPhone watches but can't share yet.
 
@@ -158,10 +161,13 @@ device the model runs on when left out.
 ```
 share_screen(device: mac, on: tv) on the phone
 └─ the phone runs share_screen(device: mac) on the tv, which does the rest
-   └─ the tv's app hears "watchOpened" {"device":"mac","control":false}, then Watch(mac)
+   └─ the tv's app hears "watchOpened" {"device":"mac","control":false}, then WatchShown(mac)
       └─ with control, Control(mac), as for "control"
 ```
 
+- It returns once the first frame shows, so a screen that couldn't be captured fails with the
+  sharer's reason. One not shown within a minute stays open, as its person may still be answering a
+  prompt to share it.
 - With `stop` and another `device`, the device it shows on stops showing it, and lets go of it.
 - With `stop` and neither `device` nor `on`, it ends every watch of this screen.
 

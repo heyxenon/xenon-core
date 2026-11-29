@@ -1,0 +1,124 @@
+package bind
+
+import (
+	"encoding/json"
+	"slices"
+
+	"github.com/heyxenon/xenon/libxenon/chats"
+	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/thinking"
+)
+
+// whoAnswers is who answers the chats this device would answer itself: the
+// device ThinkOn names, if any, else this device's own model.
+type whoAnswers struct {
+	thinking.Model
+	ThinkOn string `json:"thinkOn"`
+}
+
+// setWhoAnswers answers the call "model": from now on this device's chats
+// are answered by Who's device, or else its own model, or nothing. A running
+// turn keeps its model; a model that can't be used fails the call and
+// changes nothing.
+func (x *Xenon) setWhoAnswers(args string) (string, error) {
+	var who whoAnswers
+	if err := json.Unmarshal([]byte(args), &who); err != nil {
+		return "", err
+	}
+	var agent *thinking.Agent
+	if who.Name != "" {
+		var err error
+		if agent, err = x.newAgent(who.Model); err != nil {
+			return "", err
+		}
+	}
+	x.use(who, agent, nil)
+	x.tellStatus()
+	x.tellSources()
+	return "{}", nil
+}
+
+// startWith answers as the app starts with, or keeps why its model can't,
+// so a bad model setting doesn't stop xenon from starting.
+func (x *Xenon) startWith(who whoAnswers) {
+	var agent *thinking.Agent
+	var err error
+	if who.Name != "" {
+		agent, err = x.newAgent(who.Model)
+	}
+	x.use(who, agent, err)
+}
+
+// use puts who in place of who answered before, with agent for its model or
+// agentErr for why there is none, and tells the other devices the model
+// this one answers with.
+func (x *Xenon) use(who whoAnswers, agent *thinking.Agent, agentErr error) {
+	x.mu.Lock()
+	x.agent, x.agentErr, x.model, x.answerer = agent, agentErr, who.Model, who.ThinkOn
+	x.mu.Unlock()
+	answersWith := who.Name
+	if agentErr != nil {
+		answersWith = ""
+	}
+	x.setState(func(s *network.State) { s.Model = answersWith })
+	x.chats.AgentChanged()
+}
+
+// ownAgent is this device's agent, or why it has none.
+func (x *Xenon) ownAgent() (chats.Agent, error) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	switch {
+	case x.agentErr != nil:
+		return nil, x.agentErr
+	case x.agent == nil:
+		return nil, &words.Word{Key: "model.nothing_answers"}
+	}
+	return x.agent, nil
+}
+
+// answererName names the device that answers the chats this one would, or "".
+func (x *Xenon) answererName() string {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.answerer
+}
+
+// tellStatus tells the app the word it shows for who answers.
+func (x *Xenon) tellStatus() {
+	var peers []network.Peer
+	if node, err := x.node(); err == nil {
+		if peers, err = node.Peers(x.ctx); err != nil {
+			return // with no peers, the word would say the answerer is offline
+		}
+	}
+	x.send("status", x.status(peers))
+}
+
+// status is the word the app shows for who answers, given the peers: that
+// nothing answers, that the answerer is offline or has no model, or {} when
+// all is well.
+func (x *Xenon) status(peers []network.Peer) words.Word {
+	x.mu.Lock()
+	hasAgent, answerer := x.agent != nil, x.answerer
+	x.mu.Unlock()
+	here := x.deviceName()
+	if answerer == "" || answerer == here {
+		if !hasAgent {
+			return words.Word{Key: "model.nothing_answers"}
+		}
+		return words.Word{}
+	}
+	if here == "" {
+		return words.Word{} // off the network, it can't tell yet
+	}
+	i := slices.IndexFunc(peers, func(p network.Peer) bool { return p.Name == answerer })
+	switch {
+	case i < 0 || !peers[i].Online:
+		return words.Word{Key: "chat.offline", Args: words.Args{"device": answerer}}
+	case peers[i].State.Model == "":
+		return words.Word{Key: "chat.nothing_answers_on", Args: words.Args{"device": answerer}}
+	}
+	return words.Word{}
+}

@@ -30,7 +30,8 @@ type Screen struct {
 	// network allows,
 	// "keyframe" asks it for a whole picture after a watcher lost one,
 	// "watchers" {"devices":["mac"]} says who watches this screen now, and
-	// "unwatched" {"device":"s26"} says a screen this device watched has ended.
+	// "unwatched" {"device":"s26"} says a screen this device watched has
+	// ended, with "error" when s26 stopped answering.
 	told func(topic string, v any)
 	// shown is each frame of a screen this device watches, from the network
 	// to the app's decoder (Host.Frame): H.264 for it to draw, from one
@@ -39,7 +40,7 @@ type Screen struct {
 
 	mu       sync.Mutex
 	watchers map[*webrtc.PeerConnection]watcher // connections watching this device
-	watching map[string]*webrtc.PeerConnection  // this device watching others, by name
+	watching map[string]*watch                  // this device watching others, by name
 	encoded  encoding                           // what the app was last told to encode
 	idle     *time.Timer                        // stops the encoding idleShare after the last watcher left; nil until one leaves
 }
@@ -88,7 +89,7 @@ func newScreen(node *network.Node, conn net.PacketConn, told func(topic string, 
 		told:     told,
 		shown:    shown,
 		watchers: map[*webrtc.PeerConnection]watcher{},
-		watching: map[string]*webrtc.PeerConnection{},
+		watching: map[string]*watch{},
 	}
 	if s.api, err = s.newAPI(settings); err != nil {
 		return nil, err

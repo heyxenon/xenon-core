@@ -14,6 +14,22 @@ import (
 	"github.com/heyxenon/xenon/libxenon/tools"
 )
 
+// phoneTools are a phone's tools, whose app answers screen with a picture
+// of a clock. "/9j/" is base64 for FF D8 FF, the start of a JPEG.
+func phoneTools(t *testing.T) *tools.Tools {
+	phone, err := tools.Server(tools.Device{
+		Platform: network.Android,
+		AppTools: []string{"screen"},
+		RunOnApp: func(context.Context, string, map[string]any) (map[string]any, error) {
+			return map[string]any{"app": "Clock", "picture": map[string]any{"type": "image/jpeg", "data": "/9j/"}}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return phone
+}
+
 // looker calls screen, then answers once it has the result. last is the
 // contents of its latest request.
 type looker struct {
@@ -41,24 +57,14 @@ func (l *looker) GenerateContent(_ context.Context, req *model.LLMRequest, _ boo
 // image after the tool's result.
 func TestModelSeesToolPictures(t *testing.T) {
 	jpeg := []byte{0xff, 0xd8, 0xff}
-	phone, err := tools.Server(tools.Device{
-		Platform: network.Android,
-		AppTools: []string{"screen"},
-		RunOnApp: func(context.Context, string, map[string]any) (map[string]any, error) {
-			return map[string]any{"app": "Clock", "picture": map[string]any{"type": "image/jpeg", "data": "/9j/"}}, nil
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := testConfig(t)
-	c.Tools = served{phone}
+	c := testConfig()
+	c.Tools = phoneTools(t)
 	llm := &looker{}
-	a, err := newAgent(c, llm, nil, 100000, persona)
+	a, err := newAgent(c, llm, nil, 100000)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ask(t, a, "what's on the screen?"); err != nil {
+	if _, err := answer(t, a, Message{"m1", "what's on the screen?"}); err != nil {
 		t.Fatal(err)
 	}
 

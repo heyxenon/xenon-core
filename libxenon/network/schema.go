@@ -16,6 +16,8 @@ type State struct {
 	BuddyFor []string `json:"buddyFor"` // the devices it is paired with, e.g. ["iphone"]
 	LinkedTo string   `json:"linkedTo"` // the one it is connected to now, or ""
 	Touch    bool     `json:"touch"`    // it also poses as a touchscreen
+
+	Model string `json:"model"` // the ID of the model it answers chats with, or "" when it has none
 }
 
 // Kind is the shape of a device: what it can be used for.

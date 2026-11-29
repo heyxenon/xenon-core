@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -202,4 +203,24 @@ func (c *Controller) local(target string) error {
 	c.selfPresses[target] = press
 	c.mu.Unlock()
 	return nil
+}
+
+// keepAlive pings c every pingEvery and closes it when an answer takes over pingWait,
+// until ctx ends. tsnet alone notices a device that dropped off only after
+// about two hours, and a buddy would hold its keys down that long.
+func keepAlive(ctx context.Context, c *websocket.Conn) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(pingEvery):
+		}
+		pinging, cancel := context.WithTimeout(ctx, pingWait)
+		err := c.Ping(pinging)
+		cancel()
+		if err != nil {
+			c.CloseNow()
+			return
+		}
+	}
 }

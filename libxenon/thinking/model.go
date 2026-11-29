@@ -2,7 +2,6 @@ package thinking
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -15,6 +14,8 @@ import (
 	"google.golang.org/adk/v2/model/anthropicmodel"
 	"google.golang.org/adk/v2/model/openaimodel"
 	"google.golang.org/genai"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 // Models returns the catwalk providers we can call: those that take an API
@@ -30,7 +31,7 @@ func Models() []catwalk.Provider {
 			usable = append(usable, p)
 		}
 	}
-	return append(usable, localModels...)
+	return usable
 }
 
 func find(m Model) (catwalk.Provider, catwalk.Model, error) {
@@ -44,7 +45,7 @@ func find(m Model) (catwalk.Provider, catwalk.Model, error) {
 			}
 		}
 	}
-	return catwalk.Provider{}, catwalk.Model{}, fmt.Errorf("unknown model %s/%s", m.Provider, m.Name)
+	return catwalk.Provider{}, catwalk.Model{}, &words.Word{Key: "model.unknown", Args: words.Args{"model": m.Name}}
 }
 
 // modelFor builds the ADK client for m and the request config to use with it.
@@ -52,7 +53,7 @@ func modelFor(c Config, p catwalk.Provider, m catwalk.Model) (model.LLM, *genai.
 	key := strings.TrimSpace(c.Model.Key)
 	if key == "" {
 		// ADK would fall back to OPENAI_API_KEY or ANTHROPIC_API_KEY from the environment.
-		return nil, nil, errors.New("missing API key")
+		return nil, nil, &words.Word{Key: "model.key_missing"}
 	}
 	url := p.APIEndpoint
 	if strings.HasPrefix(url, "$") {
