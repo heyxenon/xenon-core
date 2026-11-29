@@ -34,9 +34,10 @@ type Buddy struct {
 	radio func(Op) error
 	self  func(Input) error // presses on this device itself
 
-	mu   sync.Mutex
-	keys held // on the linked device
-	hand hand // on the linked device
+	pairing sync.Mutex // held while a Pair waits for its person
+	mu      sync.Mutex
+	keys    held // on the linked device
+	hand    hand // on the linked device
 	// unlinks once nothing was pressed for idleLink
 	idle *time.Timer
 
@@ -198,6 +199,12 @@ func (b *Buddy) Pair(ctx context.Context, device, bluetooth, via string) error {
 		// The app takes whichever device pairs from its side now, under device.
 		bluetooth = device
 	}
+	// A second tap on Pair would wait behind the first and start over once
+	// it ends, so it is told the first still waits instead.
+	if !b.pairing.TryLock() {
+		return fmt.Errorf("Pairing with %s is waiting already: tap this device in its Bluetooth settings.", device)
+	}
+	defer b.pairing.Unlock()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	touch := b.node.StateOf(b.node.Name).Touch
