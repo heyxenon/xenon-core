@@ -201,16 +201,8 @@
   },
   "pair": {
     "how": "On {device}, open Bluetooth settings and wait to pair.",
-    "how_iphone": "Tap Pair here, and on {device} if asked.",
-    "how_iphone_linux": "Tap {device} in Settings › Bluetooth here, then Pair.",
-    "how_mac": "Tap Pair on {device}, then Connect here if asked.",
-    "name": "Its Bluetooth name",
-    "name_here": "Find it in Settings › General › About. Keep Bluetooth open.",
-    "name_on": "On {device}: Settings › General › About.",
-    "name_short": "Bluetooth name",
-    "this_iphone_name": "This iPhone's Bluetooth name",
-    "this_mac_name": "This Mac's Bluetooth name",
-    "title": "Be {device}'s keyboard"
+    "how_iphone": "Tap {device} in Settings › Bluetooth here, then Pair.",
+    "how_mac": "On {device}, tap this Mac in Settings › Bluetooth, then Pair."
   },
   "presser": {
     "about": "Let your devices control this phone.",
