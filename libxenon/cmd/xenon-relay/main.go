@@ -28,5 +28,13 @@ func main() {
 	go s.closeIdle()
 	routes := http.NewServeMux()
 	s.Routes(routes)
-	log.Fatal(http.ListenAndServe(*listen, routes))
+	server := &http.Server{
+		Addr:              *listen,
+		Handler:           routes,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      longestWait + 15*time.Second, // a poll waits, and so does an open
+		IdleTimeout:       2 * time.Minute,
+	}
+	log.Fatal(server.ListenAndServe())
 }

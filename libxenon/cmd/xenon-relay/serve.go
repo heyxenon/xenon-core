@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net"
@@ -17,7 +18,7 @@ import (
 )
 
 const (
-	mostStreams     = 4096             // open at once, from everyone
+	mostStreams     = 512              // open at once, from everyone; each holds up to a megabyte not yet polled
 	mostStreamsEach = 8                // open at once, from one address
 	mostOpenBody    = 1024             // a request to open a stream
 	idleFor         = time.Minute      // a stream no one polls or sends to for this long closes
@@ -48,10 +49,10 @@ func newServer(a *allowed, dial func(ctx context.Context, network, address strin
 
 // Routes adds what a device calls to carry its connections.
 func (s *server) Routes(routes *http.ServeMux) {
-	routes.HandleFunc("POST /streams", s.serveOpen)
-	routes.HandleFunc("POST /streams/{id}", s.serveSend)
-	routes.HandleFunc("GET /streams/{id}", s.servePoll)
-	routes.HandleFunc("DELETE /streams/{id}", s.serveClose)
+	routes.HandleFunc("POST /relay/streams", s.serveOpen)
+	routes.HandleFunc("POST /relay/streams/{id}", s.serveSend)
+	routes.HandleFunc("GET /relay/streams/{id}", s.servePoll)
+	routes.HandleFunc("DELETE /relay/streams/{id}", s.serveClose)
 }
 
 // serveOpen connects to the server the device names, e.g.
@@ -76,36 +77,39 @@ func (s *server) serveOpen(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "The relay connects only to the network's servers.", http.StatusForbidden)
 		return
 	}
-	if !s.room(owner) {
-		http.Error(w, "Too many streams open. Close one first.", http.StatusTooManyRequests)
-		return
-	}
 	conn, err := s.dial(ctx, "tcp", asked.Target)
 	if err != nil {
 		http.Error(w, "Couldn't reach "+asked.Target+".", http.StatusBadGateway)
 		return
 	}
-	id := rand.Text()
-	s.mu.Lock()
-	s.streams[id] = newStream(conn, owner)
-	s.mu.Unlock()
+	st := newStream(conn, owner, s.allowed.host)
+	id, added := s.add(st)
+	if !added {
+		st.close()
+		http.Error(w, "Too many streams open. Close one first.", http.StatusTooManyRequests)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"id": id, "remote": conn.RemoteAddr().String()})
 }
 
-// room reports whether owner may open another stream.
-func (s *server) room(owner string) bool {
+// add keeps st under a new ID, unless its owner or everyone has as many
+// streams open as they may; one lock for both keeps opens at once in bounds.
+func (s *server) add(st *stream) (id string, added bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.streams) >= mostStreams {
-		return false
-	}
 	own := 0
-	for _, st := range s.streams {
-		if st.owner == owner {
+	for _, other := range s.streams {
+		if other.owner == st.owner {
 			own++
 		}
 	}
-	return own < mostStreamsEach
+	if len(s.streams) >= mostStreams || own >= mostStreamsEach {
+		return "", false
+	}
+	id = rand.Text()
+	s.streams[id] = st
+	return id, true
 }
 
 // serveSend sends the request's body to the server.
@@ -122,6 +126,11 @@ func (s *server) serveSend(w http.ResponseWriter, r *http.Request) {
 	st.sending.Lock()
 	err = st.send(body)
 	st.sending.Unlock()
+	if errors.Is(err, errNotTheServer) {
+		s.drop(r.PathValue("id"))
+		http.Error(w, "The relay connects only to the network's servers.", http.StatusForbidden)
+		return
+	}
 	if err != nil {
 		s.drop(r.PathValue("id"))
 		http.Error(w, "The stream closed.", http.StatusGone)

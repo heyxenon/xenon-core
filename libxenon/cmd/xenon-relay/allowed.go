@@ -1,8 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
+	"encoding/binary"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"slices"
@@ -45,3 +50,37 @@ func (a *allowed) check(ctx context.Context, target string) bool {
 	addresses, err := a.lookup(ctx, a.host)
 	return err == nil && slices.ContainsFunc(addresses, func(address string) bool { return ip.Equal(net.ParseIP(address)) })
 }
+
+var errNotTLS = errors.New("the stream didn't start with a TLS hello")
+
+// serverName is the server name the TLS hello a stream starts with asks for;
+// complete is false while more of the hello is to come.
+func serverName(hello []byte) (name string, complete bool, err error) {
+	const header, mostRecord = 5, 1 << 14
+	if len(hello) < header {
+		return "", false, nil
+	}
+	size := header + int(binary.BigEndian.Uint16(hello[3:header]))
+	if hello[0] != 0x16 || size > header+mostRecord { // 0x16 is a handshake record
+		return "", false, errNotTLS
+	}
+	if len(hello) < size {
+		return "", false, nil
+	}
+	tls.Server(helloConn{hello: bytes.NewReader(hello[:size])}, &tls.Config{
+		GetConfigForClient: func(h *tls.ClientHelloInfo) (*tls.Config, error) {
+			name = h.ServerName
+			return nil, io.EOF // stops the handshake, which only reads the hello
+		},
+	}).Handshake()
+	return name, true, nil
+}
+
+// helloConn hands crypto/tls the hello to read; it uses nothing else of it.
+type helloConn struct {
+	hello    io.Reader
+	net.Conn // nil
+}
+
+func (c helloConn) Read(b []byte) (int, error) { return c.hello.Read(b) }
+func (helloConn) Write([]byte) (int, error)    { return 0, io.EOF }
