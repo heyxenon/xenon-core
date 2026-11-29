@@ -144,9 +144,22 @@ network as its Bluetooth keyboard, mouse and touchscreen, then presses on it, wi
 | `bluetooth_key` | `device`, `key` | each modifier and the key down, then up in reverse, e.g. `ctrl+a` |
 | `bluetooth_forget` | `device`, `via`? | `Buddy.Forget`, here or on `via` |
 
-- Each press then returns the device's screen as a picture, one second later, when this device
-  watches it (`screen.Picture`), so the model can act, look and act again; otherwise `"screen":
-  "not shown"`, and the model shows it with `share_screen` and asks the person to start Show there.
+- Each press shows the device's screen here first if it isn't (`share_screen`'s watch), then returns
+  it as a picture one second after the press (`screen.Picture`), so the model can act, look and act
+  again; `"screen"` says why when there is none.
+
+## Bringing an iPhone up by its keyboard
+
+An iPhone shows its screen only through a broadcast someone starts on it, and iOS takes xenon off
+the network once it isn't in front. Its Bluetooth keyboard does both, with Full Keyboard Access on
+(`bind/broadcast.go`), whenever this device watches it, as `share_screen` and every press do:
+
+```
+watch iphone
+├─ offline ──► ⌘Space, "xenon", Return ──► online within 15 s, or "may be locked"
+└─ watch asks for frames ──► xenon offers iOS's broadcast sheet itself
+   └─ no picture within 3 s ──► Tab, Space: Start Broadcast ──► the picture
+```
 - Pressing asks no one: the device is the same person's, and the pairing was accepted on both.
 - None of them but `bluetooth_status` runs while the device the model runs on is locked.
 - Pressing takes control of the device through `Controller.Control`, as a person does, unless this
