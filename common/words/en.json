@@ -192,6 +192,7 @@
     "hover": "Hover",
     "keyboard": "Keyboard",
     "not_answering": "{device} isn't answering.",
+    "not_shared": "{device} couldn't share its screen: {why}",
     "screen": "{device}'s screen",
     "scroll": "Scroll",
     "stop_controlling": "Stop controlling",

@@ -2,11 +2,13 @@ package screen
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 
 	"github.com/pion/webrtc/v4"
 
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
@@ -14,6 +16,7 @@ import (
 // screen.
 func (s *Screen) Routes(routes *http.ServeMux) {
 	routes.HandleFunc("POST /screen", s.serve)
+	routes.HandleFunc("POST /screen/stopped", s.stopped)
 }
 
 // serve is the peers' POST /screen: a watcher sends its WebRTC offer and gets
@@ -40,4 +43,17 @@ func (s *Screen) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	json.NewEncoder(w).Encode(answer)
+}
+
+// stopped is the peers' POST /screen/stopped: the device this one watches
+// ended the watch for the reason in the body, as when it couldn't capture.
+func (s *Screen) stopped(w http.ResponseWriter, r *http.Request) {
+	device := network.Caller(r)
+	why, _ := io.ReadAll(io.LimitReader(r.Body, 1000))
+	s.mu.Lock()
+	watched := s.watching[device]
+	s.mu.Unlock()
+	if watched != nil {
+		s.unwatched(device, watched, &words.Word{Key: "watching.not_shared", Args: words.Args{"device": device, "why": string(why)}})
+	}
 }
