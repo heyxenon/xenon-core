@@ -160,13 +160,17 @@ func (d Device) pressed(ctx context.Context, device string, inputs ...control.In
 }
 
 // press presses inputs on device through its Bluetooth keyboard, once this
-// device is unlocked and the keyboard is online.
+// device is unlocked and the keyboard is online. A screen not shown here yet
+// is shown first, which on an iPhone its keyboard brings up.
 func (d Device) press(ctx context.Context, device string, inputs ...control.Input) error {
 	if err := d.unlocked(ctx); err != nil {
 		return err
 	}
 	if err := d.paired(ctx, device); err != nil {
 		return err
+	}
+	if !d.Screens.Shows(device) {
+		d.showHere(ctx, shareScreenArgs{Device: device}) // one that won't show is the result's "screen"
 	}
 	return d.Bluetooth.Press(ctx, device, inputs)
 }

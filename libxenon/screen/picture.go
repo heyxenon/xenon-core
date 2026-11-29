@@ -53,6 +53,22 @@ func (s *Screen) Picture(ctx context.Context, device string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+// Shows says whether device's screen shows here now.
+func (s *Screen) Shows(device string) bool {
+	s.mu.Lock()
+	w := s.watching[device]
+	s.mu.Unlock()
+	if w == nil {
+		return false
+	}
+	select {
+	case <-w.shown:
+		return true
+	default:
+		return false
+	}
+}
+
 // nextKeyFrame asks the watched device for a key frame and waits for it.
 func (w *watch) nextKeyFrame(ctx context.Context) ([]byte, error) {
 	select {

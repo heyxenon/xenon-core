@@ -191,6 +191,7 @@
     "full_screen": "Full screen",
     "hover": "Hover",
     "keyboard": "Keyboard",
+    "locked": "{device} didn't open xenon from its keyboard. It may be locked: ask the person to unlock it.",
     "needs_plugins": "Seeing screens needs GStreamer's H.264 plugins: gstreamer1.0-plugins-ugly and gstreamer1.0-libav.",
     "not_answering": "{device} isn't answering.",
     "not_shared": "{device} couldn't share its screen: {why}",

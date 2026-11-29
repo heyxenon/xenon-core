@@ -18,6 +18,8 @@ type Screens struct {
 	Watch func(ctx context.Context, device string, control bool) error
 	// Unwatch stops showing device's screen here, and lets go of it.
 	Unwatch func(device string)
+	// Shows says whether device's screen shows here now.
+	Shows func(device string) bool
 	// Picture is device's screen as it shows here now, a JPEG, or fails
 	// with why there is none, such as "not shown".
 	Picture func(ctx context.Context, device string) ([]byte, error)

@@ -2,6 +2,7 @@ package bind
 
 import (
 	"context"
+	"time"
 
 	"github.com/heyxenon/xenon/libxenon/screen"
 )
@@ -40,7 +41,15 @@ func (x *Xenon) watchScreen(ctx context.Context, device string, takeControl bool
 	if err != nil {
 		return err
 	}
+	start, err := x.bringUp(ctx, device)
+	if err != nil {
+		return err
+	}
 	x.send("watchOpened", map[string]any{"device": device, "control": takeControl})
+	if start != nil { // only if no broadcast runs, as its picture would show first
+		offered := time.AfterFunc(offerWait, func() { start(context.WithoutCancel(ctx)) })
+		defer offered.Stop()
+	}
 	if err := s.WatchShown(ctx, device, 0); err != nil {
 		return err
 	}
@@ -72,6 +81,12 @@ func (x *Xenon) unwatchScreen(device string) {
 	if s, err := x.screenNow(); err == nil {
 		s.Unwatch(device)
 	}
+}
+
+// screenShows says whether device's screen shows here now, for the tools.
+func (x *Xenon) screenShows(device string) bool {
+	s, err := x.screenNow()
+	return err == nil && s.Shows(device)
 }
 
 // screenPicture is device's screen as it shows here now, for the tools.

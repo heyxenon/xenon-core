@@ -69,6 +69,7 @@ func fakeNetwork(t *testing.T, names []string, devices map[string]*fakeDevice) *
 					return nil
 				},
 				Unwatch: func(device string) { f.note("unwatch " + device) },
+				Shows:   func(device string) bool { return f.pictures[device] != nil },
 				Picture: func(_ context.Context, device string) ([]byte, error) {
 					if f.pictures[device] == nil {
 						return nil, errors.New("not shown")

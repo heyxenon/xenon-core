@@ -32,7 +32,7 @@ func TestBluetoothPressesOnlyWhenPaired(t *testing.T) {
 	if got := call(t, session, "bluetooth_tap", map[string]any{"device": "tv", "x": 1, "y": 1}); got != errLocked.Error() {
 		t.Errorf("a locked phone gave %q", got)
 	}
-	if want := []string{"press on tv", "press on ipad"}; !slices.Equal(phone.done(), want) {
+	if want := []string{"watch tv", "press on tv", "watch ipad", "press on ipad"}; !slices.Equal(phone.done(), want) {
 		t.Errorf("the phone did %v, want %v", phone.done(), want)
 	}
 }
