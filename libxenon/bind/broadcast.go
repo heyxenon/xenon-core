@@ -31,40 +31,47 @@ var startKeys = []string{"tab", "space"}
 // broadcastable says whether device is an iPhone or iPad that a Bluetooth
 // keyboard of the network can bring the screen of up. Its platform is in its
 // state only while online, but its OS always shows.
-func (x *Xenon) broadcastable(ctx context.Context, device string) (network.Peer, bool) {
+func (x *Xenon) broadcastable(ctx context.Context, device string) bool {
 	peers, err := x.peers(ctx)
 	if err != nil {
-		return network.Peer{}, false
+		return false
 	}
 	i := slices.IndexFunc(peers, func(p network.Peer) bool { return p.Name == device })
 	if i < 0 {
-		return network.Peer{}, false
+		return false
 	}
 	keyboard := slices.ContainsFunc(append(peers, network.Peer{State: x.ownState()}), func(p network.Peer) bool {
 		return slices.Contains(p.State.BuddyFor, device)
 	})
-	return peers[i], keyboard && peers[i].OS == "iOS"
+	return keyboard && peers[i].OS == "iOS"
+}
+
+// answers says whether xenon on device answers now. The network still lists
+// an iPhone whose xenon iOS paused as online for minutes, but the link to it
+// closes within seconds.
+func (x *Xenon) answers(device string) bool {
+	node, err := x.node()
+	return err == nil && slices.Contains(node.Linked(), device)
 }
 
 // bringUp gets device ready to show its screen by its keyboard when it is an
-// iPhone that may need it: it opens xenon there if it is off the network,
+// iPhone that may need it: it opens xenon there if it doesn't answer,
 // and returns start, which starts the broadcast xenon offers once a watch
 // asked for its screen; start is nil for any other device.
 func (x *Xenon) bringUp(ctx context.Context, device string) (start func(context.Context), err error) {
-	peer, ok := x.broadcastable(ctx, device)
-	if !ok {
+	if !x.broadcastable(ctx, device) {
 		return nil, nil
 	}
-	if err := x.openXenon(ctx, device, peer); err != nil {
+	if err := x.openXenon(ctx, device); err != nil {
 		return nil, err
 	}
 	return func(ctx context.Context) { x.startBroadcast(ctx, device) }, nil
 }
 
-// openXenon opens xenon on device by its keyboard, unless it is on the
-// network already, and returns once it is.
-func (x *Xenon) openXenon(ctx context.Context, device string, peer network.Peer) error {
-	if peer.Online {
+// openXenon opens xenon on device by its keyboard, unless it answers
+// already, and returns once it does.
+func (x *Xenon) openXenon(ctx context.Context, device string) error {
+	if x.answers(device) {
 		return nil
 	}
 	for _, step := range [][]control.Input{keys("cmd+space"), {{Text: "xenon"}}, nil, keys("enter")} {
@@ -78,7 +85,7 @@ func (x *Xenon) openXenon(ctx context.Context, device string, peer network.Peer)
 	}
 	end := time.Now().Add(onlineWait)
 	for time.Now().Before(end) {
-		if p, _ := x.broadcastable(ctx, device); p.Online {
+		if x.answers(device) {
 			return nil
 		}
 		time.Sleep(time.Second)
