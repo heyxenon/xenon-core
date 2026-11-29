@@ -17,9 +17,11 @@ type Tools struct{ server *mcp.Server }
 // Routes adds to routes what the other devices call on this one: its tools,
 // which carry every feature only the model uses.
 func (t *Tools) Routes(routes *http.ServeMux) {
-	// Stateless, so there are no sessions to keep or time out.
+	// Stateless, so there are no sessions to keep or time out. A call ends
+	// with its request, so a caller that stops waiting, as when its turn is
+	// stopped, stops the work here too.
 	routes.Handle(Path, mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return t.server },
-		&mcp.StreamableHTTPOptions{Stateless: true}))
+		&mcp.StreamableHTTPOptions{Stateless: true, PropagateRequestCancellation: true}))
 }
 
 // Connect reaches the tools in this process, on a new connection each time,

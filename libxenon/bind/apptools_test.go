@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -77,5 +78,41 @@ func TestAppToolDeadline(t *testing.T) {
 	}
 	if waited := time.Since(start); waited > 500*time.Millisecond {
 		t.Errorf("waited %v for a 20ms deadline", waited)
+	}
+}
+
+// busyApp never answers, and hands on each event it hears.
+type busyApp struct {
+	bindtest.Host
+	heard chan string // the topic and the call's id, e.g. "tool 7FQ2"
+}
+
+func (a *busyApp) Event(topic, body string) {
+	var call struct{ ID string }
+	json.Unmarshal([]byte(body), &call)
+	a.heard <- topic + " " + call.ID
+}
+
+// Stopping the wait for an app tool tells the app to cancel that call.
+func TestAppToolCancel(t *testing.T) {
+	a := &busyApp{heard: make(chan string, 2)}
+	x := &Xenon{host: a, toolCalls: map[string]chan toolResult{}}
+	ctx, cancel := context.WithCancel(t.Context())
+	started := make(chan string, 1)
+	go func() {
+		started <- <-a.heard
+		cancel()
+	}()
+	if _, err := x.runOnApp(ctx, "run_command", nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v; want the cancel", err)
+	}
+	id := strings.TrimPrefix(<-started, "tool ")
+	select {
+	case got := <-a.heard:
+		if got != "cancel_tool "+id {
+			t.Fatalf("the app heard %q; want the cancel of %s", got, id)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the app never heard cancel_tool")
 	}
 }

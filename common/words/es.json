@@ -155,6 +155,7 @@
         "hover": "Pasar el cursor",
         "keyboard": "Teclado",
         "not_answering": "{device} no responde.",
+        "not_shared": "{device} no pudo compartir su pantalla: {why}",
         "screen": "Pantalla de {device}",
         "scroll": "Desplazar",
         "stop_controlling": "Dejar de controlar",
