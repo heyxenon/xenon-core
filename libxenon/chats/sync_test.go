@@ -248,6 +248,22 @@ func TestChatsReachEveryDevice(t *testing.T) {
 	}
 }
 
+// A device that had a chat keeps its title once the chat is deleted, while
+// one that only heard of the deletion has none; were their copies told
+// apart, each would tell the other of the chat without end.
+func TestDeletedCopiesAreAlike(t *testing.T) {
+	titled := Summary{Chat: "c1", Title: "Lights", TitledAt: time.Now(), Deleted: true}
+	heard := Summary{Chat: "c1", Deleted: true}
+	if !titled.same(heard) || !heard.same(titled) {
+		t.Error("two deleted copies of a chat differ")
+	}
+	kept := titled
+	kept.Deleted = false
+	if kept.same(heard) || heard.same(kept) {
+		t.Error("a deleted copy is like a kept one")
+	}
+}
+
 // A chat that two devices wrote apart, while one was off the network,
 // settles the same on both once they meet: the way that came first keeps
 // the chat, and the other splits off into a chat of its own.
