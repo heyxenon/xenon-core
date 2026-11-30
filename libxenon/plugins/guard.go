@@ -1,19 +1,21 @@
 package plugins
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
 const (
-	mostHop = 3                // how many plugins in a row may set each other off
-	settle  = 10 * time.Second // how long after a plugin's tool call an event counts as set off by it
+	mostHop   = 3                // how many plugins in a row may set each other off
+	settle    = 10 * time.Second // how long after a plugin's tool call an event counts as set off by it
+	guardWait = 30 * time.Second // how long a thinking plugin's own tool may take, such as a signal to another device
 )
 
 // never are the tools no plugin may use, since it runs while nobody watches:
@@ -28,13 +30,16 @@ type limits struct {
 	Tools   []string `json:"tools"`
 	Private []string `json:"private,omitempty"` // what the notice that set it off said, which never leaves this device
 	Hop     int      `json:"hop"`               // how many plugins in a row set this run off
+	Device  string   `json:"device,omitempty"`  // where the plugin lives, which a model on another device answers for
 }
 
-func limitsOf(plugin Plugin, e Event, hop int) limits {
-	l := limits{Plugin: plugin.Name, Title: plugin.Title, Tools: plugin.Tools, Hop: hop}
-	if e.kind() == "notice" {
+// limitsOf is what a run of plugin for t may do. What a notice said stays
+// private, and so does what a signal carries from a run that was private.
+func limitsOf(plugin Plugin, t trigger) limits {
+	l := limits{Plugin: plugin.Name, Title: plugin.Title, Tools: plugin.Tools, Hop: t.Hop, Private: t.Private}
+	if t.Event.fromNotice() {
 		for _, field := range []string{"title", "text"} {
-			if said, _ := e[field].(string); said != "" {
+			if said := t.Event.text(field); said != "" {
 				l.Private = append(l.Private, said)
 			}
 		}
@@ -44,16 +49,25 @@ func limitsOf(plugin Plugin, e Event, hop int) limits {
 
 // check says why the run may not call tool with args, if it may not.
 func (l limits) check(tool string, args map[string]any) error {
-	inner, _ := args["tool"].(string)
+	used := tool
+	if tool == "use_device" {
+		used, _ = args["tool"].(string)
+	}
 	switch {
-	case slices.Contains(never, tool) || tool == "use_device" && slices.Contains(never, inner):
-		return fmt.Errorf("A plugin never pays, unlocks or changes security settings, so %s can't use %s.", l.Title, cmp.Or(inner, tool))
+	case slices.Contains(never, used):
+		return fmt.Errorf("A plugin never pays, unlocks or changes security settings, so %s can't use %s.", l.Title, used)
 	case !slices.Contains(l.Tools, tool):
 		return fmt.Errorf("%s isn't one of the tools %s may use.", tool, l.Title)
-	case (tool == "use_device" || tool == "signal" && args["device"] != nil && args["device"] != "") && leaks(l.Private, args):
+	case sendsAway(tool, args) && leaks(l.Private, args):
 		return errors.New("A plugin sends only its own words to another device, never what a notice said.")
 	}
 	return nil
+}
+
+// sendsAway reports whether a call of tool with args reaches another device.
+func sendsAway(tool string, args map[string]any) bool {
+	device, _ := args["device"].(string)
+	return tool == "use_device" || tool == "signal" && device != ""
 }
 
 // leaks reports whether args carry any of private, ignoring words too short
@@ -94,55 +108,72 @@ func limitsIn(said string) (limits, bool) {
 }
 
 // Guard checks a tool call in a chat whose latest message is said: a turn a
-// plugin started may make only the calls its plugin may. Its notices are
-// posted here, with the answer that stands in for the tool's, so their
-// answers come back to the plugin.
+// plugin started may make only the calls its plugin may, as intercept
+// says.
 func (p *Plugins) Guard(said, tool string, args map[string]any) (map[string]any, error) {
 	l, ok := limitsIn(said)
 	if !ok {
 		return nil, nil
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), guardWait)
+	defer cancel()
+	return p.intercept(ctx, l, tool, args)
+}
+
+// intercept checks a plugin's tool call against l, and answers in the
+// tool's place the tools that act for the plugin itself: its notices,
+// posted on its own device so their answers come back to it, and its
+// signals, which carry its place in a chain. A nil answer lets the call
+// reach the tool.
+func (p *Plugins) intercept(ctx context.Context, l limits, tool string, args map[string]any) (map[string]any, error) {
 	if err := l.check(tool, args); err != nil {
 		return nil, err
 	}
-	p.acted(l, tool)
-	if answer, ok, err := p.callOwn(context.Background(), l, tool, args); ok {
-		return answer, err
+	p.chain.acted(l.Hop)
+	p.used(l.Plugin, tool)
+	switch tool {
+	case "notify":
+		return p.notifyHome(ctx, l, args)
+	case "signal":
+		return map[string]any{}, p.signalFor(ctx, l, args)
 	}
 	return nil, nil
 }
 
-// callOwn answers the tools that act for the plugin itself, rather than
-// for whoever calls them: its notices, whose answers come back to it, and
-// its signals, which carry its place in a chain. ok is false for the rest.
-func (p *Plugins) callOwn(ctx context.Context, l limits, tool string, args map[string]any) (answer map[string]any, ok bool, err error) {
-	switch tool {
-	case "notify":
-		answer, err = p.notifyFor(l.Plugin, args)
-		return answer, true, err
-	case "signal":
-		return nil, true, p.signalFor(ctx, l, args)
+// notifyHome posts a thinking plugin's notice on the device it lives on,
+// which may not be the one whose model answers it.
+func (p *Plugins) notifyHome(ctx context.Context, l limits, args map[string]any) (map[string]any, error) {
+	if p.isHere(l.Device) {
+		return p.notifyFor(l.Plugin, args)
 	}
-	return nil, false, nil
+	var posted map[string]any
+	err := p.Call(ctx, l.Device, "POST", "/plugins/"+url.PathEscape(l.Plugin)+"/notices", args, &posted)
+	return posted, err
 }
 
-// acted notes that a run l allows just used tool, so an event it causes
-// counts as one more plugin in its chain.
-func (p *Plugins) acted(l limits, tool string) {
-	p.live.Lock()
-	p.lastHop, p.lastAct = l.Hop, time.Now()
-	p.live.Unlock()
-	p.used(l.Plugin, tool)
+// chain follows plugins setting each other off: an event heard within
+// settle of a plugin's tool call counts as that plugin's doing.
+// ponytail: any plugin's tool call counts, so two unrelated plugins close
+// together can count as a chain.
+type chain struct {
+	mu      sync.Mutex
+	lastAct time.Time // when a plugin last used a tool
+	lastHop int       // and how many plugins in a row had set it off
+}
+
+// acted notes that a run hop plugins down a chain just used a tool.
+func (c *chain) acted(hop int) {
+	c.mu.Lock()
+	c.lastHop, c.lastAct = hop, time.Now()
+	c.mu.Unlock()
 }
 
 // hopNow is how many plugins in a row an event heard now follows.
-// ponytail: an event within settle of any plugin's tool call counts as its
-// doing, so two unrelated plugins close together can count as a chain.
-func (p *Plugins) hopNow() int {
-	p.live.Lock()
-	defer p.live.Unlock()
-	if time.Since(p.lastAct) < settle {
-		return p.lastHop + 1
+func (c *chain) hopNow() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if time.Since(c.lastAct) < settle {
+		return c.lastHop + 1
 	}
 	return 0
 }

@@ -127,7 +127,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
-	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Hears: d.Hears, Tell: x.send, Think: x.think, Send: x.sendSignal}
+	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Hears: d.Hears, Tell: x.send, Think: x.think, Self: x.deviceName, Call: x.callPeer}
 	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send})
 	if err != nil {
 		cancel()
@@ -296,6 +296,7 @@ func (x *Xenon) Start() error {
 		return nil
 	}
 	x.net, x.buddy, x.screen = node, buddy, screen
+	x.online = nil // a network joined again starts from how things are
 	x.controller = control.NewController(node, buddy, func(target string) { x.send("released", map[string]string{"target": target}) })
 	app := x.config.State // what the app set while joining, not the buddy's own fields
 	paused := x.plugins.Paused()

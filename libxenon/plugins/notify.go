@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -25,7 +26,6 @@ type Notice struct {
 // the text they typed.
 type Answer struct {
 	Plugin string `json:"plugin"`
-	Notice string `json:"notice"`
 	Button string `json:"button,omitempty"`
 	Text   string `json:"text,omitempty"`
 }
@@ -59,7 +59,7 @@ func checkNotice(n Notice) error {
 	case strings.TrimSpace(n.Title) == "" && strings.TrimSpace(n.Text) == "":
 		return errors.New("A notice needs a title or text.")
 	case len(n.Buttons) > mostButtons:
-		return errors.New("A notice has 3 buttons at most.")
+		return fmt.Errorf("A notice has %d buttons at most.", mostButtons)
 	case slices.ContainsFunc(n.Buttons, func(b string) bool { return strings.TrimSpace(b) == "" }):
 		return errors.New("Each button needs a label, such as Done.")
 	}
