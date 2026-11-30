@@ -72,6 +72,7 @@ func (x *Xenon) setWhoAnswers(args string) (string, error) {
 		if err := x.keepKey(who.Provider, typed); err != nil {
 			return "", err
 		}
+		x.rememberModel(who.Model)
 	}
 	x.local.mu.Lock()
 	x.stopLocal()

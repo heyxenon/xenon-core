@@ -18,6 +18,8 @@ func TestSourcesOf(t *testing.T) {
 		local:    []catwalk.Model{{ID: "stand-in:Q4_0", Name: "Stand-in"}},
 	}
 	downloaded := h
+	used := h
+	used.last = map[string]string{"anthropic": "claude-y", "chatgpt": "gpt-5.5"}
 	downloaded.downloaded = []catwalk.Model{{ID: "stand-in:Q4_0", Name: "Stand-in"}, {ID: "stand-in:Q8_0", Name: "Stand-in 8"}}
 	chatgpt := source{ID: "account:chatgpt", Kind: "account", Provider: "chatgpt", Name: "ChatGPT", Email: "me@example.com", State: "ready"}
 	anthropic := source{ID: "cloud:anthropic", Kind: "cloud", Provider: "anthropic", Name: "Anthropic", State: "ready"}
@@ -35,6 +37,13 @@ func TestSourcesOf(t *testing.T) {
 		have: &downloaded,
 		use:  using{model: thinking.Model{Provider: "local", Name: "stand-in:Q4_0"}, state: "stopped"},
 		want: []source{chatgpt, anthropic, {ID: "local:stand-in:Q4_0", Kind: "local", Provider: "local", Name: "Stand-in", Model: "stand-in:Q4_0", State: "stopped", InUse: true}, q8},
+	}, {
+		name: "the models an account and a provider used last",
+		have: &used,
+		want: []source{
+			{ID: "account:chatgpt", Kind: "account", Provider: "chatgpt", Name: "ChatGPT", Email: "me@example.com", Model: "gpt-5.5", State: "ready"},
+			{ID: "cloud:anthropic", Kind: "cloud", Provider: "anthropic", Name: "Anthropic", Model: "claude-y", State: "ready"},
+		},
 	}, {
 		name: "an account's model",
 		use:  using{model: thinking.Model{Provider: "chatgpt", Name: "gpt-5.5"}, state: "ready"},

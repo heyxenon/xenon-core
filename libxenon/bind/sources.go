@@ -24,7 +24,7 @@ type source struct {
 	Provider string `json:"provider"` // as the call "model" takes it
 	Name     string `json:"name"`     // what the page shows, e.g. "Anthropic"
 	Email    string `json:"email,omitempty"`
-	Model    string `json:"model"` // the name the call "model" takes; for an account or a provider, the one in use, or ""
+	Model    string `json:"model"` // the name the call "model" takes; for an account or a provider, the one in use, else the one it used last, or ""
 	State    string `json:"state"` // "ready" or "failed"; a local model also "starting" or "stopped"
 	Why      string `json:"why,omitempty"`
 	InUse    bool   `json:"inUse"`
@@ -41,6 +41,7 @@ type have struct {
 	keyed      []catwalk.Provider // the cloud providers with a saved key
 	local      []catwalk.Model    // the models xenon offers to run here
 	downloaded []catwalk.Model    // those of them downloaded here
+	last       map[string]string  // the model each account or provider used last, by provider
 }
 
 // using is the model this device answers with, or the one it couldn't.
@@ -56,10 +57,10 @@ type using struct {
 func sourcesOf(h have, use using) []source {
 	list := []source{}
 	for _, a := range h.accounts {
-		list = append(list, source{ID: "account:" + a.Provider, Kind: "account", Provider: a.Provider, Name: a.Name, Email: a.Email})
+		list = append(list, source{ID: "account:" + a.Provider, Kind: "account", Provider: a.Provider, Name: a.Name, Email: a.Email, Model: h.last[a.Provider]})
 	}
 	for _, p := range h.keyed {
-		list = append(list, source{ID: "cloud:" + string(p.ID), Kind: "cloud", Provider: string(p.ID), Name: p.Name})
+		list = append(list, source{ID: "cloud:" + string(p.ID), Kind: "cloud", Provider: string(p.ID), Name: p.Name, Model: h.last[string(p.ID)]})
 	}
 	for _, m := range h.downloaded {
 		list = append(list, source{ID: "local:" + m.ID, Kind: "local", Provider: local.Provider, Name: m.Name, Model: m.ID})
@@ -125,7 +126,7 @@ func (x *Xenon) sourceList() []source {
 
 // have finds what this device has to answer with.
 func (x *Xenon) have() have {
-	var h have
+	h := have{last: x.lastModels()}
 	for _, a := range x.accounts {
 		if a.SignedIn() {
 			h.accounts = append(h.accounts, a.Status())
