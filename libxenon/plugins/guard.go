@@ -18,6 +18,10 @@ const (
 	settle  = 10 * time.Second // how long after a plugin's tool call an event counts as set off by it
 )
 
+// otherDevice are the tools that reach another device, which a run that a
+// notice set off may not use.
+var otherDevice = []string{"use_device", "send_files"}
+
 // never are the tools no plugin may use, since it runs while nobody watches:
 // they could pay, unlock or change security settings, or change the plugins.
 var never = []string{"write_plugin", "remove_plugin", "bluetooth_pair", "bluetooth_forget", "share_screen", "run_command", "run_shortcut"}
@@ -48,10 +52,10 @@ func (l limits) check(tool string, args map[string]any) error {
 		return neverErr(l.Title, tool)
 	case !slices.Contains(l.Tools, tool):
 		return refusal("plugins.refused_tool", words.Args{"title": l.Title, "tool": tool})
+	case l.FromNotice && slices.Contains(otherDevice, tool):
+		return refusal("plugins.refused_notice", words.Args{"title": l.Title})
 	case tool != "use_device":
 		return nil
-	case l.FromNotice:
-		return refusal("plugins.refused_notice", words.Args{"title": l.Title})
 	case inner == "use_device":
 		return refusal("plugins.refused_nested", words.Args{"title": l.Title})
 	case slices.Contains(never, inner):

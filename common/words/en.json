@@ -295,6 +295,7 @@
     "refused_nested": "{title} reaches another device's tools with use_device once, not through it again.",
     "refused_never": "A plugin never pays, unlocks or changes security settings, so {title} can't use {tool}.",
     "refused_notice": "{title} was set off by a notice, so it doesn't use another device, and what the notice said stays on this one.",
+    "refused_notice_model": "{title} was set off by a notice, so it thinks only with this device's own model, and another device's model answers here.",
     "refused_tool": "{title} can't use {tool}, since it doesn't list it.",
     "remove_ask": "Remove {title}?",
     "reply": "Reply",

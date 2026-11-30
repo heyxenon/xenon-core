@@ -65,6 +65,9 @@ type Plugins struct {
 	Think func(ctx context.Context, text string) error
 
 	Self func() string // this device's name on the network, or "" off it
+	// ThinksHere reports whether this device's own model answers its chats,
+	// rather than another device's.
+	ThinksHere func() bool
 	// Call calls a route of another device's plugins, such as to post a
 	// notice there.
 	Call func(ctx context.Context, device, method, path string, in, out any) error
@@ -188,6 +191,12 @@ func (p *Plugins) changed() {
 	if err == nil {
 		p.Tell("plugins", list)
 	}
+}
+
+// thinksHere reports whether this device's own model answers its chats;
+// with nobody to say, it does.
+func (p *Plugins) thinksHere() bool {
+	return p.ThinksHere == nil || p.ThinksHere()
 }
 
 // here is this device's name, or "" off the network.

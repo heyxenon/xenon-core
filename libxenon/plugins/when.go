@@ -54,7 +54,7 @@ type Trigger struct {
 // event, even one without a kind.
 func (t Trigger) hears(e Event) bool {
 	return t.On != "" && e.kind() == t.On && (t.State == "" || t.State == e.text("state")) &&
-		has(e.said(), t.Words) && hasWords(e.text("app"), t.App) && hasWords(e.sender(), t.From) && hasWords(e.text("name"), t.Name)
+		has(e.words(), t.Words) && hasWords(e.text("app"), t.App) && hasWords(e.sender(), t.From) && hasWords(e.text("name"), t.Name)
 }
 
 // has reports whether text has each of phrases, its words side by side, in

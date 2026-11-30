@@ -284,6 +284,15 @@ func TestLimits(t *testing.T) {
 	if fromNotice.check("ring", nil) != nil || fromNotice.check("use_device", map[string]any{"device": "mac", "tool": "ring"}) == nil {
 		t.Error("a run a notice set off reaches another device, or not its own tools")
 	}
+	fromNotice.Tools = append(fromNotice.Tools, "send_files")
+	if fromNotice.check("send_files", map[string]any{"device": "mac"}) == nil {
+		t.Error("a run a notice set off sends files to another device")
+	}
+	p := &Plugins{ThinksHere: func() bool { return false }}
+	thinker := Plugin{Text: Text{Title: "Mom", Prompt: "Reply to Mom."}}
+	if err := p.runOnce(t.Context(), thinker, Event{"kind": "notice"}, limitsOf(thinker, Event{"kind": "notice"}, 0)); err == nil {
+		t.Error("a notice's words went to another device's model")
+	}
 }
 
 // A thinking plugin's limits survive the trip through its message, and an
@@ -411,6 +420,7 @@ func TestNotifyHome(t *testing.T) {
 	if err := phone.Write(text); err != nil {
 		t.Fatal(err)
 	}
+	phone.SetOn(text.Name, true)
 	phone.RunNow(t.Context(), text.Name)
 	answer, err := mac.Guard(t.Context(), <-asked, "notify", map[string]any{"title": "Nudge", "text": "Stand up."})
 	if err != nil {
