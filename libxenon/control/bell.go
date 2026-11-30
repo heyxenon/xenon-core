@@ -83,8 +83,9 @@ func (b *Buddy) secretOf(target string) ([]byte, error) {
 
 // LearnBells keeps in keep, under doorbells, the doorbell secret of each of
 // this device's keyboards among peers: it fetches one when a keyboard comes
-// to list this device among its pairings, and drops one whose keyboard, online,
-// no longer does. A run while another runs does nothing.
+// to list this device among its pairings, and drops one whose keyboard, as
+// far as its state tells, no longer does. A run while another runs does
+// nothing.
 func (b *Buddy) LearnBells(ctx context.Context, peers []network.Peer, keep secrets.Store) error {
 	if !b.learning.TryLock() {
 		return nil
@@ -94,8 +95,12 @@ func (b *Buddy) LearnBells(ctx context.Context, peers []network.Peer, keep secre
 	bells := Doorbells{Device: b.node.Name, Keyboards: map[string][]byte{}}
 	json.Unmarshal([]byte(kept), &bells)
 	bells.Device = b.node.Name
+	linked := b.node.Linked()
 	for _, p := range peers {
-		listed := p.Online && slices.Contains(p.State.BuddyFor, b.node.Name)
+		if !slices.Contains(linked, p.Name) {
+			continue // its state is known only while linked: it may list this device still
+		}
+		listed := slices.Contains(p.State.BuddyFor, b.node.Name)
 		gained := listed && !b.listedBy[p.Name]
 		b.listedBy[p.Name] = listed
 		switch {
@@ -104,7 +109,7 @@ func (b *Buddy) LearnBells(ctx context.Context, peers []network.Peer, keep secre
 			if b.node.Call(ctx, p.Name, "GET", bellPath+b.node.Name, nil, &secret) == nil && len(secret) > 0 {
 				bells.Keyboards[p.Name] = secret
 			}
-		case p.Online && !listed:
+		case !listed:
 			delete(bells.Keyboards, p.Name)
 		}
 	}

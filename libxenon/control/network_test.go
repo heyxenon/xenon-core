@@ -2,9 +2,12 @@ package control
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -378,6 +381,26 @@ func TestBell(t *testing.T) {
 	if err := stranger.Call(context.Background(), "helper", "GET", "/bell/phone", nil, &secret); err == nil {
 		t.Fatal("another device got the phone's doorbell secret")
 	}
+	phoneBuddy, err := NewBuddy(phone, t.TempDir(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serveOn(t, phone, phoneBuddy)
+	helper.SetState(func(s *network.State) { s.Doorbell = true })
+	kept := keptSecrets{}
+	for deadline := time.Now().Add(20 * time.Second); !slices.Contains(phone.StateOf("helper").BuddyFor, "phone"); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the phone never heard the helper is its keyboard")
+		}
+	}
+	peers, _ := phone.Peers(context.Background())
+	if err := phoneBuddy.LearnBells(context.Background(), peers, kept); err != nil || !strings.Contains(kept[doorbells], base64.StdEncoding.EncodeToString(secret)) {
+		t.Fatalf("the phone kept %q, %v", kept[doorbells], err)
+	}
+	// A keyboard not heard from tells nothing, and its secret stays.
+	if err := phoneBuddy.LearnBells(context.Background(), nil, kept); err != nil || !strings.Contains(kept[doorbells], "helper") {
+		t.Fatalf("with the helper not heard from, the phone kept %q, %v", kept[doorbells], err)
+	}
 	if err := buddy.Ring(context.Background(), "phone", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -388,4 +411,14 @@ func TestBell(t *testing.T) {
 	if ring.Device != "phone" || signature != sign(secret, "ring", "phone", number) || ring.Answer != sign(secret, "answer", "phone", number) {
 		t.Fatalf("the ring %q, answering %q, isn't signed with the phone's secret", ring.Bell, ring.Answer)
 	}
+}
+
+// keptSecrets is an app's secrets, in memory.
+type keptSecrets map[string]string
+
+func (k keptSecrets) Secret(name string) (string, error) { return k[name], nil }
+
+func (k keptSecrets) SetSecret(name, secret string) error {
+	k[name] = secret
+	return nil
 }
