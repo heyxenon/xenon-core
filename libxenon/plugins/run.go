@@ -12,6 +12,8 @@ import (
 	"github.com/adhocore/gronx"
 	"github.com/dop251/goja"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 const (
@@ -83,7 +85,7 @@ func (p *Plugins) Heard(ctx context.Context, e Event) error {
 	events := []Event{e}
 	switch e.kind() {
 	case "power":
-		events = p.powerChanges(e)
+		events = p.power.changes(e)
 	case "notice":
 		if p.notices.again(e) {
 			return nil
@@ -95,8 +97,11 @@ func (p *Plugins) Heard(ctx context.Context, e Event) error {
 	}
 	hop := p.chain.hopNow()
 	for _, plugin := range list {
+		if !plugin.On {
+			continue
+		}
 		for _, e := range events {
-			if target, _ := e["plugin"].(string); plugin.On && plugin.When.hears(e) && (target == "" || target == plugin.Name) {
+			if plugin.When.hears(e) && e.isFor(plugin.Name) {
 				p.start(ctx, plugin, trigger{Event: e, Hop: hop})
 			}
 		}
@@ -104,62 +109,85 @@ func (p *Plugins) Heard(ctx context.Context, e Event) error {
 	return nil
 }
 
-// charge is the power as the app tells it.
-type charge struct {
+// isFor reports whether e may set off the plugin called name: a place event
+// names the plugin whose circle the device crossed, and every other is for
+// all.
+func (e Event) isFor(name string) bool {
+	target := e.text("plugin")
+	return target == "" || target == name
+}
+
+// power is the power as the app last told it, which its changes are worked
+// out from.
+type power struct {
+	mu      sync.Mutex
+	told    bool
 	plugged bool
 	percent float64
 }
 
-// powerChanges are the power events that what the app told makes: plugged
-// or unplugged, and low as the battery falls to low.
-func (p *Plugins) powerChanges(e Event) []Event {
-	now := charge{}
-	now.plugged, _ = e["plugged"].(bool)
-	now.percent, _ = e["percent"].(float64)
-	p.live.Lock()
-	was := p.power
-	p.power = &now
-	p.live.Unlock()
-	if was == nil {
-		return nil // the first the app tells is how it is, not a change
+// changes are the power events that what the app told makes: plugged or
+// unplugged, and low as the battery falls to low. The first the app tells
+// is how it is, not a change, and the same told again changes nothing.
+func (w *power) changes(e Event) []Event {
+	plugged, _ := e["plugged"].(bool)
+	percent, _ := e["percent"].(float64)
+	w.mu.Lock()
+	told, wasPlugged, wasPercent := w.told, w.plugged, w.percent
+	w.told, w.plugged, w.percent = true, plugged, percent
+	w.mu.Unlock()
+	if !told {
+		return nil
 	}
 	var events []Event
-	if was.plugged != now.plugged {
+	if wasPlugged != plugged {
 		state := "unplugged"
-		if now.plugged {
+		if plugged {
 			state = "plugged"
 		}
-		events = append(events, Event{"kind": "power", "state": state, "percent": now.percent})
+		events = append(events, Event{"kind": "power", "state": state, "percent": percent})
 	}
-	if was.percent > low && now.percent <= low {
-		events = append(events, Event{"kind": "power", "state": "low", "percent": now.percent})
+	if wasPercent > low && percent <= low {
+		events = append(events, Event{"kind": "power", "state": "low", "percent": percent})
 	}
 	return events
 }
 
+// keylessFor is how long a notice without a key counts as told again, so
+// the same words later are a new notice.
+const keylessFor = time.Minute
+
 // seen remembers the notices heard, since a system may tell a notice again
 // as it updates.
 type seen struct {
-	mu   sync.Mutex
-	said map[string]string // what each notice said, by its key
+	mu    sync.Mutex
+	heard map[string]heard // by the notice's key, or its words when it has none
+}
+
+type heard struct {
+	said string
+	at   time.Time
 }
 
 // again reports whether e is a notice heard already: the same key saying
-// the same, or, for a notice without a key, the same app, title and text.
+// the same, or, for a notice without a key, the same app, title and text
+// within keylessFor.
 func (s *seen) again(e Event) bool {
-	text := e.text("app") + "\n" + e.text("title") + "\n" + e.text("text")
+	said := e.text("app") + "\n" + e.text("title") + "\n" + e.text("text")
 	key := e.text("key")
-	if key == "" {
-		key = text
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.said == nil || len(s.said) > 500 {
-		s.said = map[string]string{}
+	if s.heard == nil || len(s.heard) > 500 {
+		s.heard = map[string]heard{}
 	}
-	was, had := s.said[key]
-	s.said[key] = text
-	return had && was == text
+	if key == "" {
+		was, had := s.heard[said]
+		s.heard[said] = heard{said: said, at: time.Now()}
+		return had && time.Since(was.at) < keylessFor
+	}
+	was, had := s.heard[key]
+	s.heard[key] = heard{said: said, at: time.Now()}
+	return had && was.said == said
 }
 
 // RunNow runs a plugin once now, as the person asked.
@@ -179,18 +207,20 @@ type trigger struct {
 	Asked bool // the person asked for this run
 }
 
-// start runs plugin for t, if it may run and isn't running already.
+// start runs plugin for t, if it may run and isn't running already. The
+// app hears of the run once it has ended, so another may start.
 func (p *Plugins) start(ctx context.Context, plugin Plugin, t trigger) {
 	if !p.mayRun(plugin, t) || !p.claim(plugin.Name) {
 		return
 	}
 	go func() {
-		defer p.release(plugin.Name)
 		problem := ""
 		if err := p.runOnce(ctx, plugin, t.Event, limitsOf(plugin, t.Event, t.Hop)); err != nil {
 			problem = err.Error()
 		}
-		p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = time.Now(), problem })
+		p.edit(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = time.Now(), problem })
+		p.release(plugin.Name)
+		p.changed()
 	}()
 }
 
@@ -202,7 +232,7 @@ func (p *Plugins) mayRun(plugin Plugin, t trigger) bool {
 		return false
 	}
 	if t.Hop > mostHop {
-		why := fmt.Sprintf("Other plugins set it off %d times in a row, which looks like a loop.", t.Hop)
+		why := word("plugins.stopped_loop", words.Args{"times": t.Hop})
 		p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = time.Now(), why })
 		return false
 	}
@@ -213,20 +243,19 @@ func (p *Plugins) mayRun(plugin Plugin, t trigger) bool {
 func (p *Plugins) claim(name string) bool {
 	p.live.Lock()
 	defer p.live.Unlock()
-	if p.running == nil {
-		p.running = map[string]chan struct{}{}
-	}
-	if _, running := p.running[name]; running {
+	if p.running[name] {
 		return false
 	}
-	p.running[name] = make(chan struct{})
+	if p.running == nil {
+		p.running = map[string]bool{}
+	}
+	p.running[name] = true
 	return true
 }
 
 // release marks a plugin as no longer running.
 func (p *Plugins) release(name string) {
 	p.live.Lock()
-	close(p.running[name])
 	delete(p.running, name)
 	p.live.Unlock()
 }
@@ -263,9 +292,9 @@ func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) err
 	}
 	defer session.Close()
 	vm := goja.New()
-	stop := context.AfterFunc(ctx, func() { vm.Interrupt("Stopped after two minutes.") })
+	stop := context.AfterFunc(ctx, func() { vm.Interrupt(word("plugins.stopped_long", words.Args{"minutes": int(runMost.Minutes())})) })
 	defer stop()
-	slow := time.AfterFunc(codeMost, func() { vm.Interrupt("Its code ran 5 seconds without a break, so it stopped.") })
+	slow := time.AfterFunc(codeMost, func() { vm.Interrupt(word("plugins.stopped_slow", words.Args{"seconds": int(codeMost.Seconds())})) })
 	defer slow.Stop()
 	call := func(tool string, args map[string]any) any {
 		slow.Stop()

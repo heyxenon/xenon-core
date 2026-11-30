@@ -18,6 +18,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"tailscale.com/atomicfile"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 // nameRule is how a plugin's name looks, so it can't reach outside the
@@ -55,11 +57,11 @@ type Plugins struct {
 	// Think starts a chat with text, which the device's model answers.
 	Think func(ctx context.Context, text string) error
 
-	mu      sync.Mutex               // one change to the files at a time
-	live    sync.Mutex               // guards what follows
-	running map[string]chan struct{} // by name, the plugins running now, each closed when its run ends
-	power   *charge                  // the power as the app last told it
+	mu      sync.Mutex      // one change to the files at a time
+	live    sync.Mutex      // guards running
+	running map[string]bool // by name, the plugins running now
 
+	power   power // the power as the app last told it
 	notices seen  // the notices heard, so one told again sets nothing off
 	chain   chain // plugins setting each other off
 }
@@ -139,8 +141,17 @@ func (p *Plugins) Remove(name string) error {
 	return nil
 }
 
-// change changes a kept plugin.
+// change changes a kept plugin and tells the app.
 func (p *Plugins) change(name string, edit func(*Plugin)) error {
+	if err := p.edit(name, edit); err != nil {
+		return err
+	}
+	p.changed()
+	return nil
+}
+
+// edit changes a kept plugin.
+func (p *Plugins) edit(name string, edit func(*Plugin)) error {
 	file, err := p.file(name)
 	if err != nil {
 		return err
@@ -155,11 +166,7 @@ func (p *Plugins) change(name string, edit func(*Plugin)) error {
 	if errors.Is(err, os.ErrNotExist) {
 		return noPlugin(name)
 	}
-	if err != nil {
-		return err
-	}
-	p.changed()
-	return nil
+	return err
 }
 
 // changed tells the app the plugins now.
@@ -206,7 +213,7 @@ func check(t Text, now time.Time, hears []string) error {
 		return errors.New("name is lower-case words joined by hyphens, such as evening-ring.")
 	case t.Title == "" || t.About == "":
 		return errors.New("A plugin needs a title and an about.")
-	case (strings.TrimSpace(t.Code) == "") == (strings.TrimSpace(t.Prompt) == ""):
+	case !exactlyOne(t.Code, t.Prompt):
 		return errors.New("A plugin has code, or a prompt if it thinks, not both.")
 	}
 	for _, tool := range t.Tools {
@@ -215,6 +222,19 @@ func check(t Text, now time.Time, hears []string) error {
 		}
 	}
 	return checkWhen(t.When, now, hears)
+}
+
+// exactlyOne reports whether exactly one of code and prompt says something.
+func exactlyOne(code, prompt string) bool {
+	hasCode := strings.TrimSpace(code) != ""
+	hasPrompt := strings.TrimSpace(prompt) != ""
+	return hasCode != hasPrompt
+}
+
+// word is the Word key says with args, as JSON, which the app shows in the
+// person's language.
+func word(key string, args words.Args) string {
+	return (&words.Word{Key: key, Args: args}).Error()
 }
 
 func noPlugin(name string) error {

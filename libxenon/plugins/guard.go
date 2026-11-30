@@ -2,7 +2,6 @@ package plugins
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -22,50 +21,36 @@ var never = []string{"write_plugin", "remove_plugin", "bluetooth_pair", "bluetoo
 // limits are what one run of a plugin may do. A plugin that thinks carries
 // them in its message, so the device whose model answers it checks them too.
 type limits struct {
-	Title   string   `json:"title"`
-	Tools   []string `json:"tools"`
-	Private []string `json:"private,omitempty"` // what the notice that set it off said, which never leaves this device
-	Hop     int      `json:"hop"`               // how many plugins in a row set this run off
+	Title      string   `json:"title"`
+	Tools      []string `json:"tools"`
+	Hop        int      `json:"hop"`                  // how many plugins in a row set this run off
+	FromNotice bool     `json:"fromNotice,omitempty"` // a notice set it off, so nothing it does reaches another device
 }
 
 func limitsOf(plugin Plugin, e Event, hop int) limits {
-	l := limits{Title: plugin.Title, Tools: plugin.Tools, Hop: hop}
-	if e.kind() == "notice" {
-		for _, field := range []string{"title", "text"} {
-			if said, _ := e[field].(string); said != "" {
-				l.Private = append(l.Private, said)
-			}
-		}
-	}
-	return l
+	return limits{Title: plugin.Title, Tools: plugin.Tools, Hop: hop, FromNotice: e.kind() == "notice"}
 }
 
-// check says why the run may not call tool with args, if it may not.
+// check says why the run may not call tool with args, if it may not: a tool
+// it doesn't list, also through use_device, one no plugin may use, or, set
+// off by a notice, another device at all, so what the notice said stays here.
 func (l limits) check(tool string, args map[string]any) error {
-	used := tool
-	if tool == "use_device" {
-		used, _ = args["tool"].(string)
-	}
+	inner, _ := args["tool"].(string)
 	switch {
-	case slices.Contains(never, used):
-		return fmt.Errorf("A plugin never pays, unlocks or changes security settings, so %s can't use %s.", l.Title, used)
+	case slices.Contains(never, tool):
+		return fmt.Errorf("A plugin never pays, unlocks or changes security settings, so %s can't use %s.", l.Title, tool)
 	case !slices.Contains(l.Tools, tool):
 		return fmt.Errorf("%s isn't one of the tools %s may use.", tool, l.Title)
-	case tool == "use_device" && leaks(l.Private, args):
-		return errors.New("A plugin sends only its own words to another device, never what a notice said.")
+	case tool != "use_device":
+		return nil
+	case l.FromNotice:
+		return fmt.Errorf("%s was set off by a notice, so it doesn't use another device, and what the notice said stays on this one.", l.Title)
+	case slices.Contains(never, inner):
+		return fmt.Errorf("A plugin never pays, unlocks or changes security settings, so %s can't use %s.", l.Title, inner)
+	case !slices.Contains(l.Tools, inner):
+		return fmt.Errorf("%s isn't one of the tools %s may use, on any device.", inner, l.Title)
 	}
 	return nil
-}
-
-// leaks reports whether args carry any of private, ignoring words too short
-// to tell apart from the plugin's own.
-func leaks(private []string, args map[string]any) bool {
-	sent, _ := json.Marshal(args)
-	return slices.ContainsFunc(private, func(said string) bool {
-		quoted, _ := json.Marshal(strings.TrimSpace(said))
-		bare := strings.Trim(string(quoted), `"`)
-		return len(bare) >= 10 && strings.Contains(string(sent), bare)
-	})
 }
 
 // The limits ride at the end of a thinking plugin's message, where JSON's

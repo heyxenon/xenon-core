@@ -40,16 +40,19 @@ type When struct {
 // hears reports whether e sets w off: an event of its kind and state that
 // says all its words.
 func (w When) hears(e Event) bool {
-	state, _ := e["state"].(string)
-	name, _ := e["name"].(string)
-	return e.kind() == w.On && (w.State == "" || w.State == state) &&
-		saysAll(e.said(), w.Words) && saysAll(name, wordsOf(w.Name))
+	return e.kind() == w.On && (w.State == "" || w.State == e.text("state")) &&
+		saysAll(e.said(), w.Words) && saysAll(e.text("name"), wordsOf(w.Name))
 }
 
 // saysAll reports whether text has each of words, in any case.
 func saysAll(text string, words []string) bool {
 	said := wordsOf(text)
-	return !slices.ContainsFunc(words, func(w string) bool { return !slices.Contains(said, strings.ToLower(w)) })
+	for _, word := range words {
+		if !slices.Contains(said, strings.ToLower(word)) {
+			return false
+		}
+	}
+	return true
 }
 
 // wordsOf is text's words in lower case, without punctuation.

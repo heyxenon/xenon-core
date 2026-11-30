@@ -27,14 +27,15 @@ acts through the tools it names, without AI or with it:
   runs at most once every 5 minutes, and anything that sets it off sooner is
   skipped. Each plugin runs one at a time. Code that runs 5 seconds without
   calling a tool stops, and a whole run stops after two minutes.
-- **Guarded.** Either kind uses only the tools it lists. None may use
-  `write_plugin`, `remove_plugin`, `bluetooth_pair`, `bluetooth_forget`,
-  `share_screen`, `run_command` or `run_shortcut`, here or through
-  `use_device`, since nobody watches a plugin run: it never pays, unlocks or
-  changes a security setting. Nor does it send what a notice said to another
-  device. An event heard within 10 seconds of a plugin's tool call counts as
-  set off by that plugin, and after 3 plugins in a row set each other off,
-  the next one doesn't run.
+- **Guarded.** Either kind uses only the tools it lists, here or through
+  `use_device` on another device. None may use `write_plugin`,
+  `remove_plugin`, `bluetooth_pair`, `bluetooth_forget`, `share_screen`,
+  `run_command` or `run_shortcut`, since nobody watches a plugin run: it
+  never pays, unlocks or changes a security setting. A run that a notice set
+  off may not use `use_device` at all, so what a notice said never leaves
+  the device. An event heard within 10 seconds of a plugin's tool call
+  counts as set off by that plugin, and after 3 plugins in a row set each
+  other off, the next one doesn't run.
 - **Runs while xenon runs.** On an iPhone, that means while xenon is open,
   except for places: iOS wakes xenon when the phone crosses one.
 - **Kept as files:** `plugins/<name>.json` in the device's folder.
@@ -93,7 +94,8 @@ yes, answering `{"yes":true}` or `{"yes":false}`.
 - `when` is the shape above. An app watches the circle of each place
   plugin that is on.
 - `ran` is when it last ran, as RFC 3339.
-- `problem` is why its last run failed, either as a Word or as plain text.
+- `problem` is why its last run failed: a Word, as JSON, when xenon
+  stopped it, or the plain text its code threw.
 
 The event `plugins` carries the same list whenever it changes, including
 after each run.
@@ -102,7 +104,8 @@ after each run.
 hears them:
 - A notice also has its `key`, if the system gives one. Go drops a notice it
   heard already, so an update to it doesn't set plugins off again: the same
-  key saying the same, or, without a key, the same app, title and text.
+  key saying the same, or, without a key, the same app, title and text
+  within a minute.
 - A place event names the `plugin` whose circle the device crossed.
 - For power, the app sends `{"kind":"power","plugged","percent"}` each time
   it hears the power, repeats included, and Go works out what changed.
