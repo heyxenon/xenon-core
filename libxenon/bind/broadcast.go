@@ -21,7 +21,7 @@ import (
 const (
 	ringWait   = 2 * time.Second  // xenon waking and its notification showing
 	onlineWait = 15 * time.Second // xenon, opened, coming back on the network
-	offerWait  = 3 * time.Second  // a running broadcast's picture showing, or the sheet xenon offers sliding up
+	offerWait  = 7 * time.Second  // past the sheet's 3-2-1 countdown, while Stop Sharing sits where Start Sharing was
 )
 
 // Where the keyboard's pointer taps, as 0..1 of the iPhone's screen, the

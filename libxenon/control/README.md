@@ -170,7 +170,7 @@ every press do, or to think, when the iPhone answers for it.
 watch iphone, or hand it a chat
 ├─ xenon there doesn't answer (no link) ──► ring the doorbell ──► 2 s ──► tap its banner ──► answers within 15 s, or "may be locked"
 └─ watch asks for frames ──► xenon offers iOS's broadcast sheet itself
-   └─ no picture within 3 s ──► tap Start Sharing ──► the picture
+   └─ no picture within 7 s ──► tap Start Sharing ──► the picture
 ```
 
 - **The doorbell** is a small Bluetooth LE service the keyboard serves beside its keys (`Doorbell.kt`
