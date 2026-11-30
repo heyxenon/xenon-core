@@ -16,6 +16,7 @@ import (
 
 	"github.com/heyxenon/xenon/libxenon/internal/nettest"
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/plugins"
 )
 
 // The Mac uses the phone's tools over a network run inside the test: it
@@ -182,4 +183,26 @@ func joinAs(t *testing.T, d device, m *member) *Xenon {
 		t.Fatal(err)
 	}
 	return x
+}
+
+// A plugin written on the phone tells the Mac's app, whose Plugins page lists
+// the phone's too.
+func TestPluginsChangedElsewhere(t *testing.T) {
+	control := nettest.Control(t)
+	phone := join(t, control, device{Hostname: "phone", State: network.State{Platform: network.Android}})
+	mac := &member{app: app{reply: phoneApp}, control: control}
+	joinAs(t, device{Hostname: "mac", State: network.State{Platform: network.MacOS}}, mac)
+
+	err := phone.plugins.Write(plugins.Text{Name: "evening-ring", Title: "Evening ring", About: "Rings.", When: []plugins.Trigger{{On: "run"}}, Tools: []string{"notify"}, Code: "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 100 {
+		if _, ok := mac.told.Load("plugins"); ok {
+			return
+		}
+		phone.plugins.Changed() // until the devices are linked
+		time.Sleep(200 * time.Millisecond)
+	}
+	t.Error("the Mac's app was never told of the phone's plugin")
 }
