@@ -120,7 +120,8 @@ off that plugin's `reply` trigger with the button they pressed or the text
 they typed. Posted from a chat, through `use_device` too, it gets no answer
 back. A plugin's notice shows on the device the plugin lives on, even when
 another device's model answers a plugin that thinks: that device posts it
-here through `POST /plugins/{name}/notices`.
+here through `POST /plugins/{name}/notices`, and a reply drafted for
+`xenon.ask` through `POST /plugins/{name}/drafts`, `{"key","text"}`.
 
 `write_plugin` refuses a trigger this device can't hear, and names the ones
 it can. Code gets what set it off as the global `event`. A thinking plugin

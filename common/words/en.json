@@ -31,7 +31,8 @@
     "turn_on": "Turn on",
     "why": "Why?",
     "remove": "Remove",
-    "start": "Start"
+    "start": "Start",
+    "send": "Send"
   },
   "join": {
     "about_computer": "Ask, and xenon does it on your computer.",

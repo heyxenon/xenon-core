@@ -19,6 +19,7 @@ func (p *Plugins) Routes(routes *http.ServeMux) {
 	routes.HandleFunc("DELETE /plugins/{name}", p.serveRemove)
 	routes.HandleFunc("GET /plugins/{name}/runs", p.serveRuns)
 	routes.HandleFunc("POST /plugins/{name}/notices", p.serveNotice)
+	routes.HandleFunc("POST /plugins/{name}/drafts", p.serveDraft)
 	routes.HandleFunc("POST /plugins/signal", p.serveSignal)
 }
 
@@ -70,6 +71,27 @@ func (p *Plugins) serveNotice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	posted, err := p.notifyFor(name, args)
+	answer(w, posted, err)
+}
+
+// serveDraft posts the reply that a model on the calling device drafted for
+// a plugin kept here, so its Send replies here, where the notice came.
+func (p *Plugins) serveDraft(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Key, Text string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	plugin, err := p.Get(r.PathValue("name"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	if !slices.Contains(plugin.Tools, "act_on_notice") {
+		http.Error(w, fmt.Sprintf("act_on_notice isn't one of the tools %s may use.", plugin.Title), http.StatusForbidden)
+		return
+	}
+	posted, err := p.draftFor(limits{Plugin: plugin.Name, Title: plugin.Title, Draft: in.Key}, map[string]any{"text": in.Text})
 	answer(w, posted, err)
 }
 

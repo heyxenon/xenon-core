@@ -635,12 +635,16 @@ func TestSignalKeepsPrivate(t *testing.T) {
 func TestAskReply(t *testing.T) {
 	asked := make(chan string, 1)
 	posted := make(chan Notice, 1)
+	told := make(chan []Plugin, 100)
 	tools, called := fakeTools(t)
 	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Hears: []string{"notice"},
 		Think: func(_ context.Context, text string) error { asked <- text; return nil },
 		Tell: func(event string, body any) {
-			if event == "notify" {
+			switch event {
+			case "notify":
 				posted <- body.(Notice)
+			case "plugins":
+				told <- body.([]Plugin)
 			}
 		}}
 	text := Text{Name: "mom", Title: "Mom", About: "Answers Mom.", When: []Trigger{{On: "notice", From: "mom"}}, Tools: []string{"notify", "act_on_notice"},
@@ -651,11 +655,11 @@ func TestAskReply(t *testing.T) {
 	p.SetOn(text.Name, true)
 	p.Heard(t.Context(), Event{"kind": "notice", "key": "k1", "from": "Mom", "title": "Mom", "text": "Where are you?"})
 	said := <-asked
-	waitRun(p, text.Name)
-	if _, err := p.Guard(said, "act_on_notice", map[string]any{"key": "k1", "do": "reply", "text": "x"}); err == nil {
+	settled(p, told)
+	if _, err := p.Guard(t.Context(), said, "act_on_notice", map[string]any{"key": "k1", "do": "reply", "text": "x"}); err == nil {
 		t.Error("the asking turn replies by itself")
 	}
-	if _, err := p.Guard(said, "notify", map[string]any{"text": "Driving, call you soon."}); err != nil {
+	if _, err := p.Guard(t.Context(), said, "notify", map[string]any{"text": "Driving, call you soon."}); err != nil {
 		t.Fatal(err)
 	}
 	n := <-posted
@@ -675,7 +679,7 @@ func TestAskReply(t *testing.T) {
 		t.Errorf("a Send on a reply sent already posted %+v", gone)
 	}
 	p.Heard(t.Context(), Event{"kind": "notice", "key": "k2", "from": "Mom", "title": "Mom", "text": "Hello?"})
-	waitRun(p, text.Name)
+	settled(p, told)
 	if runs, _ := p.Runs(text.Name); runs[0].Outcome != outcomeFailed || len(asked) != 0 {
 		t.Errorf("asked again within thinkSoonest: %+v", runs[0])
 	}

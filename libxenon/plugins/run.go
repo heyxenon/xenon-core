@@ -464,9 +464,11 @@ func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) err
 	kept, lost := storageOf(data)
 	storage := map[string]any{"get": kept.get, "set": kept.set, "remove": kept.remove}
 	ask := func(question string, args map[string]any) (any, error) {
+		slow.Stop()
+		defer slow.Reset(codeMost)
 		see, _ := args["see"].(string)
 		then, _ := args["then"].(string)
-		asked, err := p.askFor(ctx, plugin, e, l, askArgs{Question: question, See: see, Then: then})
+		asked, err := p.askFor(ctx, e, l, askArgs{Question: question, See: see, Then: then})
 		return map[string]any{"asked": asked}, err
 	}
 	signal := func(name string, args map[string]any) (any, error) {
