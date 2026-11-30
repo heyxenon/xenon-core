@@ -1,5 +1,5 @@
 {
-  "description": "Play, pause or skip what is playing on this device, in whichever app plays it. A Mac has one key for play and pause, so there play and pause each toggle it.",
+  "description": "Play, pause or skip what is playing on this device, in whichever app plays it. A Mac has one key for play and pause, which toggles, so there play toggles and pause is refused.",
   "inputSchema": {
     "type": "object",
     "properties": {
