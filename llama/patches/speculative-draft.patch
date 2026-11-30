@@ -1,0 +1,745 @@
+diff --git a/tools/server/CMakeLists.txt b/tools/server/CMakeLists.txt
+index 9f9393f..b45905b 100644
+--- a/tools/server/CMakeLists.txt
++++ b/tools/server/CMakeLists.txt
+@@ -29,6 +29,8 @@ add_library(${TARGET} STATIC
+     server-schema.h
+     server-slot-sched.cpp
+     server-slot-sched.h
++    server-draft.cpp
++    server-draft.h
+ )
+ 
+ if (BUILD_SHARED_LIBS)
+diff --git a/tools/server/README-draft.md b/tools/server/README-draft.md
+new file mode 100644
+index 0000000..b9ff83f
+--- /dev/null
++++ b/tools/server/README-draft.md
+@@ -0,0 +1,58 @@
++# Drafts
++
++A voice client knows what the user said before the turn is confirmed. It can send the request it expects as a draft;
++when the real request is the same request, it is answered from the draft's stream, at once.
++
++```
++ user:    talking ........ pause ........... turn confirmed
++ client:                   draft             real request
++                             |                   |
++ server:                     +-- writes the reply, recorded
++                                                 |
++                       the same request? --------+--> yes: answered from the record (once)
++                                                 +--> no:  the draft stops (503), the real request runs
++```
++
++## Request fields (`/v1/chat/completions`)
++
++| field | meaning |
++|---|---|
++| `"draft": true` | A draft. A streamed draft is recorded from its first chunk, byte for byte, and is kept until its end even if its client leaves. The next streamed request equal to it in every other field is answered from the record, waiting for what is not written yet. |
++| `"deadline_ms": N`, `"admit_tokens": K` | Admit the draft only if `new_prompt_tokens / prefill_rate + K / decode_rate` fits in N ms, else 503. New tokens are counted past the last prompt any request brought. |
++| `"slice_ms": N` | Read the draft's prompt in slices of about N ms (from the live prefill rate), so a newer request waits at most one slice. |
++
++`GET /props` -> `"draft": {"prefill_tps", "decode_tps"}`: token-weighted moving averages of what the slots measured,
++from unsliced work only.
++
++**The newest request wins.** Every completion request stops the draft in flight, unless it is answered from that
++draft. A stopped draft answers 503, or, once it streams, ends with an SSE error event with code 503. What it read
++stays in the cache, so the next request reads only the rest.
++
++## Client rules
++
++- **Send the full request.** A draft is the real request it predicts, plus the fields above: the same messages, tools,
++  sampling and limits. Anything else that differs means it is not replayed.
++- Every completion request is newer than the draft, a heard-lane `/completion` too: send the draft after the
++  last one, or it stops the draft.
++- A draft whose client leaves still runs to its end, unless a newer request comes.
++- Drafts are chat completions with `n` = 1.
++
++## Where this touches llama-server (for a pin bump)
++
++All logic is in `server-draft.{h,cpp}`, the `drafts` member of `server_context_impl`.
++
++| where | hook |
++|---|---|
++| `CMakeLists.txt` | `server-draft.cpp` |
++| `server-task.h` `server_task` | `draft` (the job, for the yield) and `n_batch_max` (the slice) |
++| `server-stream.{h,cpp}` | `server_res_spipe::record()` and `server_stream_reader()` (the `/v1/stream` reader, shared) |
++| `handle_completions_impl` | `start` (admission), `answer` (503 or replay), `post` (yield, then post), `tap` the stream |
++| `pre_decode` start | a yielded draft gets its 503 and frees its slot |
++| `pre_decode` prompt loop | the slice |
++| `send_final_response` | `observe` the rates |
++| `get_props` | `draft` rates |
++
++## Test
++
++`tests/draft_smoke.py URL [API_KEY]` against a running server (a chat model with a tool-calling template; `--mmproj`
++for the picture checks). It checks every rule above and prints the timings.
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index 89f884e..e9bdaa6 100644
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -5,6 +5,7 @@
+ #include "server-chat.h"
+ #include "server-common.h"
+ #include "server-decision.h"
++#include "server-draft.h"
+ #include "server-http.h"
+ #include "server-task.h"
+ #include "server-queue.h"
+@@ -1063,6 +1064,8 @@ public:
+     server_queue    queue_tasks;
+     server_response queue_results;
+ 
++    server_drafts drafts;
++
+     // note: chat_params must not be refreshed upon existing sleeping state
+     server_chat_params chat_params;
+ 
+@@ -2369,6 +2372,7 @@ private:
+             res->tokens      = std::move(slot.generated_tokens);
+         }
+         res->stats           = slot.stats;
++        drafts.observe(*slot.task, slot.stats);
+         res->prompt          = slot.task->tokens.detokenize(ctx_tgt, true);
+         res->response_fields = std::move(slot.task->params.response_fields);
+ 
+@@ -3719,6 +3723,13 @@ private:
+     }
+ 
+     void pre_decode() {
++        iterate(slots, [&](server_slot & slot) {
++            if (slot.is_processing() && drafts.yielded(*slot.task)) {
++                send_error(slot, "draft: a newer request came", ERROR_TYPE_UNAVAILABLE);
++                slot.release();
++            }
++        });
++
+         // apply context-shift if needed
+         // TODO: simplify and improve
+         iterate(slots, [&](server_slot & slot) {
+@@ -4399,7 +4410,7 @@ private:
+                     const int32_t n_decision_first = slot.task->type == SERVER_TASK_TYPE_DECISION ? slot.task->decision.pos_first() : -1;
+ 
+                     // add prompt tokens for processing in the current batch
+-                    while (slot.prompt.n_tokens() < slot.task->n_tokens() && batch.size() < n_batch) {
++                    while (slot.prompt.n_tokens() < slot.task->n_tokens() && batch.size() < std::min(n_batch, slot.task->n_batch_max)) {
+                         // get next token to process
+                         llama_token cur_tok = input_tokens[slot.prompt.n_tokens()];
+                         if (cur_tok == LLAMA_TOKEN_NULL) {
+@@ -5287,6 +5298,7 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
+     }
+ 
+     int32_t sse_ping_interval = params.sse_ping_interval;
++    std::shared_ptr<server_draft_job> draft;
+ 
+     try {
+         std::vector<server_task> tasks;
+@@ -5316,6 +5328,11 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
+             inputs = tokenize_input_prompts(ctx_server.vocab, ctx_server.mctx, prompt, true, true, ctx_server.init_opt);
+         }
+ 
++        draft = ctx_server.drafts.start(data, inputs, res_type == TASK_RESPONSE_TYPE_OAI_CHAT);
++        if (ctx_server.drafts.answer(*res, data, files, draft, req.should_stop)) {
++            return res;
++        }
++
+         // tasks.reserve(inputs.size()); // TODO: this is inaccurate due to child tasks
+ 
+         for (size_t i = 0; i < inputs.size(); i++) {
+@@ -5351,7 +5368,7 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
+             tasks.push_back(std::move(task));
+         }
+ 
+-        rd.post_tasks(std::move(tasks), chat_session);
++        ctx_server.drafts.post(draft, rd, std::move(tasks), chat_session);
+     } catch (const std::exception & e) {
+         res->error(format_error_response(e.what(), ERROR_TYPE_INVALID_REQUEST));
+         return res;
+@@ -5539,6 +5556,7 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
+                 return false;
+             }
+         });
++        ctx_server.drafts.tap(*res, data, files, draft);
+     }
+ 
+     return res;
+@@ -5861,7 +5879,9 @@ void server_routes::init_routes() {
+             std::unique_lock<std::mutex> lock(mutex_cache);
+             res->ok(cached_props);
+         } else {
+-            res->ok(get_res_props(*meta, params, false));
++            json props = get_res_props(*meta, params, false);
++            props["draft"] = ctx_server.drafts.rates();
++            res->ok(props);
+         }
+         return res;
+     };
+diff --git a/tools/server/server-draft.cpp b/tools/server/server-draft.cpp
+new file mode 100644
+index 0000000..1031de9
+--- /dev/null
++++ b/tools/server/server-draft.cpp
+@@ -0,0 +1,151 @@
++#include "server-draft.h"
++
++#include <algorithm>
++
++struct server_draft_record {
++    json key; // the parsed request without the draft's own fields, and its media
++    std::vector<raw_buffer> files;
++    stream_session_ptr stream;
++};
++
++static const char * const DRAFT_FIELDS[] = { "draft", "deadline_ms", "admit_tokens", "slice_ms" };
++
++// the prompt without its media data, as a slot keeps it
++static server_tokens prompt_key(const server_tokens & prompt) {
++    server_tokens key;
++    key.has_mtmd = prompt.has_mtmd;
++    for (size_t i = 0; i < prompt.size(); i++) {
++        if (prompt[i] != LLAMA_TOKEN_NULL) {
++            key.push_back(prompt[i]);
++            continue;
++        }
++        const auto & chunk = prompt.find_chunk(i);
++        key.push_back_placeholder(chunk.get());
++        i += mtmd_input_chunk_get_n_tokens(chunk.get()) - 1;
++    }
++    return key;
++}
++
++std::shared_ptr<server_draft_job> server_drafts::start(const json & data, const std::vector<server_tokens> & inputs, bool chat) {
++    auto job = std::make_shared<server_draft_job>();
++    job->draft = json_value(data, "draft", false);
++    const bool stream = json_value(data, "stream", false);
++    job->can_replay = chat && stream && !job->draft;
++    if (job->draft && (!chat || inputs.size() != 1 || json_value(data, "n", 1) > 1 || json_value(data, "n_cmpl", 1) > 1)) {
++        throw std::invalid_argument("draft: one chat completion at a time");
++    }
++
++    std::lock_guard<std::mutex> lk(m);
++
++    size_t n_new = 0;
++    if (inputs.size() == 1) {
++        server_tokens key = prompt_key(inputs[0]);
++        n_new = key.size() - seen.get_common_prefix(key);
++        seen  = std::move(key);
++    }
++    if (!job->draft) {
++        return job;
++    }
++
++    const double slice_ms = json_value(data, "slice_ms", 0.0);
++    if (slice_ms > 0.0 && prefill_tps > 0.0) {
++        job->n_batch_max = std::max<int32_t>(1, prefill_tps * slice_ms / 1000.0);
++    }
++
++    const double deadline_ms = json_value(data, "deadline_ms", -1.0);
++    const double cost_ms     = (prefill_tps > 0.0 ? n_new / prefill_tps * 1000.0 : 0.0) +
++                               (decode_tps  > 0.0 ? json_value(data, "admit_tokens", 1) / decode_tps * 1000.0 : 0.0);
++    if (deadline_ms >= 0.0 && cost_ms > deadline_ms) {
++        job->refused = string_format("draft: not admitted (about %.0f ms > deadline %.0f ms)", cost_ms, deadline_ms);
++    }
++    return job;
++}
++
++bool server_drafts::answer(server_res_spipe & res, const json & data, const std::vector<raw_buffer> & files, const std::shared_ptr<server_draft_job> & job, const std::function<bool()> & should_stop) {
++    std::shared_ptr<server_draft_record> rec;
++    {
++        std::lock_guard<std::mutex> lk(m);
++        const bool replay = job->can_replay && last && last->key == data && last->files == files;
++        if (!replay && job->refused.empty()) {
++            return false;
++        }
++        if (replay) {
++            rec = std::move(last); // a record answers one request
++            if (const auto j = inflight.lock(); j && j->record == rec) {
++                inflight.reset(); // real work from now on
++            }
++        }
++        yield();
++    }
++    if (!rec) {
++        const json error = format_error_response(job->refused, ERROR_TYPE_UNAVAILABLE);
++        res.status = json_value(error, "code", 503);
++        res.data   = safe_json_to_str({{ "error", error }});
++        return true;
++    }
++    res.status       = 200;
++    res.content_type = "text/event-stream";
++    res.set_next(server_stream_reader(rec->stream, 0, should_stop));
++    return true;
++}
++
++void server_drafts::post(const std::shared_ptr<server_draft_job> & job, server_response_reader & rd,
++                         std::vector<server_task> && tasks, const common_chat_session & session) {
++    std::lock_guard<std::mutex> lk(m);
++    yield();
++    for (auto & task : tasks) {
++        task.draft       = job->draft ? job : nullptr;
++        task.n_batch_max = job->n_batch_max;
++    }
++    rd.post_tasks(std::move(tasks), session);
++    if (job->draft) {
++        inflight = job;
++    }
++}
++
++void server_drafts::tap(server_res_spipe & res, const json & data, const std::vector<raw_buffer> & files, const std::shared_ptr<server_draft_job> & job) {
++    if (!job->draft) {
++        return; // a refused draft never streams
++    }
++    auto rec = std::make_shared<server_draft_record>();
++    rec->key = data;
++    for (const char * field : DRAFT_FIELDS) {
++        rec->key.erase(field);
++    }
++    rec->files = files;
++
++    std::lock_guard<std::mutex> lk(m);
++    if (inflight.lock() == job) { // not stopped yet
++        rec->stream = res.record();
++        job->record = last = rec;
++    }
++}
++
++json server_drafts::rates() {
++    std::lock_guard<std::mutex> lk(m);
++    return {{ "prefill_tps", prefill_tps }, { "decode_tps", decode_tps }};
++}
++
++void server_drafts::observe(const server_task & task, const server_slot_stats & stats) {
++    if (task.n_batch_max != INT32_MAX) {
++        return; // sliced work runs below the device's speed
++    }
++    // token-weighted moving averages: a sample of 64 tokens replaces half of what was known
++    const auto mix = [](double & avg, double x, double n) {
++        if (x > 0.0 && n > 0.0) {
++            avg = avg > 0.0 ? avg + 0.5 * std::min(1.0, n / 64.0) * (x - avg) : x;
++        }
++    };
++    std::lock_guard<std::mutex> lk(m);
++    mix(prefill_tps, stats.n_prompt_tps(), stats.n_prompt_processed);
++    mix(decode_tps,  stats.n_gen_tps(),    stats.n_gen_steps());
++}
++
++// the server loop answers a yielded draft with 503 and frees its slot; what it read stays in the cache
++void server_drafts::yield() {
++    if (const auto j = inflight.lock()) {
++        j->yielded = true;
++    }
++    inflight.reset();
++    last.reset(); // a record is only for the request right after its draft
++}
+diff --git a/tools/server/server-draft.h b/tools/server/server-draft.h
+new file mode 100644
+index 0000000..87bdfee
+--- /dev/null
++++ b/tools/server/server-draft.h
+@@ -0,0 +1,67 @@
++#pragma once
++
++#include "server-common.h"
++#include "server-queue.h"
++#include "server-stream.h"
++#include "server-task.h"
++
++#include <atomic>
++#include <cstdint>
++#include <functional>
++#include <memory>
++#include <mutex>
++#include <string>
++#include <vector>
++
++// A draft: a voice client writes the reply to a turn it has not confirmed yet, and the real request is answered from it.
++// Request fields, client rules and the places this touches the server: README-draft.md
++
++struct server_draft_record; // a streamed draft's request and its stream
++
++// one completion request's part in drafting
++struct server_draft_job {
++    bool draft      = false; // "draft": true; a newer request stops it
++    bool can_replay = false; // a streamed chat request that is not a draft
++
++    std::atomic<bool> yielded = false;
++
++    std::string refused; // why a draft is not admitted
++    int32_t n_batch_max = INT32_MAX;
++
++    std::shared_ptr<server_draft_record> record;
++};
++
++struct server_drafts {
++    // HTTP threads
++
++    // throws std::invalid_argument for a draft it cannot serve
++    std::shared_ptr<server_draft_job> start(const json & data, const std::vector<server_tokens> & inputs, bool chat);
++
++    // answers a draft that is not admitted (503), or a real request from the draft of the same request; false if the tasks have to run
++    bool answer(server_res_spipe & res, const json & data, const std::vector<raw_buffer> & files, const std::shared_ptr<server_draft_job> & job, const std::function<bool()> & should_stop);
++
++    // the newest request stops the draft in flight, then its tasks are posted
++    void post(const std::shared_ptr<server_draft_job> & job, server_response_reader & rd,
++              std::vector<server_task> && tasks, const common_chat_session & session);
++
++    // records a streamed draft from its first chunk, independently of its client
++    void tap(server_res_spipe & res, const json & data, const std::vector<raw_buffer> & files, const std::shared_ptr<server_draft_job> & job);
++
++    json rates();
++
++    // the server loop
++
++    void observe(const server_task & task, const server_slot_stats & stats);
++
++    bool yielded(const server_task & task) const { return task.draft && task.draft->yielded; }
++
++private:
++    std::mutex m;
++    server_tokens seen; // the last prompt a request brought
++    std::weak_ptr<server_draft_job>      inflight; // the newest draft
++    std::shared_ptr<server_draft_record> last;     // the newest draft's, until the next request
++    double prefill_tps = 0.0;
++    double decode_tps  = 0.0;
++
++    void yield();
++};
+diff --git a/tools/server/server-stream.cpp b/tools/server/server-stream.cpp
+index f6b9b8a..0d58c66 100644
+--- a/tools/server/server-stream.cpp
++++ b/tools/server/server-stream.cpp
+@@ -451,6 +451,27 @@ static server_http_res_ptr make_error_response(int status, const std::string & m
+     return res;
+ }
+ 
++std::function<bool(std::string &)> server_stream_reader(stream_session_ptr session, size_t from, const std::function<bool()> & should_stop) {
++    // the next closure reads from the ring buffer at the requested offset, blocks until
++    // bytes arrive or the session finalizes. exit each call after draining the available
++    // chunk so set_chunked_content_provider gets a chance to flush to the socket
++    auto offset_ptr = std::make_shared<size_t>(from);
++    // consumer pipe: read-only, does not finalize the session on destruction
++    auto pipe = stream_pipe_consumer::create(session);
++    return [pipe, offset_ptr, &should_stop](std::string & output) -> bool {
++        bool got_any = false;
++        pipe->read(*offset_ptr,
++            [&](const char * d, size_t n) {
++                output.append(d, n);
++                *offset_ptr += n;
++                got_any = true;
++                return false;
++            },
++            should_stop);
++        return got_any;
++    };
++}
++
+ server_http_context::handler_t server_stream_make_get_handler() {
+     return [](const server_http_req & req) -> server_http_res_ptr {
+         // GET /v1/stream?conv_id=<id>&from=N replays buffered SSE bytes then blocks for live
+@@ -478,24 +499,7 @@ server_http_context::handler_t server_stream_make_get_handler() {
+         auto res = std::make_unique<server_http_res>();
+         res->status = 200;
+         res->content_type = "text/event-stream";
+-        // the next closure reads from the ring buffer at the requested offset, blocks until
+-        // bytes arrive or the session finalizes. exit each call after draining the available
+-        // chunk so set_chunked_content_provider gets a chance to flush to the socket
+-        auto offset_ptr = std::make_shared<size_t>(from);
+-        // consumer pipe: read-only, does not finalize the session on destruction
+-        auto pipe = stream_pipe_consumer::create(session);
+-        res->next = [pipe, offset_ptr, &req](std::string & output) -> bool {
+-            bool got_any = false;
+-            pipe->read(*offset_ptr,
+-                [&](const char * d, size_t n) {
+-                    output.append(d, n);
+-                    *offset_ptr += n;
+-                    got_any = true;
+-                    return false;
+-                },
+-                req.should_stop);
+-            return got_any;
+-        };
++        res->next = server_stream_reader(session, from, req.should_stop);
+         return res;
+     };
+ }
+@@ -666,3 +670,9 @@ void server_res_spipe::set_next(std::function<bool(std::string &)> next_fn) {
+         return has_next;
+     };
+ }
++
++stream_session_ptr server_res_spipe::record() {
++    auto session = std::make_shared<stream_session>(std::string(), STREAM_SESSION_MAX_BYTES);
++    spipe.reset(stream_pipe_producer::create(session));
++    return session;
++}
+diff --git a/tools/server/server-stream.h b/tools/server/server-stream.h
+index 00beaab..2eaa7f9 100644
+--- a/tools/server/server-stream.h
++++ b/tools/server/server-stream.h
+@@ -76,4 +76,10 @@ public:
+     bool should_stop();
+     void on_complete() override;
+     void set_next(std::function<bool(std::string &)> next_fn);
++
++    // keeps this stream for the server's own readers, also after a disconnect, in place of a conversation's session
++    stream_session_ptr record();
+ };
++
++// reads a session from offset `from`, waiting for what is not written yet
++std::function<bool(std::string &)> server_stream_reader(stream_session_ptr session, size_t from, const std::function<bool()> & should_stop);
+diff --git a/tools/server/server-task.h b/tools/server/server-task.h
+index 234cd36..8645c5c 100644
+--- a/tools/server/server-task.h
++++ b/tools/server/server-task.h
+@@ -181,6 +181,10 @@ struct server_task {
+     // if set on a parent, the children have their own prompt and only share its first n_tokens_shared tokens
+     int32_t n_tokens_shared = 0;
+ 
++    // a draft of a reply (server-draft.h), which a newer request stops; its prompt is read in slices of n_batch_max tokens
++    std::shared_ptr<struct server_draft_job> draft;
++    int32_t n_batch_max = INT32_MAX;
++
+     // used by SERVER_TASK_TYPE_INFERENCE
+     task_params   params;
+     server_tokens tokens;
+diff --git a/tools/server/tests/draft_smoke.py b/tools/server/tests/draft_smoke.py
+new file mode 100644
+index 0000000..872fcd5
+--- /dev/null
++++ b/tools/server/tests/draft_smoke.py
+@@ -0,0 +1,234 @@
++#!/usr/bin/env python3
++"""Checks drafts (README-draft.md) against a running llama-server, and prints their timings.
++
++usage: draft_smoke.py URL [API_KEY]
++The server: a chat model with a tool-calling template; with --mmproj the picture checks run too.
++Exits 1 if a check fails.
++"""
++import base64, http.client, json, socket, struct, sys, threading, time, zlib
++from urllib.parse import urlparse
++
++U = urlparse(sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8080")
++KEY = sys.argv[2] if len(sys.argv) > 2 else ""
++TOOLS = [{"type": "function", "function": {"name": n, "description": d, "parameters": {"type": "object", "properties": p, "required": list(p)}}}
++         for n, d, p in [
++             ("screenshot", "See the screen.", {}),
++             ("tap", "Tap a point on the screen.", {"x": {"type": "integer"}, "y": {"type": "integer"}}),
++             ("type_text", "Type text into the focused field.", {"text": {"type": "string"}}),
++             ("open_app", "Open an app by name.", {"name": {"type": "string"}}),
++         ]]
++SYSTEM = ("You are a voice assistant that uses the user's phone the way a hand does. Answer in one short sentence. "
++          "When the user asks to see or do something on the phone, call a tool. " * 20)
++BASE = {"tools": TOOLS, "temperature": 0, "max_tokens": 40, "chat_template_kwargs": {"enable_thinking": False}}
++HEADERS = {"Content-Type": "application/json", **({"Authorization": "Bearer " + KEY} if KEY else {})}
++DRAFT = {"draft": True, "deadline_ms": 5000, "admit_tokens": 8, "slice_ms": 100}
++
++
++def chat(*turns):
++    msgs = [{"role": "system", "content": SYSTEM}]
++    for i, t in enumerate(turns):
++        msgs.append({"role": "user" if i % 2 == 0 else "assistant", "content": t})
++    return msgs
++
++
++def png(rgb, w=64, h=64):
++    raw = b"".join(b"\x00" + bytes(rgb) * w for _ in range(h))
++    def chunk(kind, data):
++        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
++    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
++
++
++def get(path):
++    c = http.client.HTTPConnection(U.hostname, U.port)
++    c.request("GET", path, headers=HEADERS)
++    return json.loads(c.getresponse().read())
++
++
++def call(messages, stream=True, close_after=None, on_first=None, **extra):
++    """returns status, and for streams: id, text, tool calls, timings, the first token's time, the error event, [DONE]"""
++    t0 = time.time()
++    c = http.client.HTTPConnection(U.hostname, U.port, timeout=600)
++    c.request("POST", "/v1/chat/completions", json.dumps({**BASE, "messages": messages, "stream": stream, **extra}), HEADERS)
++    r = c.getresponse()
++    if not stream or r.status != 200:
++        return r.status, json.loads(r.read() or b"{}")
++    out = dict(id=None, text="", tools=False, timings={}, first_s=None, error=None, done=False)
++    n = 0
++    for line in r:
++        if line.startswith(b"data: [DONE]"):
++            out["done"] = True
++        if not line.startswith(b"data: {"):
++            continue
++        d = json.loads(line[6:])
++        if "error" in d:
++            out["error"] = d["error"]
++            continue
++        out["id"] = out["id"] or d.get("id")
++        out["timings"] = d.get("timings") or out["timings"]
++        for ch in d.get("choices", []):
++            delta = ch.get("delta", {})
++            if (delta.get("content") or delta.get("tool_calls")) and out["first_s"] is None:
++                out["first_s"] = time.time() - t0
++                if on_first:
++                    on_first()
++            out["text"] += delta.get("content") or ""
++            out["tools"] |= bool(delta.get("tool_calls"))
++        n += 1
++        if close_after and n >= close_after:
++            c.sock.shutdown(socket.SHUT_RDWR)
++            break
++    out["s"] = time.time() - t0
++    return r.status, out
++
++
++def read(res):
++    """prompt tokens a request read"""
++    return (res.get("timings") or {}).get("prompt_n")
++
++
++def ms(res, key="first_s"):
++    return f"{(res.get(key) or 0) * 1000:.1f} ms"
++
++
++def idle():
++    """waits until no slot is working"""
++    for _ in range(600):
++        if not any(slot.get("is_processing") for slot in get("/slots")):
++            return
++        time.sleep(0.1)
++
++
++def queued(res):
++    """seconds a streamed request waited before the server started on it"""
++    tm = res["timings"]
++    return res["s"] - (tm.get("prompt_ms", 0) + tm.get("predicted_ms", 0)) / 1000
++
++
++def background(fn):
++    got = {}
++    t = threading.Thread(target=lambda: got.update(r=fn()))
++    t.start()
++    return t, got
++
++
++def stopped(res):
++    s, d = res
++    return s == 503 or (isinstance(d, dict) and (d.get("error") or {}).get("code") == 503)
++
++
++def main():
++    failed = []
++
++    def check(name, ok, info=""):
++        print(("PASS " if ok else "FAIL ") + name, info)
++        if not ok:
++            failed.append(name)
++
++    props = get("/props")
++    print(f"slots: {props.get('total_slots')}")
++
++    s, r1 = call(chat("In one sentence, what is a rainbow?"))
++    check("a real turn", s == 200 and r1["text"], repr(r1["text"][:50]))
++    check("live rates in /props", get("/props").get("draft", {}).get("decode_tps", 0) > 0, get("/props").get("draft"))
++    hist = ["In one sentence, what is a rainbow?", r1["text"]]
++
++    # b, c: a draft, then the same request is answered from it, once
++    said = "Could you tell me in one short sentence why the sky looks blue on a clear day?"
++    s, d = call(chat(*hist, said), **DRAFT)
++    check("b. draft", s == 200 and d["done"] and d["error"] is None, f"read {read(d)}, first token {ms(d)}, whole {ms(d, 's')}")
++    s, rr = call(chat(*hist, said))
++    check("c. the same request is answered from the draft", s == 200 and rr["id"] == d["id"] and rr["text"] == d["text"] and rr["done"],
++          f"first token {ms(rr)}, whole {ms(rr, 's')}")
++    s, again = call(chat(*hist, said))
++    check("a record answers one request", s == 200 and again["id"] != d["id"] and again["done"], f"read {read(again)}")
++    hist += [said, rr["text"]]
++
++    # a request that differs in anything else is not answered from the draft
++    said = "Name one fruit that is yellow."
++    for name, extra in [("sampling", {"temperature": 0.8, "seed": 7}), ("max_tokens", {"max_tokens": 4})]:
++        s, d = call(chat(*hist, said), **DRAFT)
++        s, rd = call(chat(*hist, said), **extra)
++        check(f"a different {name} is not answered from the draft", s == 200 and rd["id"] != d["id"] and rd["done"] and rd["error"] is None,
++              f"read {read(rd)}")
++
++    # a non-streamed draft is not recorded, and the streamed request after it runs
++    s, ns = call(chat(*hist, said), stream=False, **DRAFT)
++    s, rn = call(chat(*hist, said))
++    check("a non-streamed draft: the streamed request runs", s == 200 and rn["done"] and rn["error"] is None and read(rn) is not None,
++          f"draft {ns.get('id') if isinstance(ns, dict) else ns}, read {read(rn)}")
++
++    # the draft's client leaves after its first chunk: the draft still answers the real request
++    said = "Tell me a short story about a dragon who"
++    s, x = call(chat(*hist, said), close_after=1, **DRAFT)
++    s, rl = call(chat(*hist, said))
++    check("the draft's client leaves: the real request still gets the whole draft", s == 200 and rl["id"] == x["id"] and rl["done"] and rl["error"] is None,
++          f"{len(rl['text'])} chars, whole {ms(rl, 's')}")
++    hist += [said, rl["text"]]
++
++    # a draft that writes a tool call: the real request sent while it writes gets the call
++    said = "Take a screenshot so you can see my screen."
++    t, got = background(lambda: call(chat(*hist, said), **DRAFT))
++    time.sleep(0.03)
++    s, rt = call(chat(*hist, said))
++    t.join()
++    check("tool call: the real request sent during the draft gets the call", s == 200 and rt["tools"] and rt["error"] is None, f"{s} {rt['error']}")
++    idle()
++
++    # admission
++    said = "What is the capital of France and why is it famous?"
++    s, na = call(chat(*hist, said), draft=True, deadline_ms=0.001, admit_tokens=50)
++    check("admission: a draft that cannot fit is refused", s == 503, s)
++    s, rn = call(chat(*hist, said))
++    check("admission: the real request runs", s == 200 and rn["done"], f"read {read(rn)}")
++
++    # the newest request wins
++    long = " ".join(["Here is a long list of things I saw on my walk today:"] + [f"item {i} was a red brick house," for i in range(150)])
++    t, got = background(lambda: call(chat(*hist, long), **DRAFT))
++    time.sleep(0.1)
++    said = "What day comes after Monday?"
++    s, rp = call(chat(*hist, said), max_tokens=8)
++    t.join()
++    check("e. a draft reading its prompt stops (503) for a newer request", stopped(got["r"]), got["r"][0])
++    wait = queued(rp)
++    check("e. the newer request waits at most about one slice", s == 200 and wait < 0.3, f"waited {wait * 1000:.0f} ms, read {read(rp)}")
++    hist += [said, rp["text"]]
++
++    said = "Can you tell me a long story about a cat"
++    writing = threading.Event()
++    t, got = background(lambda: call(chat(*hist, said), on_first=writing.set, **{**DRAFT, "max_tokens": 1000}))
++    writing.wait(60)
++    s, d2 = call(chat(*hist, said + " who"), **DRAFT)
++    t.join()
++    check("a newer draft stops the draft writing", stopped(got["r"]) and s == 200 and d2["done"], f"{got['r'][1].get('error') if isinstance(got['r'][1], dict) else got['r'][0]}")
++    writing = threading.Event()
++    t, got = background(lambda: call(chat(*hist, said + " who"), on_first=writing.set, **{**DRAFT, "max_tokens": 1000}))
++    writing.wait(60)
++    final = said + " who likes to sleep?"
++    s, rp = call(chat(*hist, final), max_tokens=8)
++    t.join()
++    wait = queued(rp)
++    check("e. a draft writing stops (503) for the real request", stopped(got["r"]), f"wrote {len(got['r'][1].get('text', '')) if isinstance(got['r'][1], dict) else 0} chars")
++    check("e. the real request waits at most about one step", s == 200 and wait < 0.3,
++          f"read {read(rp)}, waited {wait * 1000:.0f} ms, first token {ms(rp)}")
++    hist += [final, rp["text"]]
++
++    s, _ = call(chat(*hist, "Hello there"), n=2, **DRAFT)
++    check("a draft with n > 1 is refused", s == 400, s)
++
++    # pictures: the request includes them
++    if props.get("modalities", {}).get("vision", False):
++        pic = lambda rgb: {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(png(rgb)).decode()}}
++        msgs = lambda rgb: chat(*hist) + [{"role": "user", "content": [pic(rgb), {"type": "text", "text": "What color is this picture?"}]}]
++        s, d = call(msgs((200, 30, 30)), **DRAFT)
++        s, rr = call(msgs((200, 30, 30)))
++        check("picture: the same request is answered from the draft", s == 200 and rr["id"] == d["id"], f"first token {ms(rr)}")
++        s, d = call(msgs((200, 30, 30)), **DRAFT)
++        s, ro = call(msgs((30, 30, 200)))
++        check("picture: another picture is not answered from the draft", s == 200 and ro["id"] != d["id"] and ro["done"], repr(ro["text"][:40]))
++
++    print("ALL PASS" if not failed else f"{len(failed)} FAILED")
++    sys.exit(1 if failed else 0)
++
++
++if __name__ == "__main__":
++    main()

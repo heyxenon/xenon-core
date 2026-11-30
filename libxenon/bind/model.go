@@ -2,15 +2,20 @@ package bind
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
+
+	"charm.land/catwalk/v3/pkg/catwalk"
 
 	"github.com/heyxenon/xenon/libxenon/chats"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/thinking"
+	"github.com/heyxenon/xenon/libxenon/thinking/local"
 )
 
-// models answers with catwalk's providers and those of the accounts signed in here.
+// models answers with catwalk's providers, those of the accounts signed in
+// here, and the models xenon offers to run on this device.
 func (x *Xenon) models() (string, error) {
 	providers := thinking.Models()
 	for _, a := range x.accounts {
@@ -23,6 +28,7 @@ func (x *Xenon) models() (string, error) {
 		}
 		providers = append(providers, thinking.AccountProvider(a.Provider, offered))
 	}
+	providers = append(providers, catwalk.Provider{ID: local.Provider, Models: x.thinking.LocalModels})
 	return reply(providers, nil)
 }
 
@@ -36,11 +42,15 @@ type whoAnswers struct {
 // setWhoAnswers answers the call "model": from now on this device's chats
 // are answered by Who's device, or else its own model, or nothing. A running
 // turn keeps its model; a model that can't be used fails the call and
-// changes nothing.
+// changes nothing. A model on this device starts at once, and a model
+// before it on this device stops.
 func (x *Xenon) setWhoAnswers(args string) (string, error) {
 	var who whoAnswers
 	if err := json.Unmarshal([]byte(args), &who); err != nil {
 		return "", err
+	}
+	if who.Provider == local.Provider {
+		return x.chooseLocal(who)
 	}
 	var agent *thinking.Agent
 	if who.Name != "" {
@@ -54,7 +64,10 @@ func (x *Xenon) setWhoAnswers(args string) (string, error) {
 			return "", err
 		}
 	}
+	x.local.mu.Lock()
+	x.stopLocal()
 	x.use(who, agent, nil)
+	x.local.mu.Unlock()
 	x.tellStatus()
 	x.tellSources()
 	return "{}", nil
@@ -83,8 +96,13 @@ func (x *Xenon) keepKey(provider, key string) error {
 func keyName(provider string) string { return provider }
 
 // startWith answers as the app starts with, or keeps why its model can't,
-// so a bad model setting doesn't stop xenon from starting.
+// so a bad model setting doesn't stop xenon from starting. A model on this
+// device stays stopped until the person starts it.
 func (x *Xenon) startWith(who whoAnswers) {
+	if who.Provider == local.Provider {
+		x.use(who, nil, wordStopped)
+		return
+	}
 	var agent *thinking.Agent
 	var err error
 	if who.Name != "" {
@@ -140,19 +158,23 @@ func (x *Xenon) tellStatus() {
 	x.send("status", x.status(peers))
 }
 
-// status is the word the app shows for who answers, given the peers: that
-// nothing answers, that the answerer is offline or has no model, or {} when
-// all is well.
+// status is the word the app shows for who answers, given the peers: why
+// this device's model doesn't answer, that the answerer is offline or has
+// no model, or {} when all is well.
 func (x *Xenon) status(peers []network.Peer) words.Word {
 	x.mu.Lock()
-	hasAgent, answerer := x.agent != nil, x.answerer
+	hasAgent, agentErr, answerer := x.agent != nil, x.agentErr, x.answerer
 	x.mu.Unlock()
 	here := x.deviceName()
 	if answerer == "" || answerer == here {
-		if !hasAgent {
-			return words.Word{Key: "model.nothing_answers"}
+		var why *words.Word
+		switch {
+		case hasAgent:
+			return words.Word{}
+		case errors.As(agentErr, &why):
+			return *why
 		}
-		return words.Word{}
+		return words.Word{Key: "model.nothing_answers"}
 	}
 	if here == "" {
 		return words.Word{} // off the network, it can't tell yet

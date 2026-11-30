@@ -30,7 +30,8 @@
     "try_again": "Try again",
     "turn_on": "Turn on",
     "why": "Why?",
-    "remove": "Remove"
+    "remove": "Remove",
+    "start": "Start"
   },
   "join": {
     "about_computer": "Ask, and xenon does it on your computer.",
@@ -140,7 +141,7 @@
     "you_stopped": "You stopped showing this phone."
   },
   "asks": {
-    "channel": "Asks to watch",
+    "channel": "Asks from your devices",
     "text": "Tap to share it.",
     "title": "{device} wants to see this screen"
   },
@@ -187,6 +188,7 @@
   },
   "watching": {
     "asking": "Asking {device}…",
+    "asking_share": "Waiting for {device} to share…",
     "click": "Click",
     "didnt_arrive": "{device}'s screen didn't arrive. Try again.",
     "ended": "{device} stopped showing.",
@@ -194,12 +196,14 @@
     "full_screen": "Full screen",
     "hover": "Hover",
     "keyboard": "Keyboard",
+    "needs_plugins": "Seeing screens needs GStreamer's H.264 plugins: gstreamer1.0-plugins-ugly and gstreamer1.0-libav.",
     "not_answering": "{device} isn't answering.",
     "not_shared": "{device} couldn't share its screen: {why}",
     "screen": "{device}'s screen",
     "scroll": "Scroll",
     "stop_controlling": "Stop controlling",
-    "take_control": "Take control"
+    "take_control": "Take control",
+    "taking_control": "Taking control of {device}…"
   },
   "pair": {
     "how": "On {device}, open Bluetooth settings and wait to pair.",
@@ -218,7 +222,6 @@
     "label": "xenon remote control",
     "mac_about": "Let your devices control this Mac.",
     "mac_turn_on_line": "Remote control",
-    "next": "Next, turn on xenon remote control.",
     "open_app_info": "Open App info",
     "restricted": "App info › ⋮ › Allow restricted settings.",
     "turn_on_line": "Remote control",
@@ -286,15 +289,10 @@
     "tap": "Tap to allow."
   },
   "model": {
-    "about": "A cloud service sees what you ask and what xenon reads.",
-    "change": "Change model",
-    "choose_first": "Choose who answers first.",
     "choose_provider": "Choose a provider",
     "choose_who": "Choose who answers",
-    "cloud_note": "A cloud service sees what you ask and what xenon reads.",
     "key": "API key",
     "key_empty_keeps": "Leave empty to keep the saved key.",
-    "key_kept_computer": "Saved in this computer's credential store.",
     "key_kept_keychain": "Saved in this device's keychain.",
     "key_kept_phone": "Saved encrypted on this phone.",
     "key_missing": "That model needs an API key.",
@@ -304,12 +302,10 @@
     "list_failed": "Couldn't list the models: {why}.",
     "none": "No model",
     "nothing_answers": "Nothing answers yet.",
-    "on_this_computer": "On this computer",
     "on_this_mac": "On this Mac",
     "on_this_phone": "On this phone",
     "provider": "Provider",
     "saved": "{provider} · {model}",
-    "saved_account": "{provider} · {email}",
     "title": "Choose a model",
     "unknown": "xenon doesn't know the model {model}.",
     "who_answers": "Who answers",
@@ -317,7 +313,24 @@
     "answers": "{device} answers",
     "add": "Add",
     "add_model": "Add a model",
-    "another_device": "Another device"
+    "another_device": "Another device",
+    "closed_for_memory": "The system closed the model to free memory. If it happens again, pick a smaller model.",
+    "crashed": "The model crashed.",
+    "ended": "The model ended by itself.",
+    "never_answered": "The model kept loading and never answered.",
+    "window_unknown": "The model started but didn't say how much it holds.",
+    "no_room": "This device doesn't have enough memory for this model. Pick a smaller one.",
+    "no_llama": "This version of xenon can't run models on this device.",
+    "not_on_hf": "{model} isn't a model on Hugging Face, like owner/name:Q4_0.",
+    "no_quant": "{repo} has no {quant} model on Hugging Face.",
+    "no_files": "The model on this device is missing its files.",
+    "damaged": "{file} came down damaged. Try again.",
+    "download_failed": "Couldn't download the model: {why}",
+    "stopped": "The model on this device is stopped. Start it to ask.",
+    "starting": "Starting the model…",
+    "downloading": "Downloading the model… {percent}%",
+    "didnt_start": "The model didn't start: {why}",
+    "on_this_computer": "On this computer"
   },
   "chat": {
     "actions": "Rename or delete",
@@ -349,6 +362,7 @@
     "list_failed": "Couldn't load the chats: {why}",
     "messages": "Messages",
     "model_silent": "The model stopped answering.",
+    "model_gone": "The model on this device stopped before it finished answering.",
     "new": "New chat",
     "new_shortcut": "New chat (Ctrl+N)",
     "no_runner": "Couldn't find this chat's device. Send again.",
@@ -417,7 +431,8 @@
     "unsupported": "Add a shortcut that runs xenon in keyboard settings."
   },
   "accessibility": {
-    "description": "Reads and taps your screen."
+    "description": "Reads and taps your screen.",
+    "description_remote": "Reads and taps your screen. Your devices can control and watch it."
   },
   "screen": {
     "service": "xenon tools"
@@ -429,13 +444,6 @@
   },
   "watch": {
     "add_title": "Add this watch",
-    "disconnect": "Disconnect",
-    "disconnect_anyway": "Disconnect anyway",
-    "disconnect_anyway_text": "{why} Disconnecting now loses chats not yet copied.",
-    "disconnect_couldnt": "Couldn't disconnect",
-    "disconnect_text": "It leaves your devices. Sign in again to add it back.",
-    "disconnect_title": "Disconnect this watch?",
-    "disconnecting": "Disconnecting…",
     "get_xenon": "No xenon yet? Get it at heyxenon.com",
     "offline": "Offline. Turn on Wi-Fi or bring your phone close.",
     "offline_short": "This watch is offline.",
