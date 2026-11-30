@@ -313,7 +313,12 @@
     "tell_xenon_about": "Sets off the plugins waiting for this signal.",
     "thinks": "Thinks",
     "title": "Plugins",
-    "uses": "Uses {tools}"
+    "unreadable": "Couldn't read the plugins on {device}.",
+    "uses": "Uses {tools}",
+    "why_loop": "Other plugins set it off {times} times in a row, which looks like a loop.",
+    "why_paused": "All plugins are paused.",
+    "why_running": "It was still running.",
+    "why_thought": "It thought less than {minutes} minutes ago."
   },
   "access": {
     "accessibility_off": "Turn on accessibility, then Continue.",

@@ -26,7 +26,7 @@ func (p *Plugins) Hear(ctx context.Context, s Signal) error {
 		e["text"] = s.Text
 	}
 	// The plugins it sets off outlive whoever sent it.
-	return p.startAll(context.WithoutCancel(ctx), []Event{e}, max(s.Hop, p.hopNow()))
+	return p.startAll(context.WithoutCancel(ctx), []Event{e}, max(s.Hop, p.chain.hopNow()))
 }
 
 // SendSignal sends s to device, this one when device is "".

@@ -63,19 +63,23 @@ type Plugins struct {
 	// Think starts a chat with text, which the device's model answers.
 	Think func(ctx context.Context, text string) error
 
-	mu      sync.Mutex        // one change to the files at a time
-	history sync.Mutex        // one change to the runs at a time
-	live    sync.Mutex        // guards what follows
-	running map[string]bool   // by name, the plugins running now
-	power   *charge           // the power as the app last told it
-	notices map[string]string // by key, the text of each notice heard
-	lastAct time.Time         // when a plugin last used a tool
-	lastHop int               // and how many plugins in a row had set it off
+	Self func() string // this device's name on the network, or "" off it
+	// Call calls a route of another device's plugins, such as to post a
+	// notice there.
+	Call func(ctx context.Context, device, method, path string, in, out any) error
+
+	mu      sync.Mutex          // one change to the files at a time
+	live    sync.Mutex          // guards what follows
+	running map[string]*running // by name, the plugins running now
+	power   *charge             // the power as the app last told it
+
+	notices seen  // the notices heard, so one told again sets nothing off
+	chain   chain // plugins setting each other off
 }
 
 // List lists the plugins by title.
 func (p *Plugins) List() ([]Plugin, error) {
-	files, err := filepath.Glob(filepath.Join(p.Dir, "*.json"))
+	files, err := filepath.Glob(filepath.Join(p.Dir, "*", "plugin.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -97,19 +101,27 @@ func (p *Plugins) Write(t Text) error {
 	if err := check(t, time.Now().In(p.Zone), p.Hears); err != nil {
 		return err
 	}
+	file, err := p.file(t.Name)
+	if err != nil {
+		return err
+	}
 	p.mu.Lock()
-	err := save(p.file(t.Name), Plugin{Text: t})
+	err = save(file, Plugin{Text: t})
 	p.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	p.changed()
+	p.Changed()
 	return nil
 }
 
 // Get is the plugin called name.
 func (p *Plugins) Get(name string) (Plugin, error) {
-	plugin, err := read(p.file(name))
+	file, err := p.file(name)
+	if err != nil {
+		return Plugin{}, err
+	}
+	plugin, err := read(file)
 	if err != nil {
 		return plugin, noPlugin(name)
 	}
@@ -121,12 +133,16 @@ func (p *Plugins) SetOn(name string, on bool) error {
 	return p.change(name, func(plugin *Plugin) { plugin.On = on })
 }
 
-// Remove removes a plugin, and what it keeps.
+// Remove removes a plugin, with what it stored and its runs.
 func (p *Plugins) Remove(name string) error {
+	file, err := p.file(name)
+	if err != nil {
+		return err
+	}
 	p.mu.Lock()
-	err := os.Remove(p.file(name))
+	_, err = os.Stat(file)
 	if err == nil {
-		err = errors.Join(os.RemoveAll(p.storageFile(name)), os.RemoveAll(p.runsFile(name)))
+		err = os.RemoveAll(filepath.Dir(file))
 	}
 	p.mu.Unlock()
 	if errors.Is(err, os.ErrNotExist) {
@@ -135,14 +151,17 @@ func (p *Plugins) Remove(name string) error {
 	if err != nil {
 		return err
 	}
-	p.changed()
+	p.Changed()
 	return nil
 }
 
 // change changes a kept plugin.
 func (p *Plugins) change(name string, edit func(*Plugin)) error {
+	file, err := p.file(name)
+	if err != nil {
+		return err
+	}
 	p.mu.Lock()
-	file := p.file(name)
 	plugin, err := read(file)
 	if err == nil {
 		edit(&plugin)
@@ -155,24 +174,35 @@ func (p *Plugins) change(name string, edit func(*Plugin)) error {
 	if err != nil {
 		return err
 	}
-	p.changed()
+	p.Changed()
 	return nil
 }
 
-// changed tells the app the plugins now.
-func (p *Plugins) changed() {
+// Changed tells the app the plugins now, as after each change here, or one
+// on another device that this one asked for.
+func (p *Plugins) Changed() {
 	list, err := p.List()
 	if err == nil {
 		p.Tell("plugins", list)
 	}
 }
 
-// file is where a plugin is kept. A name that isn't one names no file.
-func (p *Plugins) file(name string) string {
-	if !nameRule.MatchString(name) {
+// here is this device's name, or "" off the network.
+func (p *Plugins) here() string {
+	if p.Self == nil {
 		return ""
 	}
-	return filepath.Join(p.Dir, name+".json")
+	return p.Self()
+}
+
+// file is where the plugin called name is kept, in a folder of its own with
+// what it stores and its runs. A name that breaks nameRule names no plugin,
+// so it never reaches outside Dir.
+func (p *Plugins) file(name string) (string, error) {
+	if !nameRule.MatchString(name) {
+		return "", noPlugin(name)
+	}
+	return filepath.Join(p.Dir, name, "plugin.json"), nil
 }
 
 func read(file string) (Plugin, error) {
@@ -204,8 +234,11 @@ func check(t Text, now time.Time, hears []string) error {
 		return errors.New("A plugin needs a title and an about.")
 	case (strings.TrimSpace(t.Code) == "") == (strings.TrimSpace(t.Prompt) == ""):
 		return errors.New("A plugin has code, or a prompt if it thinks, not both.")
-	case slices.ContainsFunc(t.Tools, func(tool string) bool { return slices.Contains(never, tool) }):
-		return fmt.Errorf("A plugin never pays, unlocks or changes security settings, so it can't use %s.", strings.Join(never, ", "))
+	}
+	for _, tool := range t.Tools {
+		if slices.Contains(never, tool) {
+			return fmt.Errorf("A plugin never pays, unlocks or changes security settings, so it can't use %s.", tool)
+		}
 	}
 	return checkWhen(t.When, now, hears)
 }
