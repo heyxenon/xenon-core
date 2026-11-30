@@ -328,7 +328,9 @@
     "starting": "Starting the model…",
     "downloading": "Downloading the model… {percent}%",
     "didnt_start": "The model didn't start: {why}",
-    "on_this_computer": "On this computer"
+    "on_this_computer": "On this computer",
+    "download": "Download a model",
+    "local_about": "Runs here, so nothing leaves your devices. Downloads once."
   },
   "chat": {
     "actions": "Rename or delete",

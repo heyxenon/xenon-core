@@ -281,7 +281,9 @@
         "starting": "Iniciando el modelo…",
         "downloading": "Descargando el modelo… {percent} %",
         "didnt_start": "El modelo no arrancó: {why}",
-        "on_this_computer": "En esta computadora"
+        "on_this_computer": "En esta computadora",
+        "download": "Descargar un modelo",
+        "local_about": "Se ejecuta aquí, así que nada sale de tus dispositivos. Se descarga una vez."
     },
     "chat": {
         "actions": "Cambiar nombre o eliminar",
