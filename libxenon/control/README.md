@@ -98,9 +98,9 @@ Who pages whom, and what is kept:
 `ViewOf` (`view.go`) builds each device's two lists from everyone's State; the apps only draw them.
 
 - **Controls this device** (`controlling`): its paired buddies, with who is pressing through each now;
-  for a device that can't press on itself now, also every online buddy that can be its keyboard.
+  also every online buddy that can be its keyboard.
 - **This device controls** (`controlled`): the devices it is the buddy of; for a buddy, also every online
-  device that can't press on itself now and whose keyboard it can be.
+  device whose keyboard it can be.
 - An iPhone or iPad with no paired buddy gets the hint "Pair at least one."
 
 ## hid.go

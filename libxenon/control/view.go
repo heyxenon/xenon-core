@@ -23,10 +23,9 @@ type Row struct {
 	Busy   string `json:"busy"`   // the device controlling through this pairing now, or ""
 }
 
-// ViewOf is me's View, from my own state and my peers'. Only a device that
-// can't press on itself now is offered buddies, each one that can be its
-// keyboard; an offline peer tells nothing, so only my own pairings with it
-// still show.
+// ViewOf is me's View, from my own state and my peers'. A device is offered
+// every buddy that can be its keyboard; an offline peer tells nothing, so only
+// my own pairings with it still show.
 func ViewOf(me string, own network.State, peers []network.Peer) View {
 	var v View
 	online := map[string]bool{}
@@ -77,7 +76,7 @@ func needsBuddy(platform network.Platform) bool {
 
 // offered says whether target is offered buddy as its keyboard.
 func offered(buddy, target network.State) bool {
-	return buddy.Buddy && !target.Presses && canBeKeyboard(buddy.Platform, target.Platform)
+	return buddy.Buddy && canBeKeyboard(buddy.Platform, target.Platform)
 }
 
 // canBeKeyboard says whether a buddy on platform buddy can be the Bluetooth
