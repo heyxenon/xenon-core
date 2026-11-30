@@ -28,28 +28,28 @@ func (x *Xenon) pluginCall(name string) func(args string) (string, error) {
 		return with(func(a struct{ On bool }) error { return x.pausePlugins(plugins.Pause{On: a.On, At: time.Now()}) })
 	case "plugin.on": // e.g. {"device":"mac","name":"evening-ring","on":true}
 		return with(func(a pluginArgs) error {
-			if x.isHere(a.Device) {
+			if p.IsHere(a.Device) {
 				return p.SetOn(a.Name, a.On)
 			}
 			return x.changeOn(a.Device, "PUT", a.path("/on"), a.On)
 		})
 	case "plugin.run": // e.g. {"device":"mac","name":"evening-ring"}
 		return with(func(a pluginArgs) error {
-			if x.isHere(a.Device) {
+			if p.IsHere(a.Device) {
 				return p.RunNow(ctx, a.Name)
 			}
 			return x.callPeer(ctx, a.Device, "POST", a.path("/run"), nil, nil)
 		})
 	case "plugin.remove": // e.g. {"device":"mac","name":"evening-ring"}
 		return with(func(a pluginArgs) error {
-			if x.isHere(a.Device) {
+			if p.IsHere(a.Device) {
 				return p.Remove(a.Name)
 			}
 			return x.changeOn(a.Device, "DELETE", a.path(""), nil)
 		})
 	case "plugin.runs": // e.g. {"device":"mac","name":"evening-ring"}; gives [Ran], newest first
 		return answering(func(a pluginArgs) ([]plugins.Ran, error) {
-			if x.isHere(a.Device) {
+			if p.IsHere(a.Device) {
 				return p.Runs(a.Name)
 			}
 			var runs []plugins.Ran
@@ -71,11 +71,6 @@ type pluginArgs struct {
 }
 
 func (a pluginArgs) path(rest string) string { return "/plugins/" + url.PathEscape(a.Name) + rest }
-
-// isHere reports whether device names this device: "", or its own name.
-func (x *Xenon) isHere(device string) bool {
-	return device == "" || device == x.deviceName()
-}
 
 // changeOn changes a plugin on another device through its route, then
 // tells the app, which hears of changes only from its own device.

@@ -283,9 +283,10 @@
         "title": "Plugins",
         "unreadable": "No se pudieron leer los plugins de {device}.",
         "uses": "Usa {tools}",
-        "why_paused": "Todos los plugins están en pausa.",
+        "why_kept_here": "Falló; lo que lanzó su código solo se ve en su propio dispositivo.",
         "why_running": "Aún se estaba ejecutando.",
-        "why_thought": "Pensó hace menos de {minutes} minutos."
+        "why_thought": "Pensó hace menos de {minutes} minutos.",
+        "why_threw": "Su código lanzó: {why}"
     },
     "access": {
         "accessibility_off": "xenon no puede leer la pantalla hasta que la accesibilidad del escritorio esté activada: en GNOME, Configuración > Accesibilidad, o ejecuta gsettings set org.gnome.desktop.interface toolkit-accessibility true. Luego haz clic en Continuar en xenon en esta computadora.",

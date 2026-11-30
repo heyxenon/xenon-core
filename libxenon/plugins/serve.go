@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 // Routes adds to routes what the other devices call on this one, so the
@@ -19,9 +21,14 @@ func (p *Plugins) Routes(routes *http.ServeMux) {
 	routes.HandleFunc("POST /plugins/{name}/notices", p.serveNotice)
 }
 
+// serveList lists the plugins kept here for another device, without what
+// their code threw, which stays on this device.
 func (p *Plugins) serveList(w http.ResponseWriter, _ *http.Request) {
 	list, err := p.List()
-	answer(w, list, err)
+	for i := range list {
+		list[i].Problem = keptHere(list[i].Problem)
+	}
+	reply(w, list, err)
 }
 
 func (p *Plugins) serveOn(w http.ResponseWriter, r *http.Request) {
@@ -30,21 +37,36 @@ func (p *Plugins) serveOn(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	answer(w, struct{}{}, p.SetOn(r.PathValue("name"), on))
+	reply(w, struct{}{}, p.SetOn(r.PathValue("name"), on))
 }
 
 func (p *Plugins) serveRun(w http.ResponseWriter, r *http.Request) {
 	// The run outlives the call that asked for it.
-	answer(w, struct{}{}, p.RunNow(context.WithoutCancel(r.Context()), r.PathValue("name")))
+	reply(w, struct{}{}, p.RunNow(context.WithoutCancel(r.Context()), r.PathValue("name")))
 }
 
 func (p *Plugins) serveRemove(w http.ResponseWriter, r *http.Request) {
-	answer(w, struct{}{}, p.Remove(r.PathValue("name")))
+	reply(w, struct{}{}, p.Remove(r.PathValue("name")))
 }
 
+// serveRuns lists a plugin's runs for another device, without what its code
+// threw, which stays on this device.
 func (p *Plugins) serveRuns(w http.ResponseWriter, r *http.Request) {
 	runs, err := p.Runs(r.PathValue("name"))
-	answer(w, runs, err)
+	for i := range runs {
+		runs[i].Why = keptHere(runs[i].Why)
+	}
+	reply(w, runs, err)
+}
+
+// keptHere is why, for another device: xenon's own reasons as they are, and
+// what a plugin's code threw as a Word that says it shows only here.
+func keptHere(why string) string {
+	said := words.Of(why)
+	if why == "" || said != nil && said.Key != "plugins.why_threw" {
+		return why
+	}
+	return word("plugins.why_kept_here", nil)
 }
 
 // serveNotice posts the notice of a plugin kept here whose model answered on

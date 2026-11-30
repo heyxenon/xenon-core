@@ -447,9 +447,10 @@ func TestStorage(t *testing.T) {
 	}
 }
 
-// Each run is kept with how it went and the tools it used, and Pause all
-// skips every run but the person's own, following the newest switch. A
-// removed plugin's runs stay gone.
+// Each run is kept with how it went and the tools it used, and what its
+// code threw stays on this device. Pause all skips every run but the
+// person's own, unrecorded, following the newest switch. A removed
+// plugin's runs stay gone.
 func TestHistory(t *testing.T) {
 	tools, _ := fakeTools(t)
 	told := make(chan []Plugin, 100)
@@ -475,11 +476,11 @@ func TestHistory(t *testing.T) {
 	}
 	p.Heard(t.Context(), locked)
 	runs, err := p.Runs(text.Name)
-	if err != nil || len(runs) != 2 {
-		t.Fatalf("runs %+v, %v", runs, err)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs %+v, %v; want the run while paused unrecorded", runs, err)
 	}
-	if runs[0].Outcome != outcomeSkipped || runs[0].Why != word("plugins.why_paused", nil) ||
-		runs[1].Outcome != outcomeFailed || !slices.Equal(runs[1].Tools, []string{"ring", "tap"}) || runs[1].Trigger != "screen" {
+	if r := runs[0]; r.Outcome != outcomeFailed || !slices.Equal(r.Tools, []string{"ring", "tap"}) || r.Trigger != "screen" ||
+		keptHere(r.Why) != word("plugins.why_kept_here", nil) {
 		t.Errorf("runs %+v", runs)
 	}
 	if err := p.Remove(text.Name); err != nil {

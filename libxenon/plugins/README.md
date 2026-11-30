@@ -141,8 +141,11 @@ A call with `device` acts on that device's plugins, through its routes:
 `pluginsPaused` and `pluginsPausedAt`.
 
 `Ran` is `{"at","trigger","outcome","tools"?,"why"?}`: `trigger` is the
-event's kind, and `why` says why it was skipped, failed or refused, as a
-Word, or as what its code threw.
+event's kind, and `why`, a Word, says why it was skipped, failed or
+refused; what a plugin's code threw is `plugins.why_threw` with it as
+`why`. Another device gets that, and a `problem` its code threw, as
+`plugins.why_kept_here` instead, so it stays on the plugin's device. A run
+skipped while all plugins are paused isn't kept.
 
 `Plugin` is `{"name","title","about","when","tools"?,"code"?,"prompt"?,"on","ran"?,"problem"?}`.
 - `when` is the list above. An app watches the circle of each place

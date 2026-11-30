@@ -238,6 +238,9 @@ type trigger struct {
 // start runs plugin for t, if it may run and isn't running already, and
 // records how that went.
 func (p *Plugins) start(ctx context.Context, plugin Plugin, t trigger) {
+	if p.Paused().On && !t.Asked {
+		return // nothing runs, and so nothing is recorded, while all are paused
+	}
 	r := Ran{At: time.Now(), Trigger: t.Event.kind()}
 	r.Outcome, r.Why = p.mayRun(plugin, t)
 	if r.Outcome == outcomeRefused {
@@ -263,7 +266,7 @@ func (p *Plugins) runToEnd(ctx context.Context, plugin Plugin, t trigger, r Ran)
 	problem := ""
 	if err != nil {
 		problem = err.Error()
-		r.Outcome, r.Why = outcomeFailed, problem
+		r.Outcome, r.Why = outcomeFailed, whyFailed(problem)
 	}
 	r.Tools = p.toolsOf(plugin.Name)
 	p.record(plugin.Name, r)
@@ -284,14 +287,21 @@ func (p *Plugins) startNext(ctx context.Context, name string, t trigger) {
 	}
 }
 
+// whyFailed is a failed run's why as a Word: xenon's own reason as it is,
+// or what the plugin's code threw.
+func whyFailed(problem string) string {
+	if words.Of(problem) != nil {
+		return problem
+	}
+	return word("plugins.why_threw", words.Args{"why": problem})
+}
+
 // mayRun is whether plugin may run for t, as the outcome outcomeRan, and
-// why not. Unless the person asked, no plugin runs while all are paused, and a
-// plugin that thinks runs at most every thinkSoonest. Past mostHop plugins
-// in a row, a run looks like a loop and is refused.
+// why not. Unless the person asked, a plugin that thinks runs at most every
+// thinkSoonest. Past mostHop plugins in a row, a run looks like a loop and
+// is refused.
 func (p *Plugins) mayRun(plugin Plugin, t trigger) (outcome, why string) {
 	switch {
-	case p.Paused().On && !t.Asked:
-		return outcomeSkipped, word("plugins.why_paused", nil)
 	case plugin.Prompt != "" && !t.Asked && time.Since(plugin.Ran) < thinkSoonest:
 		return outcomeSkipped, word("plugins.why_thought", words.Args{"minutes": int(thinkSoonest.Minutes())})
 	case t.Hop > mostHop:

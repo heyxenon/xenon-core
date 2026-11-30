@@ -186,11 +186,7 @@ func (p *Plugins) edit(name string, edit func(*Plugin)) error {
 	if errors.Is(err, os.ErrNotExist) {
 		return noPlugin(name)
 	}
-	if err != nil {
-		return err
-	}
-	p.Changed()
-	return nil
+	return err
 }
 
 // Changed tells the app the plugins now, as after each change here, or one
@@ -216,8 +212,8 @@ func (p *Plugins) here() string {
 	return p.Self()
 }
 
-// isHere reports whether device names this device: "", or its own name.
-func (p *Plugins) isHere(device string) bool {
+// IsHere reports whether device names this device: "", or its own name.
+func (p *Plugins) IsHere(device string) bool {
 	return device == "" || device == p.here()
 }
 

@@ -322,9 +322,10 @@
     "title": "Plugins",
     "unreadable": "Couldn't read the plugins on {device}.",
     "uses": "Uses {tools}",
-    "why_paused": "All plugins are paused.",
+    "why_kept_here": "It failed; what its code threw shows only on its own device.",
     "why_running": "It was still running.",
-    "why_thought": "It thought less than {minutes} minutes ago."
+    "why_thought": "It thought less than {minutes} minutes ago.",
+    "why_threw": "Its code threw: {why}"
   },
   "access": {
     "accessibility_off": "Turn on accessibility, then Continue.",
