@@ -282,6 +282,7 @@
     "never_ran": "Hasn’t run yet",
     "none": "No plugins yet",
     "none_how": "Ask xenon to make one, such as “ring my phone every evening at 9”.",
+    "not_listed": "{device} didn't list its plugins; it may run another version of xenon.",
     "on_bluetooth": "When a Bluetooth device connects or goes",
     "on_device": "On {device}",
     "on_focus": "When Do Not Disturb changes",
