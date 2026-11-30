@@ -19,7 +19,7 @@ import (
 
 // The waits of bringing an iPhone's screen up by its keyboard.
 const (
-	searchWait = time.Second      // Spotlight finding xenon as its name is typed
+	searchWait = time.Second      // Spotlight opening, and finding xenon as its name is typed
 	onlineWait = 15 * time.Second // xenon, opened, coming back on the network
 	offerWait  = 3 * time.Second  // a running broadcast's picture showing, or the sheet xenon offers sliding up
 )
@@ -74,7 +74,7 @@ func (x *Xenon) openXenon(ctx context.Context, device string) error {
 	if x.answers(device) {
 		return nil
 	}
-	for _, step := range [][]control.Input{keys("cmd+space"), {{Text: "xenon"}}, nil, keys("enter")} {
+	for _, step := range [][]control.Input{keys("cmd+space"), nil, {{Text: "xenon"}}, nil, keys("enter")} {
 		if step == nil {
 			time.Sleep(searchWait)
 			continue
