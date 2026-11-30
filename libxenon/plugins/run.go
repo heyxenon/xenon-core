@@ -183,38 +183,56 @@ func (p *Plugins) Answer(ctx context.Context, a Answer) error {
 	return nil
 }
 
-// start runs plugin for e, which hop plugins in a row set off, unless it is
-// running already, or it thinks and ran less than thinkSoonest ago and the
-// person didn't ask. Past mostHop, it looks like a loop and doesn't run.
+// start runs plugin for e, which hop plugins in a row set off, and records
+// how that went. It skips the run while all plugins are paused, while it
+// runs already, or when it thinks and ran less than thinkSoonest ago, unless
+// the person asked. Past mostHop, it looks like a loop and is refused.
 func (p *Plugins) start(ctx context.Context, plugin Plugin, e Event, hop int, asked bool) {
-	if plugin.Prompt != "" && !asked && time.Since(plugin.Ran) < thinkSoonest {
+	r := Ran{At: time.Now(), Trigger: e.kind(), Outcome: "skipped"}
+	switch {
+	case p.Paused().On && !asked:
+		r.Why = "All plugins are paused."
+	case plugin.Prompt != "" && !asked && time.Since(plugin.Ran) < thinkSoonest:
+		r.Why = "It thought less than 5 minutes ago."
+	case hop > mostHop:
+		r.Outcome, r.Why = "refused", fmt.Sprintf("Other plugins set it off %d times in a row, which looks like a loop.", hop)
+	case !p.claim(plugin.Name):
+		r.Why = "It was still running."
+	default:
+		r.Outcome = "ran"
+	}
+	p.record(plugin.Name, r)
+	if r.Outcome != "ran" {
+		if r.Outcome == "refused" {
+			p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = r.At, r.Why })
+		}
 		return
 	}
-	if hop > mostHop {
-		why := fmt.Sprintf("Other plugins set it off %d times in a row, which looks like a loop.", hop)
-		p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = time.Now(), why })
-		return
-	}
-	p.live.Lock()
-	if p.running == nil {
-		p.running = map[string]bool{}
-	}
-	if p.running[plugin.Name] {
-		p.live.Unlock()
-		return
-	}
-	p.running[plugin.Name] = true
-	p.live.Unlock()
 	go func() {
 		problem := ""
 		if err := p.runOnce(ctx, plugin, e, limitsOf(plugin, e, hop)); err != nil {
 			problem = err.Error()
+			p.failed(plugin.Name, err)
 		}
 		p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = time.Now(), problem })
 		p.live.Lock()
 		delete(p.running, plugin.Name)
 		p.live.Unlock()
 	}()
+}
+
+// claim marks plugin name as running, unless it is running already.
+func (p *Plugins) claim(name string) bool {
+	p.live.Lock()
+	defer p.live.Unlock()
+	if p.running == nil {
+		p.running = map[string]bool{}
+	}
+	if p.running[name] {
+		return false
+	}
+	p.running[name] = true
+	return true
 }
 
 // runOnce runs a plugin's code, or has the model think about its prompt.
@@ -283,7 +301,7 @@ func (p *Plugins) callFor(ctx context.Context, session *mcp.ClientSession, l lim
 	if err := l.check(tool, args); err != nil {
 		return nil, err
 	}
-	p.acted(l.Hop)
+	p.acted(l, tool)
 	if tool == "notify" {
 		return p.notifyFor(l.Plugin, args)
 	}

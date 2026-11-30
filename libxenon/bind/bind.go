@@ -282,6 +282,7 @@ func (x *Xenon) Start() error {
 	screen.Routes(routes)
 	x.chats.Routes(routes)
 	x.tools.Routes(routes)
+	x.plugins.Routes(routes)
 	x.chats.Join(x.ctx, node)
 	if err := node.Serve(routes); err != nil {
 		node.Close()
@@ -296,7 +297,11 @@ func (x *Xenon) Start() error {
 	x.net, x.buddy, x.screen = node, buddy, screen
 	x.controller = control.NewController(node, buddy, func(target string) { x.send("released", map[string]string{"target": target}) })
 	app := x.config.State // what the app set while joining, not the buddy's own fields
-	node.SetState(func(s *network.State) { s.Buddy, s.Presses, s.Model = app.Buddy, app.Presses, app.Model })
+	paused := x.plugins.Paused()
+	node.SetState(func(s *network.State) {
+		s.Buddy, s.Presses, s.Model = app.Buddy, app.Presses, app.Model
+		s.PluginsPaused, s.PluginsPausedAt = paused.On, paused.At
+	})
 	x.mu.Unlock()
 
 	x.send("up", node)
@@ -306,6 +311,7 @@ func (x *Xenon) Start() error {
 		x.send("state", own)
 		x.send("control", control.ViewOf(node.Name, own, peers))
 		x.send("status", x.status(peers))
+		x.followPause(peers)
 	})
 	node.OnRemoved(func() {
 		x.forget(node)
@@ -387,7 +393,7 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	if do := chatCall(x.ctx, name, x.chats); do != nil {
 		return do(args)
 	}
-	if do := pluginCall(x.ctx, name, x.plugins); do != nil {
+	if do := x.pluginCall(name); do != nil {
 		return do(args)
 	}
 	x.mu.Lock()

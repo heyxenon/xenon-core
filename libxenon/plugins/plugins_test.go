@@ -294,7 +294,7 @@ func TestHop(t *testing.T) {
 	if p.hopNow() != 0 {
 		t.Error("a quiet device is in a chain")
 	}
-	p.acted(mostHop)
+	p.acted(limits{Hop: mostHop}, "ring")
 	if p.hopNow() != mostHop+1 {
 		t.Errorf("hop is %d after a call at %d", p.hopNow(), mostHop)
 	}
@@ -384,5 +384,35 @@ func TestStorage(t *testing.T) {
 	}
 	if _, err := os.Stat(p.storageFile(plugin.Name)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("what it kept stays: %v", err)
+	}
+}
+
+// Each run is kept with how it went and the tools it used, and Pause all
+// skips every run but the person's own, following the newest switch.
+func TestHistory(t *testing.T) {
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: fakeTools(t), Hears: []string{"screen"}, Tell: func(string, any) {}}
+	text := Text{Name: "lock", Title: "Lock", About: "Rings on lock.", When: []Trigger{{On: "screen", State: "locked"}}, Tools: []string{"ring", "tap"},
+		Code: `xenon.call("ring", {}); xenon.call("tap", {})`}
+	if err := p.Write(text); err != nil {
+		t.Fatal(err)
+	}
+	p.SetOn(text.Name, true)
+	locked := Event{"kind": "screen", "state": "locked"}
+	p.Heard(t.Context(), locked)
+	waitRun(p, text.Name)
+	now := time.Now()
+	if took, _ := p.SetPaused(Pause{On: true, At: now}); !took {
+		t.Fatal("Pause all didn't take")
+	}
+	if took, _ := p.SetPaused(Pause{On: false, At: now.Add(-time.Hour)}); took {
+		t.Error("an older switch took")
+	}
+	p.Heard(t.Context(), locked)
+	runs, err := p.Runs(text.Name)
+	if err != nil || len(runs) != 2 {
+		t.Fatalf("runs %+v, %v", runs, err)
+	}
+	if runs[0].Outcome != "skipped" || runs[1].Outcome != "failed" || !slices.Equal(runs[1].Tools, []string{"ring", "tap"}) || runs[1].Trigger != "screen" {
+		t.Errorf("runs %+v", runs)
 	}
 }

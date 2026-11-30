@@ -104,19 +104,20 @@ func (p *Plugins) Guard(said, tool string, args map[string]any) (map[string]any,
 	if err := l.check(tool, args); err != nil {
 		return nil, err
 	}
-	p.acted(l.Hop)
+	p.acted(l, tool)
 	if tool == "notify" {
 		return p.notifyFor(l.Plugin, args)
 	}
 	return nil, nil
 }
 
-// acted notes that a run hop plugins down a chain just used a tool, so an
-// event it causes counts as one more plugin in the chain.
-func (p *Plugins) acted(hop int) {
+// acted notes that a run l allows just used tool, so an event it causes
+// counts as one more plugin in its chain.
+func (p *Plugins) acted(l limits, tool string) {
 	p.live.Lock()
-	p.lastHop, p.lastAct = hop, time.Now()
+	p.lastHop, p.lastAct = l.Hop, time.Now()
 	p.live.Unlock()
+	p.used(l.Plugin, tool)
 }
 
 // hopNow is how many plugins in a row an event heard now follows.

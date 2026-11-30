@@ -61,6 +61,7 @@ type Plugins struct {
 	Think func(ctx context.Context, text string) error
 
 	mu      sync.Mutex        // one change to the files at a time
+	history sync.Mutex        // one change to the runs at a time
 	live    sync.Mutex        // guards what follows
 	running map[string]bool   // by name, the plugins running now
 	power   *charge           // the power as the app last told it
@@ -122,7 +123,7 @@ func (p *Plugins) Remove(name string) error {
 	p.mu.Lock()
 	err := os.Remove(p.file(name))
 	if err == nil {
-		err = os.RemoveAll(p.storageFile(name))
+		err = errors.Join(os.RemoveAll(p.storageFile(name)), os.RemoveAll(p.runsFile(name)))
 	}
 	p.mu.Unlock()
 	if errors.Is(err, os.ErrNotExist) {

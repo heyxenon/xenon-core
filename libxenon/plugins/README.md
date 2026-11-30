@@ -24,7 +24,10 @@ work in one of two ways:
   says yes on the device. To write one on another device, go through
   `use_device`, as with every other tool.
 - **Off until the person turns it on.** Each app's Plugins page lists the
-  plugins. Each row shows whether the plugin thinks or runs code, what sets it
+  plugins of every device, each under its device, with a Pause all switch
+  that stops every plugin on every device; a device away hears of it once
+  it is back, and the latest change wins. Opening a row shows its last 50
+  runs, each ran, skipped, failed or refused, with the tools it used. Each row shows whether the plugin thinks or runs code, what sets it
   off, its prompt or its tools, when it last ran, and why its last run failed.
   Each row has a switch, Run now and Remove. A plugin whose trigger needs a
   permission that is off says so and opens the Permissions page. Writing a
@@ -48,8 +51,9 @@ work in one of two ways:
   undefined for a key never set, `set(key, value)` for any JSON value, and
   `remove(key)`. Each plugin keeps up to 1 MB, which only it reads and which
   goes when it is removed; writing it again keeps it.
-- **Kept as files:** `plugins/<name>.json` in the device's folder, and what
-  it keeps in `plugins/storage/<name>.json`.
+- **Kept as files:** `plugins/<name>.json` in the device's folder, what
+  it keeps in `plugins/storage/<name>.json`, its runs in
+  `plugins/runs/<name>.json`, and Pause all in `plugins/paused.json`.
 
 The JS engine is [goja](https://github.com/dop251/goja) and the schedule is a
 cron line read by [gronx](https://github.com/adhocore/gronx).
@@ -112,15 +116,27 @@ turn is checked against them, on whichever device's model answers it.
 | Call | Takes | Answers |
 |---|---|---|
 | `plugins` | `{}` | `[Plugin]`, by title |
-| `plugin.on` | `{"name","on"}` | `{}` |
-| `plugin.run` | `{"name"}` | `{}`; runs it once now, even when it is off, since the person asked |
-| `plugin.remove` | `{"name"}` | `{}` |
+| `plugin.on` | `{"device"?,"name","on"}` | `{}` |
+| `plugin.run` | `{"device"?,"name"}` | `{}`; runs it once now, even when it is off, since the person asked |
+| `plugin.remove` | `{"device"?,"name"}` | `{}` |
 | `plugin.event` | `Event` | `{}`; something the app heard, which sets off the plugins that wait for it |
+| `plugins.everywhere` | `{}` | `{"paused","devices":[{"device","online","plugins","problem"?}]}`, this device first; an away device lists none |
+| `plugins.pause` | `{"on"}` | `{}`; Pause all, on every device. Only the person's Run now runs while it is on |
+| `plugin.runs` | `{"device"?,"name"}` | `[Ran]`, newest first |
 | `plugin.answer` | `{"plugin","notice","button"?,"text"?}` | `{}`; the person's answer to a notice |
 
 The app also answers the call `ask`, a "tool" event that isn't a tool, as
 `allow` is: `{"question","yes"}`, two Words, which it shows with Cancel and
 yes, answering `{"yes":true}` or `{"yes":false}`.
+
+A call with `device` acts on that device's plugins, through its routes:
+`GET /plugins`, `PUT /plugins/{name}/on` with `true` or `false`,
+`POST /plugins/{name}/run`, `DELETE /plugins/{name}` and
+`GET /plugins/{name}/runs`. Pause all rides in each device's state, as
+`pluginsPaused` and `pluginsPausedAt`.
+
+`Ran` is `{"at","trigger","outcome","tools"?,"why"?}`: `trigger` is the
+event's kind, and `why` says why it was skipped, failed or refused.
 
 `Plugin` is `{"name","title","about","when","tools"?,"code"?,"prompt"?,"on","ran"?,"problem"?}`.
 - `when` is the list above. An app watches the circle of each place
