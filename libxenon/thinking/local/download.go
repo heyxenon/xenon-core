@@ -56,11 +56,13 @@ func Download(ctx context.Context, dir, name string, progress func(percent int))
 }
 
 // Folder is where Download keeps the model named name, or "" for a name
-// that isn't owner/name:QUANT inside dir.
+// that isn't owner/name:QUANT: a ".." or an empty part that cleaning would
+// fold away could point it at another model's folder, or all of them.
 func Folder(dir, name string) string {
-	repo, q, ok := strings.Cut(name, ":")
-	in := filepath.Join(repo, q)
-	if !ok || !filepath.IsLocal(in) {
+	repo, quant, _ := strings.Cut(name, ":")
+	in := filepath.Join(repo, quant)
+	raw := filepath.FromSlash(repo) + string(filepath.Separator) + quant
+	if repo == "" || quant == "" || strings.ContainsAny(quant, `/\`) || in != raw || !filepath.IsLocal(in) {
 		return ""
 	}
 	return filepath.Join(dir, "localmodels", in)
