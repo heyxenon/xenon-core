@@ -598,6 +598,8 @@ func TestSignalKeepsPrivate(t *testing.T) {
 	runs, _ := p.Runs("forward")
 	if len(runs) != 1 || runs[0].Outcome != outcomeFailed || !strings.Contains(runs[0].Why, "plugins.refused_notice") {
 		t.Errorf("the forward ran %+v", runs)
+	}
+}
 
 // What code throws is always its own text, even when it looks like one of
 // xenon's Words, and never reaches another device.
