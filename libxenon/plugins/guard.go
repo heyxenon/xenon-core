@@ -71,10 +71,17 @@ func neverErr(title, tool string) error {
 	return refusal("plugins.refused_never", words.Args{"title": title, "tool": tool})
 }
 
-// refusal is an error that says the Word key says with args.
+// refusal is an error that says the Word key says with args. A run it
+// ends is recorded as refused, not failed.
 func refusal(key string, args words.Args) error {
-	return wordError(word(key, args))
+	return refusedError(word(key, args))
 }
+
+// refusedError is a refusal: xenon's own reason, a Word as JSON, for a call
+// the limits of the run don't allow.
+type refusedError string
+
+func (r refusedError) Error() string { return string(r) }
 
 // wordError is xenon's own reason, a Word as JSON, which the app shows as
 // it is; any other error's text is someone else's, such as what a plugin's
