@@ -272,8 +272,8 @@ func (p *Plugins) runToEnd(ctx context.Context, plugin Plugin, t trigger, r Ran)
 	err := p.runOnce(ctx, plugin, t.Event, limitsOf(plugin, t))
 	problem := ""
 	if err != nil {
-		problem = err.Error()
-		r.Outcome, r.Why = outcomeFailed, whyFailed(problem)
+		problem = whyFailed(err)
+		r.Outcome, r.Why = outcomeFailed, problem
 	}
 	r.Tools = p.toolsOf(plugin.Name)
 	p.record(plugin.Name, r)
@@ -294,13 +294,15 @@ func (p *Plugins) startNext(ctx context.Context, name string, t trigger) {
 	}
 }
 
-// whyFailed is a failed run's why as a Word: xenon's own reason as it is,
-// or what the plugin's code threw.
-func whyFailed(problem string) string {
-	if words.Of(problem) != nil {
-		return problem
+// whyFailed is why a run failed, as a Word: xenon's own reason as it is,
+// and any other text, such as what the plugin's code threw, wrapped in
+// plugins.why_threw, even text that looks like a Word.
+func whyFailed(err error) string {
+	var own wordError
+	if errors.As(err, &own) {
+		return string(own)
 	}
-	return word("plugins.why_threw", words.Args{"why": problem})
+	return word("plugins.why_threw", words.Args{"why": err.Error()})
 }
 
 // mayRun is whether plugin may run for t, as the outcome outcomeRan, and
@@ -471,7 +473,7 @@ func plainError(err error) error {
 	var thrown *goja.Exception
 	switch {
 	case errors.As(err, &stopped):
-		return fmt.Errorf("%v", stopped.Value())
+		return wordError(fmt.Sprint(stopped.Value())) // only xenon stops a run, with a Word
 	case errors.As(err, &thrown):
 		if inner := thrown.Unwrap(); inner != nil {
 			return inner

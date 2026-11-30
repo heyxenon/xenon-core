@@ -62,7 +62,8 @@ func (p *Plugins) serveRuns(w http.ResponseWriter, r *http.Request) {
 }
 
 // keptHere is why, for another device: xenon's own reasons as they are, and
-// what a plugin's code threw as a Word that says it shows only here.
+// what a plugin's code threw, wrapped in plugins.why_threw, as a Word that
+// says it shows only here.
 func keptHere(why string) string {
 	said := words.Of(why)
 	if why == "" || said != nil && said.Key != "plugins.why_threw" {
