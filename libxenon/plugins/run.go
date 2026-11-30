@@ -274,6 +274,10 @@ func (p *Plugins) runToEnd(ctx context.Context, plugin Plugin, t trigger, r Ran)
 	if err != nil {
 		problem = whyFailed(err)
 		r.Outcome, r.Why = outcomeFailed, problem
+		var refused refusedError
+		if errors.As(err, &refused) {
+			r.Outcome = outcomeRefused
+		}
 	}
 	r.Tools = p.toolsOf(plugin.Name)
 	p.record(plugin.Name, r)
@@ -299,8 +303,12 @@ func (p *Plugins) startNext(ctx context.Context, name string, t trigger) {
 // plugins.why_threw, even text that looks like a Word.
 func whyFailed(err error) string {
 	var own wordError
-	if errors.As(err, &own) {
+	var refused refusedError
+	switch {
+	case errors.As(err, &own):
 		return string(own)
+	case errors.As(err, &refused):
+		return string(refused)
 	}
 	return word("plugins.why_threw", words.Args{"why": err.Error()})
 }
