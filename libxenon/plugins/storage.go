@@ -42,7 +42,7 @@ func storageOf(data []byte) (storage, error) {
 		return kept, nil
 	}
 	if err := json.Unmarshal(data, &kept); err != nil {
-		return storage{}, errors.New(word("plugins.storage_reset", nil))
+		return storage{}, refusal("plugins.storage_reset", nil)
 	}
 	if kept == nil {
 		return storage{}, nil // the file said null
@@ -55,13 +55,13 @@ func storageOf(data []byte) (storage, error) {
 func (p *Plugins) saveStorage(name string, kept storage, read []byte) error {
 	data, err := json.Marshal(kept)
 	if err != nil {
-		return errors.New(word("plugins.storage_not_json", nil))
+		return refusal("plugins.storage_not_json", nil)
 	}
 	if bytes.Equal(data, read) || read == nil && len(kept) == 0 {
 		return nil
 	}
 	if len(data) > storageMost {
-		return errors.New(word("plugins.storage_too_big", words.Args{"mb": storageMost >> 20}))
+		return refusal("plugins.storage_too_big", words.Args{"mb": storageMost >> 20})
 	}
 	file, err := p.file(name)
 	if err != nil {
