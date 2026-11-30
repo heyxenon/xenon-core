@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -105,10 +106,24 @@ func (p *Plugins) Guard(said, tool string, args map[string]any) (map[string]any,
 		return nil, err
 	}
 	p.acted(l, tool)
-	if tool == "notify" {
-		return p.notifyFor(l.Plugin, args)
+	if answer, ok, err := p.callOwn(context.Background(), l, tool, args); ok {
+		return answer, err
 	}
 	return nil, nil
+}
+
+// callOwn answers the tools that act for the plugin itself, rather than
+// for whoever calls them: its notices, whose answers come back to it, and
+// its signals, which carry its place in a chain. ok is false for the rest.
+func (p *Plugins) callOwn(ctx context.Context, l limits, tool string, args map[string]any) (answer map[string]any, ok bool, err error) {
+	switch tool {
+	case "notify":
+		answer, err = p.notifyFor(l.Plugin, args)
+		return answer, true, err
+	case "signal":
+		return nil, true, p.signalFor(ctx, l, args)
+	}
+	return nil, false, nil
 }
 
 // acted notes that a run l allows just used tool, so an event it causes

@@ -126,7 +126,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
-	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Hears: d.Hears, Tell: x.send, Think: x.think}
+	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Hears: d.Hears, Tell: x.send, Think: x.think, Send: x.sendSignal}
 	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send})
 	if err != nil {
 		cancel()
@@ -301,6 +301,7 @@ func (x *Xenon) Start() error {
 	node.SetState(func(s *network.State) {
 		s.Buddy, s.Presses, s.Model = app.Buddy, app.Presses, app.Model
 		s.PluginsPaused, s.PluginsPausedAt = paused.On, paused.At
+		s.Hears = x.plugins.Hears
 	})
 	x.mu.Unlock()
 

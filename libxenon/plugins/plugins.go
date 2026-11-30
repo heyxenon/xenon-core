@@ -57,6 +57,9 @@ type Plugins struct {
 	Tell  func(string, any) // tells the app of the event "plugins"
 	Tools mcp.Transport     // the device's tools, which code calls
 
+	// Send delivers a signal to a device's Hear, this one's when device is "".
+	Send func(ctx context.Context, device string, s Signal) error
+
 	// Think starts a chat with text, which the device's model answers.
 	Think func(ctx context.Context, text string) error
 

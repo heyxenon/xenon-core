@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -210,7 +211,7 @@ func TestRunStops(t *testing.T) {
 	if err == nil || !strings.HasPrefix(err.Error(), "Stopped") {
 		t.Errorf("an endless run ended with %v", err)
 	}
-	err = p.run(t.Context(), Plugin{Text: Text{Code: "const all = []; for (;;) all.push('x'.repeat(1000))"}}, Event{}, limits{})
+	err = p.run(t.Context(), Plugin{Text: Text{Code: "const all = []; for (;;) all.push('x'.repeat(1 << 20) + all.length)"}}, Event{}, limits{})
 	if err == nil || !strings.Contains(err.Error(), "16 MB") {
 		t.Errorf("a run that fills memory ended with %v", err)
 	}
@@ -414,5 +415,36 @@ func TestHistory(t *testing.T) {
 	}
 	if runs[0].Outcome != "skipped" || runs[1].Outcome != "failed" || !slices.Equal(runs[1].Tools, []string{"ring", "tap"}) || runs[1].Trigger != "screen" {
 		t.Errorf("runs %+v", runs)
+	}
+}
+
+// A plugin's signal sets off the plugins waiting for its name, one more in
+// the chain, so the fifth plugin of a chain doesn't run.
+func TestSignal(t *testing.T) {
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: fakeTools(t), Tell: func(string, any) {}}
+	p.Send = func(ctx context.Context, _ string, s Signal) error { return p.Hear(ctx, s) }
+	for i := range 5 {
+		name := fmt.Sprintf("step-%d", i)
+		text := Text{Name: name, Title: name, About: "Passes it on.", When: []Trigger{{On: "signal", Name: name}}, Tools: []string{"signal"},
+			Code: fmt.Sprintf(`xenon.signal("step-%d", {text: event.from})`, i+1)}
+		if err := p.Write(text); err != nil {
+			t.Fatal(err)
+		}
+		p.SetOn(text.Name, true)
+	}
+	if err := p.Hear(t.Context(), Signal{Name: "step-0", From: "Shortcuts"}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 5 {
+		waitRun(p, fmt.Sprintf("step-%d", i))
+	}
+	for i, want := range []string{"ran", "ran", "ran", "ran", "refused"} {
+		runs, _ := p.Runs(fmt.Sprintf("step-%d", i))
+		if len(runs) != 1 || runs[0].Outcome != want {
+			t.Errorf("step %d ran %+v; want %s", i, runs, want)
+		}
+	}
+	if p.Hear(t.Context(), Signal{}) == nil {
+		t.Error("a signal without a name is heard")
 	}
 }

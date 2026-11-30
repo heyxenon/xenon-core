@@ -266,6 +266,10 @@
         "run_skipped": "Se omitió {when}",
         "runs": "Últimas ejecuciones",
         "runs_code": "Ejecuta código",
+        "signal_name": "Señal",
+        "signal_text": "Texto",
+        "tell_xenon": "Decirle a xenon",
+        "tell_xenon_about": "Activa los plugins que esperan esta señal.",
         "thinks": "Piensa",
         "title": "Plugins",
         "uses": "Usa {tools}"

@@ -69,6 +69,7 @@ what the plugin is `{"on"}`:
 | `{"at":"0 8 * * 1-5"}` | that time, as a cron line in the device's time zone | `{"kind":"time"}` |
 | `{"on":"run"}` | only the person's Run now | `{"kind":"run"}` |
 | `{"on":"reply"}` | the person answering a notice this plugin posted | `{"kind":"reply","notice","button"?,"text"?}` |
+| `{"on":"signal","name":"leaving-home"}` | a signal whose name has those words, from a plugin or the model on any device, a Shortcut or another app | `{"kind":"signal","name","text"?,"from"}` |
 | `{"on":"notice","words":["parcel","out for delivery"],"app":"amazon","from":"mom"}` | a notice from another app whose title or text has all these words and phrases, from an app and a sender whose names have those words; none of them means every notice | `{"kind":"notice","app","from"?,"category"?,"title","text"}` |
 | `{"on":"notice_removed", …}` | the same, as the notice goes away | the same, with `"kind":"notice_removed"` |
 | `{"on":"power","state":"low"}`, `plugged`, `unplugged` | the battery falling to 15%, power plugged in or unplugged | `{"kind":"power","state","percent"}` |
@@ -83,7 +84,7 @@ doesn't say. `category` is one of `message`, `call`, `missed`, `email`,
 `event`, `alarm`, `reminder` or `other`; it isn't `kind`, which every event
 has for what it is.
 
-Every plugin can use `at`, `run` or `reply`. The app hears the other
+Every plugin can use `at`, `run`, `reply` or `signal`. The app hears the other
 events, and each app says in its settings, under `hears`, which ones it can:
 
 | | notice | notice_removed | power | screen | place | bluetooth | focus |
@@ -111,6 +112,22 @@ written in it, since another app's notice is anyone's words. Its message
 ends with its limits, inside `<plugin-limits>`, and each tool call of the
 turn is checked against them, on whichever device's model answers it.
 
+## Signals
+
+The tool `signal` sends `{name, device?, text?}` to a device's plugins, this
+one's when `device` is left out; code has `xenon.signal(name, {device?,
+text?})` for the same, and lists `signal` among its tools. A signal from a
+plugin counts as one more in its chain, on whichever device hears it, so
+plugins that signal each other stop after 3. `from` is the device that sent
+it, or what on this one did:
+- **iPhone and Mac:** the Shortcuts action Tell xenon, with a name and text.
+- **Android:** another app's broadcast `dev.xenon.SIGNAL` with the extras
+  `name` and `text`.
+
+`list_triggers` lists, for each of the person's devices, the triggers it
+has (`at` aside) and its tools, so the model can plan a plugin across
+devices. Each device tells its `hears` in its state.
+
 ## Calls
 
 | Call | Takes | Answers |
@@ -123,6 +140,7 @@ turn is checked against them, on whichever device's model answers it.
 | `plugins.everywhere` | `{}` | `{"paused","devices":[{"device","online","plugins","problem"?}]}`, this device first; an away device lists none |
 | `plugins.pause` | `{"on"}` | `{}`; Pause all, on every device. Only the person's Run now runs while it is on |
 | `plugin.runs` | `{"device"?,"name"}` | `[Ran]`, newest first |
+| `plugin.signal` | `{"name","text"?,"from"}` | `{}`; a signal from a Shortcut or another app on this device |
 | `plugin.answer` | `{"plugin","notice","button"?,"text"?}` | `{}`; the person's answer to a notice |
 
 The app also answers the call `ask`, a "tool" event that isn't a tool, as
@@ -132,7 +150,7 @@ yes, answering `{"yes":true}` or `{"yes":false}`.
 A call with `device` acts on that device's plugins, through its routes:
 `GET /plugins`, `PUT /plugins/{name}/on` with `true` or `false`,
 `POST /plugins/{name}/run`, `DELETE /plugins/{name}` and
-`GET /plugins/{name}/runs`. Pause all rides in each device's state, as
+`GET /plugins/{name}/runs`; a signal goes to `POST /plugins/signal`. Pause all rides in each device's state, as
 `pluginsPaused` and `pluginsPausedAt`.
 
 `Ran` is `{"at","trigger","outcome","tools"?,"why"?}`: `trigger` is the

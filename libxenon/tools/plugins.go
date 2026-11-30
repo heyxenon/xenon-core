@@ -2,6 +2,9 @@ package tools
 
 import (
 	"context"
+	"fmt"
+	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -62,4 +65,73 @@ func (d Device) notify(_ context.Context, _ *mcp.CallToolRequest, in plugins.Not
 		return nil, nil, err
 	}
 	return nil, posted, nil
+}
+
+type signalArgs struct {
+	Name   string `json:"name"`
+	Device string `json:"device,omitempty"`
+	Text   string `json:"text,omitempty"`
+}
+
+// signal sends a signal for the model. A plugin's own call is answered
+// before it gets here, with its place in a chain.
+func (d Device) signal(ctx context.Context, _ *mcp.CallToolRequest, in signalArgs) (*mcp.CallToolResult, any, error) {
+	if err := d.Plugins.SendSignal(ctx, in.Device, plugins.Signal{Name: in.Name, Text: in.Text}); err != nil {
+		return nil, nil, err
+	}
+	return said("Sent the signal %s.", in.Name), nil, nil
+}
+
+type triggerList struct {
+	Devices []deviceTriggers `json:"devices"`
+}
+
+type deviceTriggers struct {
+	Device  string   `json:"device"`
+	Online  bool     `json:"online"`
+	Hears   []string `json:"hears"`
+	Tools   []string `json:"tools,omitempty"`
+	Problem string   `json:"problem,omitempty"`
+}
+
+// listTriggers lists what each device hears and the tools it has, this one first.
+func (d Device) listTriggers(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+	self, err := d.SelfName()
+	if err != nil {
+		return nil, nil, err
+	}
+	peers, err := d.Peers(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	list := triggerList{Devices: []deviceTriggers{{Device: self, Online: true, Hears: plugins.Hearable(d.Plugins.Hears)}}}
+	for _, p := range peers {
+		list.Devices = append(list.Devices, deviceTriggers{Device: p.Name, Online: p.Online, Hears: plugins.Hearable(p.State.Hears)})
+	}
+	var wg sync.WaitGroup
+	for i := range list.Devices {
+		if list.Devices[i].Online {
+			wg.Go(func() { d.listTools(ctx, &list.Devices[i]) })
+		}
+	}
+	wg.Wait()
+	return nil, list, nil
+}
+
+// listTools fills in the tools a device has, or why it couldn't say.
+func (d Device) listTools(ctx context.Context, device *deviceTriggers) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "xenon"}, nil).Connect(ctx, d.Reach(device.Device), nil)
+	if err == nil {
+		defer session.Close()
+		var list toolList
+		if list, err = toolsOf(ctx, session); err == nil {
+			for _, t := range list.Tools {
+				device.Tools = append(device.Tools, t.Name)
+			}
+			return
+		}
+	}
+	device.Problem = fmt.Sprintf("%s didn't list its tools.", device.Device)
 }

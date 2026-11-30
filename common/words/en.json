@@ -305,6 +305,10 @@
     "run_skipped": "Skipped {when}",
     "runs": "Last runs",
     "runs_code": "Runs code",
+    "signal_name": "Signal",
+    "signal_text": "Text",
+    "tell_xenon": "Tell xenon",
+    "tell_xenon_about": "Sets off the plugins waiting for this signal.",
     "thinks": "Thinks",
     "title": "Plugins",
     "uses": "Uses {tools}"

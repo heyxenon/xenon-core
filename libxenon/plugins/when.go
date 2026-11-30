@@ -32,7 +32,12 @@ var states = map[string][]string{
 }
 
 // always are the triggers every device has, besides a schedule.
-var always = []string{"run", "reply"}
+var always = []string{"run", "reply", "signal"}
+
+// Hearable is every trigger a device whose app hears hears has, besides at.
+func Hearable(hears []string) []string {
+	return slices.Concat(always, hears)
+}
 
 // Trigger is one thing that sets a plugin off: a schedule, At, or what it
 // is On.
@@ -43,7 +48,7 @@ type Trigger struct {
 	Words  []string `json:"words,omitempty"`  // a notice: the words or phrases it must say, all of them
 	App    string   `json:"app,omitempty"`    // a notice: words the app's name has
 	From   string   `json:"from,omitempty"`   // a notice: words its sender's name has
-	Name   string   `json:"name,omitempty"`   // bluetooth: words the device's name has
+	Name   string   `json:"name,omitempty"`   // bluetooth: words the device's name has; signal: words its name has
 	Lat    float64  `json:"lat,omitempty"`    // place: the circle's middle and size
 	Lon    float64  `json:"lon,omitempty"`    //
 	Metres float64  `json:"metres,omitempty"` //
@@ -104,10 +109,12 @@ func checkTrigger(t Trigger, now time.Time, hears []string) error {
 		return errors.New(`A trigger has at, a cron line such as {"at":"0 8 * * 1-5"}, or on, such as {"on":"notice","words":["parcel"]}.`)
 	case t.At != "":
 		return checkSoonest(t.At, now)
+	case t.On == "signal" && strings.TrimSpace(t.Name) == "":
+		return errors.New(`A signal trigger names the signal, such as {"on":"signal","name":"leaving-home"}.`)
 	case slices.Contains(always, t.On):
 		return nil
 	case !isEvent || !slices.Contains(hears, t.On):
-		return fmt.Errorf("This device can't hear %q; besides at, run and reply, it hears %s.", t.On, orNothing(hears))
+		return fmt.Errorf("This device can't hear %q; besides at, run, reply and signal, it hears %s.", t.On, orNothing(hears))
 	case wanted != nil && !slices.Contains(wanted, t.State):
 		return fmt.Errorf("%s has the state %s.", t.On, strings.Join(wanted, ", "))
 	case t.On == "place" && (t.Lat < -90 || t.Lat > 90 || t.Lon < -180 || t.Lon > 180 || t.Metres < 100 || t.Metres > 10000):

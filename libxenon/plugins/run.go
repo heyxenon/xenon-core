@@ -87,11 +87,16 @@ func (p *Plugins) Heard(ctx context.Context, e Event) error {
 			return nil
 		}
 	}
+	return p.startAll(ctx, events, p.hopNow())
+}
+
+// startAll starts each plugin that is on and waits for one of events, which
+// hop plugins in a row set off.
+func (p *Plugins) startAll(ctx context.Context, events []Event, hop int) error {
 	list, err := p.List()
 	if err != nil {
 		return err
 	}
-	hop := p.hopNow()
 	for _, plugin := range list {
 		for _, e := range events {
 			if target := e.text("plugin"); plugin.On && plugin.hears(e) && (target == "" || target == plugin.Name) {
@@ -285,7 +290,10 @@ func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) err
 	if err != nil {
 		return err
 	}
-	if err := vm.Set("xenon", map[string]any{"call": call, "storage": kept.js(vm)}); err != nil {
+	signal := func(name string, args map[string]any) any {
+		return call("signal", map[string]any{"name": name, "device": args["device"], "text": args["text"]})
+	}
+	if err := vm.Set("xenon", map[string]any{"call": call, "signal": signal, "storage": kept.js(vm)}); err != nil {
 		return err
 	}
 	if err := vm.Set("event", map[string]any(e)); err != nil {
@@ -302,8 +310,8 @@ func (p *Plugins) callFor(ctx context.Context, session *mcp.ClientSession, l lim
 		return nil, err
 	}
 	p.acted(l, tool)
-	if tool == "notify" {
-		return p.notifyFor(l.Plugin, args)
+	if answer, ok, err := p.callOwn(ctx, l, tool, args); ok {
+		return answer, err
 	}
 	return callTool(ctx, session, tool, args)
 }

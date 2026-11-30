@@ -44,6 +44,8 @@ func (x *Xenon) pluginCall(name string) func(args string) (string, error) {
 		})
 	case "plugin.answer": // e.g. {"plugin":"drink-water","notice":"…","button":"Done"}
 		return with(func(a plugins.Answer) error { return p.Answer(ctx, a) })
+	case "plugin.signal": // e.g. {"name":"leaving-home","text":"…","from":"Shortcuts"}, from this device
+		return with(func(s plugins.Signal) error { s.Hop = 0; return p.Hear(ctx, s) })
 	case "plugin.event": // e.g. {"kind":"screen","state":"locked"}
 		return with(func(e plugins.Event) error { return p.Heard(ctx, e) })
 	}
@@ -134,4 +136,18 @@ func (x *Xenon) followPause(peers []network.Peer) {
 			x.pausePlugins(plugins.Pause{On: peer.State.PluginsPaused, At: at})
 		}
 	}
+}
+
+// sendSignal hands s to device's plugins: here when device is this one, and
+// otherwise through its route, which names this device as the sender.
+func (x *Xenon) sendSignal(ctx context.Context, device string, s plugins.Signal) error {
+	node, err := x.node()
+	if device == "" || err == nil && device == node.Name {
+		s.From = x.deviceName()
+		return x.plugins.Hear(ctx, s)
+	}
+	if err != nil {
+		return err
+	}
+	return node.Call(ctx, device, "POST", "/plugins/signal", s, nil)
 }

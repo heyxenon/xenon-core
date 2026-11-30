@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+
+	"github.com/heyxenon/xenon/libxenon/network"
 )
 
 // Routes adds to routes what the other devices call on this one, so the
@@ -14,6 +16,7 @@ func (p *Plugins) Routes(routes *http.ServeMux) {
 	routes.HandleFunc("POST /plugins/{name}/run", p.serveRun)
 	routes.HandleFunc("DELETE /plugins/{name}", p.serveRemove)
 	routes.HandleFunc("GET /plugins/{name}/runs", p.serveRuns)
+	routes.HandleFunc("POST /plugins/signal", p.serveSignal)
 }
 
 func (p *Plugins) serveList(w http.ResponseWriter, _ *http.Request) {
@@ -42,6 +45,16 @@ func (p *Plugins) serveRemove(w http.ResponseWriter, r *http.Request) {
 func (p *Plugins) serveRuns(w http.ResponseWriter, r *http.Request) {
 	runs, err := p.Runs(r.PathValue("name"))
 	answer(w, runs, err)
+}
+
+func (p *Plugins) serveSignal(w http.ResponseWriter, r *http.Request) {
+	var s Signal
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&s); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.From = network.Caller(r)
+	answer(w, struct{}{}, p.Hear(r.Context(), s))
 }
 
 func answer(w http.ResponseWriter, v any, err error) {

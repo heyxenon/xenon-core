@@ -21,6 +21,8 @@ type State struct {
 
 	Model string `json:"model"` // the ID of the model it answers chats with, or "" when it has none
 
+	Hears []string `json:"hears"` // the events its app tells plugins of, such as "notice"
+
 	// Pause all for plugins, and when it last changed, which every device
 	// follows once it hears of a later change.
 	PluginsPaused   bool      `json:"pluginsPaused"`
