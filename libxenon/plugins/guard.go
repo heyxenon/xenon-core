@@ -22,6 +22,7 @@ var never = []string{"write_plugin", "remove_plugin", "bluetooth_pair", "bluetoo
 // limits are what one run of a plugin may do. A plugin that thinks carries
 // them in its message, so the device whose model answers it checks them too.
 type limits struct {
+	Plugin  string   `json:"plugin"`
 	Title   string   `json:"title"`
 	Tools   []string `json:"tools"`
 	Private []string `json:"private,omitempty"` // what the notice that set it off said, which never leaves this device
@@ -29,7 +30,7 @@ type limits struct {
 }
 
 func limitsOf(plugin Plugin, e Event, hop int) limits {
-	l := limits{Title: plugin.Title, Tools: plugin.Tools, Hop: hop}
+	l := limits{Plugin: plugin.Name, Title: plugin.Title, Tools: plugin.Tools, Hop: hop}
 	if e.kind() == "notice" {
 		for _, field := range []string{"title", "text"} {
 			if said, _ := e[field].(string); said != "" {
@@ -92,14 +93,22 @@ func limitsIn(said string) (limits, bool) {
 }
 
 // Guard checks a tool call in a chat whose latest message is said: a turn a
-// plugin started may make only the calls its plugin may.
-func (p *Plugins) Guard(said, tool string, args map[string]any) error {
+// plugin started may make only the calls its plugin may. Its notices are
+// posted here, with the answer that stands in for the tool's, so their
+// answers come back to the plugin.
+func (p *Plugins) Guard(said, tool string, args map[string]any) (map[string]any, error) {
 	l, ok := limitsIn(said)
 	if !ok {
-		return nil
+		return nil, nil
+	}
+	if err := l.check(tool, args); err != nil {
+		return nil, err
 	}
 	p.acted(l.Hop)
-	return l.check(tool, args)
+	if tool == "notify" {
+		return p.notifyFor(l.Plugin, args)
+	}
+	return nil, nil
 }
 
 // acted notes that a run hop plugins down a chain just used a tool, so an

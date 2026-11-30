@@ -19,10 +19,10 @@ func TestServer(t *testing.T) {
 		platform  network.Platform
 		app, want []string
 	}{
-		{network.Android, []string{"device_state", "set_timer"}, append(bluetoothTools, "delete_skill", "device_state", "devices", "list_files", "list_plugins", "list_skills", "read_skill", "remove_plugin", "send_files", "set_timer", "share_screen", "use_device", "write_plugin", "write_skill")},
-		{network.Android, []string{"device_state"}, append(bluetoothTools, "delete_skill", "device_state", "devices", "list_files", "list_plugins", "list_skills", "read_skill", "remove_plugin", "send_files", "share_screen", "use_device", "write_plugin", "write_skill")},
-		{network.MacOS, []string{"set_timer"}, append(bluetoothTools, "delete_skill", "devices", "list_files", "list_plugins", "list_skills", "read_skill", "remove_plugin", "send_files", "share_screen", "use_device", "write_plugin", "write_skill")},
-		{network.IOS, nil, []string{"delete_skill", "devices", "list_files", "list_plugins", "list_skills", "read_skill", "remove_plugin", "send_files", "share_screen", "use_device", "write_plugin", "write_skill"}},
+		{network.Android, []string{"device_state", "set_timer"}, append(bluetoothTools, "delete_skill", "device_state", "devices", "list_files", "list_plugins", "list_skills", "notify", "read_skill", "remove_plugin", "send_files", "set_timer", "share_screen", "use_device", "write_plugin", "write_skill")},
+		{network.Android, []string{"device_state"}, append(bluetoothTools, "delete_skill", "device_state", "devices", "list_files", "list_plugins", "list_skills", "notify", "read_skill", "remove_plugin", "send_files", "share_screen", "use_device", "write_plugin", "write_skill")},
+		{network.MacOS, []string{"set_timer"}, append(bluetoothTools, "delete_skill", "devices", "list_files", "list_plugins", "list_skills", "notify", "read_skill", "remove_plugin", "send_files", "share_screen", "use_device", "write_plugin", "write_skill")},
+		{network.IOS, nil, []string{"delete_skill", "devices", "list_files", "list_plugins", "list_skills", "notify", "read_skill", "remove_plugin", "send_files", "share_screen", "use_device", "write_plugin", "write_skill"}},
 	} {
 		s, err := Server(Device{Platform: c.platform, AppTools: c.app})
 		if err != nil {

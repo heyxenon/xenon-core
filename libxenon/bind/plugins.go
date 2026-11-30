@@ -22,6 +22,8 @@ func pluginCall(ctx context.Context, name string, p *plugins.Plugins) func(args 
 		return with(func(a struct{ Name string }) error { return p.RunNow(ctx, a.Name) })
 	case "plugin.remove": // e.g. {"name":"evening-ring"}
 		return with(func(a struct{ Name string }) error { return p.Remove(a.Name) })
+	case "plugin.answer": // e.g. {"plugin":"drink-water","notice":"…","button":"Done"}
+		return with(func(a plugins.Answer) error { return p.Answer(ctx, a) })
 	case "plugin.event": // e.g. {"kind":"screen","state":"locked"}
 		return with(func(e plugins.Event) error { return p.Heard(ctx, e) })
 	}

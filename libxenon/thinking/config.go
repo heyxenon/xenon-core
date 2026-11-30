@@ -33,8 +33,9 @@ type Config struct {
 	StandardTools  []string           `json:"-"` // EssentialTools and the standard ones
 
 	// Guard refuses a tool call that a chat whose latest message is said
-	// may not make, such as one a plugin started; nil refuses none.
-	Guard func(said, tool string, args map[string]any) error `json:"-"`
+	// may not make, such as one a plugin started, or answers it in the
+	// tool's place; nil lets every call through.
+	Guard func(said, tool string, args map[string]any) (map[string]any, error) `json:"-"`
 }
 
 // toolsFor names the tools a model with this context window gets, or nil for

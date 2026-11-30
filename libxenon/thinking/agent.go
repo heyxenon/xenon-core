@@ -305,12 +305,13 @@ func (a *Agent) events(ctx context.Context, chat string) ([]*session.Event, erro
 }
 
 // guard has Config.Guard check a tool call against the chat's latest
-// message, which a turn run again without new messages still has.
+// message, which a turn run again without new messages still has, and
+// maybe answer it in the tool's place.
 func (c Config) guard(ctx agent.Context, t tool.Tool, args map[string]any) (map[string]any, error) {
 	if c.Guard == nil {
 		return nil, nil
 	}
-	return nil, c.Guard(latestSaid(ctx.Session()), t.Name(), args)
+	return c.Guard(latestSaid(ctx.Session()), t.Name(), args)
 }
 
 // latestSaid is the text of the messages the chat got last.

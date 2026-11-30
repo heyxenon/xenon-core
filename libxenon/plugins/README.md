@@ -1,17 +1,19 @@
 # Plugins
 
 Plugins listen to triggers and do something, either with AI or without AI.
-Each has a trigger, `when`; an action, code without AI or a prompt with AI;
-and the tools that action may use.
+Each has its triggers, `when`; an action, code without AI or a prompt with
+AI; and the tools that action may use.
 
 A plugin is a small program that xenon writes for the person and keeps on one
 device. Something sets it off: a time, a notice from another app, the power,
-the screen locking, a place, Bluetooth, or the person's Run. Then it does its
+the screen locking, a place, Bluetooth, the person's Run, or the person
+answering the plugin's own notice. Then it does its
 work in one of two ways:
 
 - **Code**: JavaScript that acts only through the tools it names.
   ```js
-  if (event.state === "low") xenon.call("use_device", {device: "mac", tool: "ring"});
+  if (event.kind === "reply") xenon.call("ring", {});
+  else xenon.call("notify", {title: "Drink water", text: "Time for a glass.", buttons: ["Done"]});
   ```
 - **Thinking**: a prompt in the person's words. Each time it is set off,
   xenon starts a chat with that prompt and what set it off, and the device's
@@ -49,29 +51,49 @@ cron line read by [gronx](https://github.com/adhocore/gronx).
 
 ## Triggers
 
-`when` is a schedule, `{"at"}`, or what the plugin is `{"on"}`:
+`when` lists up to 4 triggers, any of which sets the plugin off, such as
+`[{"at":"0 */2 * * *"},{"on":"reply"}]`. Each is a schedule, `{"at"}`, or
+what the plugin is `{"on"}`:
 
-| `when` | Sets it off | `event` |
+| Trigger | Sets it off | `event` |
 |---|---|---|
 | `{"at":"0 8 * * 1-5"}` | that time, as a cron line in the device's time zone | `{"kind":"time"}` |
 | `{"on":"run"}` | only the person's Run now | `{"kind":"run"}` |
-| `{"on":"notice","words":["parcel","delivered"]}` | a notice from another app with all these words in its app, title or text; no words means every notice | `{"kind":"notice","app","title","text"}` |
+| `{"on":"reply"}` | the person answering a notice this plugin posted | `{"kind":"reply","notice","button"?,"text"?}` |
+| `{"on":"notice","words":["parcel","out for delivery"],"app":"amazon","from":"mom"}` | a notice from another app whose title or text has all these words and phrases, from an app and a sender whose names have those words; none of them means every notice | `{"kind":"notice","app","from"?,"category"?,"title","text"}` |
+| `{"on":"notice_removed", …}` | the same, as the notice goes away | the same, with `"kind":"notice_removed"` |
 | `{"on":"power","state":"low"}`, `plugged`, `unplugged` | the battery falling to 15%, power plugged in or unplugged | `{"kind":"power","state","percent"}` |
 | `{"on":"screen","state":"locked"}`, `unlocked` | the screen locking or unlocking | `{"kind":"screen","state"}` |
-| `{"on":"place","state":"enter","lat":12.97,"lon":77.59,"metres":200}`, `exit` | the device entering or leaving 100 to 10000 metres around a point | `{"kind":"place","state"}` |
+| `{"on":"place","state":"enter","lat":12.97,"lon":77.59,"metres":200}`, `exit` | the device entering or leaving 100 to 10000 metres around a point; one place per plugin | `{"kind":"place","state"}` |
 | `{"on":"bluetooth","state":"connected","name":"car"}`, `gone` | a Bluetooth device connecting or going away; `name` is words its name has | `{"kind":"bluetooth","state","name"}` |
 | `{"on":"focus","state":"on"}`, `off` | Do Not Disturb turning on or off | `{"kind":"focus","state"}` |
 
-Every plugin can use `at` or `run`. The app hears the other events,
-and each app says in its settings, under `hears`, which ones it can:
+Words match in any case, with or without accents; a phrase's words must be
+side by side. A notice's sender is its `from`, or its title when the app
+doesn't say. `category` is one of `message`, `call`, `missed`, `email`,
+`event`, `alarm`, `reminder` or `other`; it isn't `kind`, which every event
+has for what it is.
 
-| | notice | power | screen | place | bluetooth | focus |
-|---|---|---|---|---|---|---|
-| Android | ✓ Notification access | ✓ | ✓ | ✓ Location all the time | ✓ Nearby devices | ✓ Notification access |
-| iPhone | ✗ iOS shows no app another's notices | ✓ while open | ✗ iOS doesn't tell a suspended app | ✓ Location Always | ✗ | ✗ |
-| Mac | ✗ macOS shows no app another's notices | ✓ | ✓ | ✓ Location Always | ✗ | ✗ |
-| Linux | ✓ the session bus | ✓ UPower | ✓ logind | ✗ no location | ✗ | ✗ |
-| Windows | ✗ only packaged apps may read notices | ✓ | ✓ | ✗ no location | ✗ | ✗ |
+Every plugin can use `at`, `run` or `reply`. The app hears the other
+events, and each app says in its settings, under `hears`, which ones it can:
+
+| | notice | notice_removed | power | screen | place | bluetooth | focus |
+|---|---|---|---|---|---|---|---|
+| Android | ✓ Notification access, with `from` and `category` | ✓ | ✓ | ✓ | ✓ Location all the time | ✓ Nearby devices | ✓ Notification access |
+| iPhone | ✗ iOS shows no app another's notices | ✗ | ✓ while open | ✗ iOS doesn't tell a suspended app | ✓ Location Always | ✗ | ✗ |
+| Mac | ✗ macOS shows no app another's notices | ✗ | ✓ | ✓ | ✓ Location Always | ✗ | ✗ |
+| Linux | ✓ the session bus, with `category` | ✗ the bus doesn't say | ✓ UPower | ✓ logind | ✗ no location | ✗ | ✗ |
+| Windows | ✗ only packaged apps may read notices | ✗ | ✓ | ✓ | ✗ no location | ✗ | ✗ |
+
+## Notices
+
+The tool `notify` posts a notice on the device: `{title, text, buttons?,
+reply?}`, with up to 3 buttons and a reply box whose hint is `reply`, and
+answers `{"notice": its ID}`. Posted by a plugin, the person's answer sets
+off that plugin's `reply` trigger with the button they pressed or the text
+they typed. Posted from a chat, through `use_device` too, it gets no answer
+back. A plugin that thinks posts its notice on the device whose model
+answers it.
 
 `write_plugin` refuses a trigger this device can't hear, and names the ones
 it can. Code gets what set it off as the global `event`. A thinking plugin
@@ -89,24 +111,28 @@ turn is checked against them, on whichever device's model answers it.
 | `plugin.run` | `{"name"}` | `{}`; runs it once now, even when it is off, since the person asked |
 | `plugin.remove` | `{"name"}` | `{}` |
 | `plugin.event` | `Event` | `{}`; something the app heard, which sets off the plugins that wait for it |
+| `plugin.answer` | `{"plugin","notice","button"?,"text"?}` | `{}`; the person's answer to a notice |
 
 The app also answers the call `ask`, a "tool" event that isn't a tool, as
 `allow` is: `{"question","yes"}`, two Words, which it shows with Cancel and
 yes, answering `{"yes":true}` or `{"yes":false}`.
 
 `Plugin` is `{"name","title","about","when","tools"?,"code"?,"prompt"?,"on","ran"?,"problem"?}`.
-- `when` is the shape above. An app watches the circle of each place
+- `when` is the list above. An app watches the circle of each place
   plugin that is on.
 - `ran` is when it last ran, as RFC 3339.
 - `problem` is why its last run failed, either as a Word or as plain text.
 
 The event `plugins` carries the same list whenever it changes, including
-after each run.
+after each run. The event `notify` is a notice to show:
+`{"id","plugin"?,"title","text","buttons"?,"reply"?}`. The app shows it with
+its buttons and reply box, and calls `plugin.answer` with its `plugin` and
+`id` once the person answers.
 
 `Event` is `{"kind", …}`, with the fields in the table above, as the app
 hears them:
 - A notice also has its `key`, if the system gives one, so that an update to
-  the same notice doesn't set plugins off again.
+  the same notice doesn't set plugins off again, until it is removed.
 - A place event names the `plugin` whose circle the device crossed.
 - For power, the app sends `{"kind":"power","plugged","percent"}` whenever
   either one changes, and Go works out the state.

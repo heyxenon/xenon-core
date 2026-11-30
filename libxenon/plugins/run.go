@@ -1,11 +1,13 @@
 package plugins
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"runtime/metrics"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,21 +28,18 @@ const (
 // {"kind":"notice","app":"WhatsApp","title":"Mom","text":"Are you coming?"}.
 type Event map[string]any
 
-func (e Event) kind() string {
-	kind, _ := e["kind"].(string)
-	return kind
+func (e Event) kind() string { return e.text("kind") }
+
+func (e Event) text(field string) string {
+	text, _ := e[field].(string)
+	return text
 }
 
-// said is what e says, which a notice's words are looked for in.
-func (e Event) said() string {
-	var said []string
-	for field, value := range e {
-		if text, ok := value.(string); ok && field != "kind" && field != "key" && field != "plugin" {
-			said = append(said, text)
-		}
-	}
-	return strings.Join(said, " ")
-}
+// said is what a notice says, which its words are looked for in.
+func (e Event) said() string { return e.text("title") + "\n" + e.text("text") }
+
+// sender is who a notice is from, which is its title when the app doesn't say.
+func (e Event) sender() string { return cmp.Or(e.text("from"), e.text("title")) }
 
 // Run runs each plugin that is on when its time comes, until ctx ends.
 func (p *Plugins) Run(ctx context.Context) {
@@ -65,7 +64,7 @@ func (p *Plugins) runDue(ctx context.Context, since, now time.Time) {
 		return
 	}
 	for _, plugin := range list {
-		if plugin.On && plugin.When.At != "" && due(plugin.When.At, since.In(p.Zone), now) {
+		if plugin.On && slices.ContainsFunc(plugin.When, func(t Trigger) bool { return t.At != "" && due(t.At, since.In(p.Zone), now) }) {
 			p.start(ctx, plugin, Event{"kind": "time"}, 0, false)
 		}
 	}
@@ -83,7 +82,7 @@ func (p *Plugins) Heard(ctx context.Context, e Event) error {
 	switch e.kind() {
 	case "power":
 		events = p.powerChanges(e)
-	case "notice":
+	case "notice", "notice_removed":
 		if p.again(e) {
 			return nil
 		}
@@ -95,7 +94,7 @@ func (p *Plugins) Heard(ctx context.Context, e Event) error {
 	hop := p.hopNow()
 	for _, plugin := range list {
 		for _, e := range events {
-			if target, _ := e["plugin"].(string); plugin.On && plugin.When.hears(e) && (target == "" || target == plugin.Name) {
+			if target := e.text("plugin"); plugin.On && plugin.hears(e) && (target == "" || target == plugin.Name) {
 				p.start(ctx, plugin, e, hop, false)
 			}
 		}
@@ -133,9 +132,9 @@ func (p *Plugins) powerChanges(e Event) []Event {
 }
 
 // again reports whether e is a notice heard already, which Android tells
-// again as the notice is updated.
+// again as the notice is updated; once it is removed, it is new again.
 func (p *Plugins) again(e Event) bool {
-	key, _ := e["key"].(string)
+	key := e.text("key")
 	if key == "" {
 		return false
 	}
@@ -144,6 +143,10 @@ func (p *Plugins) again(e Event) bool {
 	defer p.live.Unlock()
 	if p.notices == nil || len(p.notices) > 500 {
 		p.notices = map[string]string{}
+	}
+	if e.kind() == "notice_removed" {
+		delete(p.notices, key)
+		return false
 	}
 	was, had := p.notices[key]
 	p.notices[key] = text
@@ -157,6 +160,26 @@ func (p *Plugins) RunNow(ctx context.Context, name string) error {
 		return err
 	}
 	p.start(ctx, plugin, Event{"kind": "run"}, 0, true)
+	return nil
+}
+
+// Answer sets off the reply trigger of the plugin whose notice the person
+// answered, even within thinkSoonest, since the person asked.
+func (p *Plugins) Answer(ctx context.Context, a Answer) error {
+	plugin, err := p.Get(a.Plugin)
+	if err != nil {
+		return err
+	}
+	e := Event{"kind": "reply", "notice": a.Notice}
+	if a.Button != "" {
+		e["button"] = a.Button
+	}
+	if a.Text != "" {
+		e["text"] = a.Text
+	}
+	if plugin.On && plugin.hears(e) {
+		p.start(ctx, plugin, e, 0, true)
+	}
 	return nil
 }
 
@@ -234,11 +257,7 @@ func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) err
 	call := func(tool string, args map[string]any) any {
 		slow.Stop()
 		defer slow.Reset(codeMost)
-		if err := l.check(tool, args); err != nil {
-			panic(vm.NewGoError(err))
-		}
-		p.acted(l.Hop)
-		answer, err := callTool(ctx, session, tool, args)
+		answer, err := p.callFor(ctx, session, l, tool, args)
 		if err != nil {
 			panic(vm.NewGoError(err))
 		}
@@ -252,6 +271,19 @@ func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) err
 	}
 	_, err = vm.RunString(plugin.Code)
 	return plainError(err)
+}
+
+// callFor runs a tool for a plugin's code, as l allows. Its own notices
+// are posted here, so their answers come back to it.
+func (p *Plugins) callFor(ctx context.Context, session *mcp.ClientSession, l limits, tool string, args map[string]any) (any, error) {
+	if err := l.check(tool, args); err != nil {
+		return nil, err
+	}
+	p.acted(l.Hop)
+	if tool == "notify" {
+		return p.notifyFor(l.Plugin, args)
+	}
+	return callTool(ctx, session, tool, args)
 }
 
 // callTool runs a tool: its structured answer, or else its text.

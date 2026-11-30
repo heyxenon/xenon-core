@@ -152,6 +152,7 @@ func (d Device) goTools(folder files.Folder) map[string]func(*mcp.Server, *mcp.T
 		"write_plugin":     add(d.writePlugin),
 		"list_plugins":     add(d.listPlugins),
 		"remove_plugin":    add(d.removePlugin),
+		"notify":           add(d.notify),
 		"share_screen":     add(d.shareScreen),
 		"bluetooth_pair":   add(d.bluetoothPair),
 		"bluetooth_forget": add(d.bluetoothForget),

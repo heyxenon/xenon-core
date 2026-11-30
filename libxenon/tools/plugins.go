@@ -53,3 +53,13 @@ func (d Device) removePlugin(ctx context.Context, _ *mcp.CallToolRequest, in plu
 	}
 	return said("Removed the plugin %s.", plugin.Title), nil, nil
 }
+
+// notify posts a notice on this device. A plugin's own call is answered
+// before it gets here, so this one is nobody's and its answers go nowhere.
+func (d Device) notify(_ context.Context, _ *mcp.CallToolRequest, in plugins.Notice) (*mcp.CallToolResult, any, error) {
+	posted, err := d.Plugins.Notify("", in)
+	if err != nil {
+		return nil, nil, err
+	}
+	return nil, posted, nil
+}

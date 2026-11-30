@@ -15,12 +15,14 @@ import (
 var morning = time.Date(2026, 11, 29, 7, 30, 0, 0, time.UTC)
 
 func TestCheck(t *testing.T) {
-	ok := Text{Name: "evening-ring", Title: "Evening ring", About: "Rings at 9.", When: When{At: "0 21 * * *"}, Code: "1"}
+	ok := Text{Name: "evening-ring", Title: "Evening ring", About: "Rings at 9.", When: []Trigger{{At: "0 21 * * *"}}, Code: "1"}
 	if err := check(ok, morning, nil); err != nil {
 		t.Fatal(err)
 	}
-	for i, when := range []When{{}, {At: "every day"}, {At: "*/5 * * * *"}, {At: "0,5 8 * * *"}, {At: "0 8 * * *", On: "run"},
-		{On: "notice"}, {On: "screen", State: "dim"}, {On: "place", State: "enter", Lat: 12.9, Lon: 77.5, Metres: 50}} {
+	place := Trigger{On: "place", State: "enter", Lat: 12.9, Lon: 77.5, Metres: 200}
+	for i, when := range [][]Trigger{nil, {{}}, {{At: "every day"}}, {{At: "*/5 * * * *"}}, {{At: "0,5 8 * * *"}}, {{At: "0 8 * * *", On: "run"}},
+		{{On: "notice"}}, {{On: "screen", State: "dim"}}, {{On: "place", State: "enter", Lat: 12.9, Lon: 77.5, Metres: 50}},
+		{place, place}, {{On: "run"}, {On: "run"}, {On: "run"}, {On: "run"}, {On: "run"}}} {
 		bad := ok
 		bad.When = when
 		if check(bad, morning, []string{"screen", "place"}) == nil {
@@ -50,22 +52,30 @@ func TestCheck(t *testing.T) {
 }
 
 func TestHears(t *testing.T) {
-	notice := Event{"kind": "notice", "app": "Amazon", "title": "Parcel", "text": "Your parcel was delivered!"}
+	notice := Event{"kind": "notice", "app": "Amazon Shopping", "title": "Parcel", "text": "Your parcel was délivered, out for delivery!"}
 	for i, c := range []struct {
-		when When
+		when Trigger
 		want bool
 	}{
-		{When{On: "notice"}, true},
-		{When{On: "notice", Words: []string{"Parcel", "delivered"}}, true},
-		{When{On: "notice", Words: []string{"amazon"}}, true},
-		{When{On: "notice", Words: []string{"delivered", "today"}}, false},
-		{When{On: "screen", State: "locked"}, false},
+		{Trigger{On: "notice"}, true},
+		{Trigger{On: "notice", Words: []string{"Parcel", "delivered"}}, true},
+		{Trigger{On: "notice", Words: []string{"out for delivery"}}, true},
+		{Trigger{On: "notice", Words: []string{"for out delivery"}}, false},
+		{Trigger{On: "notice", Words: []string{"delivered", "today"}}, false},
+		{Trigger{On: "notice", App: "amazon"}, true},
+		{Trigger{On: "notice", App: "whatsapp"}, false},
+		{Trigger{On: "notice", From: "parcel"}, true},
+		{Trigger{On: "notice_removed"}, false},
+		{Trigger{On: "screen", State: "locked"}, false},
 	} {
 		if c.when.hears(notice) != c.want {
 			t.Errorf("when %d hears the notice: %v; want %v", i, !c.want, c.want)
 		}
 	}
-	car := When{On: "bluetooth", State: "connected", Name: "car"}
+	if !(Trigger{On: "notice", From: "mom"}).hears(Event{"kind": "notice", "from": "Mom", "title": "Family"}) {
+		t.Error("a notice's sender isn't heard")
+	}
+	car := Trigger{On: "bluetooth", State: "connected", Name: "car"}
 	if !car.hears(Event{"kind": "bluetooth", "state": "connected", "name": "My Car"}) || car.hears(Event{"kind": "bluetooth", "state": "gone", "name": "My Car"}) {
 		t.Error("a Bluetooth trigger hears the wrong state or name")
 	}
@@ -99,7 +109,7 @@ func TestThink(t *testing.T) {
 	asked := make(chan string, 2)
 	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Hears: []string{"screen"}, Tell: func(string, any) {},
 		Think: func(_ context.Context, text string) error { asked <- text; return nil }}
-	text := Text{Name: "lock-note", Title: "Lock note", About: "Notes when I lock.", When: When{On: "screen", State: "locked"}, Prompt: "Tell me the time."}
+	text := Text{Name: "lock-note", Title: "Lock note", About: "Notes when I lock.", When: []Trigger{{On: "screen", State: "locked"}}, Prompt: "Tell me the time."}
 	if err := p.Write(text); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +153,7 @@ func TestDue(t *testing.T) {
 func TestWriteTurnsOff(t *testing.T) {
 	var told int
 	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tell: func(string, any) { told++ }}
-	text := Text{Name: "evening-ring", Title: "Evening ring", About: "Rings at 9.", When: When{At: "0 21 * * *"}, Code: "1"}
+	text := Text{Name: "evening-ring", Title: "Evening ring", About: "Rings at 9.", When: []Trigger{{At: "0 21 * * *"}}, Code: "1"}
 	if err := p.Write(text); err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +277,10 @@ func TestLimitsIn(t *testing.T) {
 		t.Error("the person's message has limits")
 	}
 	p := &Plugins{}
-	if p.Guard(said, "run_command", nil) == nil || p.Guard("Ring my phone.", "run_command", nil) != nil {
+	if _, err := p.Guard(said, "run_command", nil); err == nil {
+		t.Error("a plugin's turn runs a command")
+	}
+	if _, err := p.Guard("Ring my phone.", "run_command", nil); err != nil {
 		t.Error("Guard limits the wrong chat")
 	}
 }
@@ -283,7 +296,7 @@ func TestHop(t *testing.T) {
 	if p.hopNow() != mostHop+1 {
 		t.Errorf("hop is %d after a call at %d", p.hopNow(), mostHop)
 	}
-	text := Text{Name: "lock", Title: "Lock", About: "Runs on lock.", When: When{On: "screen", State: "locked"}, Tools: []string{"ring"}, Code: "1"}
+	text := Text{Name: "lock", Title: "Lock", About: "Runs on lock.", When: []Trigger{{On: "screen", State: "locked"}}, Tools: []string{"ring"}, Code: "1"}
 	if err := p.Write(text); err != nil {
 		t.Fatal(err)
 	}
@@ -292,5 +305,51 @@ func TestHop(t *testing.T) {
 	got, _ := p.Get(text.Name)
 	if !strings.Contains(got.Problem, "loop") {
 		t.Errorf("a long chain ran, with problem %q", got.Problem)
+	}
+}
+
+// A plugin's notice tells the app whose it is, and the person's answer to it
+// sets off that plugin's reply trigger.
+func TestNotify(t *testing.T) {
+	posted := make(chan Notice, 1)
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: fakeTools(t), Tell: func(event string, body any) {
+		if event == "notify" {
+			posted <- body.(Notice)
+		}
+	}}
+	text := Text{Name: "drink-water", Title: "Drink water", About: "Reminds me every 2 hours.", When: []Trigger{{At: "0 */2 * * *"}, {On: "reply"}}, Tools: []string{"notify", "ring"},
+		Code: `if (event.kind === "reply") { if (event.button === "Done") xenon.call("ring", {}) } else xenon.call("notify", {title: "Drink water", text: "Time for a glass.", buttons: ["Done"]})`}
+	if err := p.Write(text); err != nil {
+		t.Fatal(err)
+	}
+	p.SetOn(text.Name, true)
+	p.RunNow(t.Context(), text.Name)
+	n := <-posted
+	if n.Plugin != text.Name || n.ID == "" || !slices.Equal(n.Buttons, []string{"Done"}) {
+		t.Fatalf("posted %+v", n)
+	}
+	waitRun(p, text.Name)
+	if err := p.Answer(t.Context(), Answer{Plugin: text.Name, Notice: n.ID, Button: "Done"}); err != nil {
+		t.Fatal(err)
+	}
+	waitRun(p, text.Name)
+	if got, _ := p.Get(text.Name); got.Problem != "" {
+		t.Errorf("the reply failed with %q", got.Problem)
+	}
+	if _, err := p.Notify("", Notice{Title: "x", Buttons: []string{"a", "b", "c", "d"}}); err == nil {
+		t.Error("a notice with 4 buttons posts")
+	}
+}
+
+// waitRun waits for the run of name under way to end.
+func waitRun(p *Plugins, name string) {
+	for {
+		p.live.Lock()
+		running := p.running[name]
+		p.live.Unlock()
+		if !running {
+			return
+		}
+		time.Sleep(time.Millisecond)
 	}
 }

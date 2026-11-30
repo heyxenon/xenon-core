@@ -27,13 +27,18 @@ var nameRule = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 // Text is a plugin as the model writes it: code, or a prompt for a
 // plugin that thinks.
 type Text struct {
-	Name   string   `json:"name"`
-	Title  string   `json:"title"`
-	About  string   `json:"about"` // one sentence in the person's words
-	When   When     `json:"when"`
-	Tools  []string `json:"tools,omitempty"` // the only tools it may use
-	Code   string   `json:"code,omitempty"`
-	Prompt string   `json:"prompt,omitempty"` // what the model does each time, in the person's words
+	Name   string    `json:"name"`
+	Title  string    `json:"title"`
+	About  string    `json:"about"`           // one sentence in the person's words
+	When   []Trigger `json:"when"`            // what sets it off, any of them
+	Tools  []string  `json:"tools,omitempty"` // the only tools it may use
+	Code   string    `json:"code,omitempty"`
+	Prompt string    `json:"prompt,omitempty"` // what the model does each time, in the person's words
+}
+
+// hears reports whether e sets plugin off.
+func (plugin Plugin) hears(e Event) bool {
+	return slices.ContainsFunc(plugin.When, func(t Trigger) bool { return t.hears(e) })
 }
 
 // Plugin is a plugin as it is kept: off until the person turns it on.
