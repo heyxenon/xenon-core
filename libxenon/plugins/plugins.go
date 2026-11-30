@@ -1,8 +1,10 @@
 // Package plugins keeps the small programs xenon writes for the person and
-// runs them on their schedules, through the device's own tools.
+// runs them when something sets them off: their code through the device's
+// own tools, or their prompt through its model.
 package plugins
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,40 +16,50 @@ import (
 	"sync"
 	"time"
 
-	"github.com/adhocore/gronx"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"tailscale.com/atomicfile"
 )
-
-// soonest is how often a plugin may run at most, so the battery lasts.
-const soonest = 15 * time.Minute
 
 // nameRule is how a plugin's name looks, so it can't reach outside the
 // plugins folder.
 var nameRule = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
-// Text is a plugin as the model writes it.
+// Text is a plugin as the model writes it: code, or a prompt for a
+// plugin that thinks.
 type Text struct {
-	Name  string   `json:"name"`
-	Title string   `json:"title"`
-	About string   `json:"about"` // one sentence in the person's words
-	When  string   `json:"when"`  // a cron line, in this device's time
-	Tools []string `json:"tools"` // the only tools its code may call
-	Code  string   `json:"code"`
+	Name   string   `json:"name"`
+	Title  string   `json:"title"`
+	About  string   `json:"about"` // one sentence in the person's words
+	When   When     `json:"when"`
+	Tools  []string `json:"tools,omitempty"` // the only tools its code may call
+	Code   string   `json:"code,omitempty"`
+	Prompt string   `json:"prompt,omitempty"` // what the model does each time, in the person's words
 }
 
 // Plugin is a plugin as it is kept: off until the person turns it on.
 type Plugin struct {
 	Text
-	On      bool   `json:"on"`
-	Problem string `json:"problem,omitempty"` // why its last run failed
+	On      bool      `json:"on"`
+	Ran     time.Time `json:"ran,omitzero"`
+	Problem string    `json:"problem,omitempty"` // why its last run failed
 }
 
 // Plugins are the plugins kept in Dir.
 type Plugins struct {
-	Dir  string
-	Zone *time.Location    // the device's time zone, which When is in
-	Tell func(string, any) // tells the app of the event "plugins"
-	mu   sync.Mutex        // one change to the files at a time
+	Dir   string
+	Zone  *time.Location    // the device's time zone, which When is in
+	Hears []string          // the events this device's app hears, such as "notice"
+	Tell  func(string, any) // tells the app of the event "plugins"
+	Tools mcp.Transport     // the device's tools, which code calls
+
+	// Think starts a chat with text, which the device's model answers.
+	Think func(ctx context.Context, text string) error
+
+	mu      sync.Mutex        // one change to the files at a time
+	live    sync.Mutex        // guards what follows
+	running map[string]bool   // by name, the plugins running now
+	power   *charge           // the power as the app last told it
+	notices map[string]string // by key, the text of each notice heard
 }
 
 // List lists the plugins by title.
@@ -71,7 +83,7 @@ func (p *Plugins) List() ([]Plugin, error) {
 // Write keeps a plugin, replacing one of the same name. It is off, since
 // the person hasn't seen this code yet.
 func (p *Plugins) Write(t Text) error {
-	if err := check(t, time.Now().In(p.Zone)); err != nil {
+	if err := check(t, time.Now().In(p.Zone), p.Hears); err != nil {
 		return err
 	}
 	p.mu.Lock()
@@ -161,39 +173,18 @@ func save(file string, plugin Plugin) error {
 }
 
 // check says what is wrong with t, in words the model can fix.
-func check(t Text, now time.Time) error {
+func check(t Text, now time.Time, hears []string) error {
 	switch {
 	case !nameRule.MatchString(t.Name):
 		return errors.New("name is lower-case words joined by hyphens, such as evening-ring.")
 	case t.Title == "" || t.About == "":
 		return errors.New("A plugin needs a title and an about.")
-	case strings.TrimSpace(t.Code) == "":
-		return errors.New("code is empty.")
+	case (strings.TrimSpace(t.Code) == "") == (strings.TrimSpace(t.Prompt) == ""):
+		return errors.New("A plugin has code, or a prompt if it thinks, not both.")
+	case t.Prompt != "" && len(t.Tools) > 0:
+		return errors.New("A plugin that thinks uses the device's tools, so it lists none.")
 	}
-	return checkWhen(t.When, now)
-}
-
-// checkWhen checks a schedule, and that its runs in the next day are
-// soonest apart.
-func checkWhen(when string, now time.Time) error {
-	if !gronx.IsValid(when) {
-		return fmt.Errorf("when is a cron line, such as \"0 8 * * 1-5\", not %q.", when)
-	}
-	next, err := gronx.NextTickAfter(when, now, false)
-	if err != nil {
-		return fmt.Errorf("when never comes: %v.", err)
-	}
-	for next.Before(now.Add(24 * time.Hour)) {
-		after, err := gronx.NextTickAfter(when, next, false)
-		if err != nil {
-			return nil
-		}
-		if after.Sub(next) < soonest {
-			return errors.New("when runs at most every 15 minutes, so the battery lasts.")
-		}
-		next = after
-	}
-	return nil
+	return checkWhen(t.When, now, hears)
 }
 
 func noPlugin(name string) error {

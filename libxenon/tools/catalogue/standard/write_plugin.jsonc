@@ -1,17 +1,32 @@
 // Runs in Go, in plugins.go.
 {
-  "description": "Write a plugin: a small JavaScript program that runs on this device on a schedule, as the person asked, and acts only through xenon.call(tool, args), which returns the tool's answer or throws. It is off until the person turns it on in Plugins, so say so. The same name replaces a plugin and turns it off.",
+  "description": "Write a plugin, which runs on this device each time something sets it off, as the person asked. It either runs code, a small JavaScript program that gets what set it off as the global event and acts only through xenon.call(tool, args), which returns the tool's answer or throws, or it thinks: each time, the model answers its prompt with this device's tools, at most once every 5 minutes. Prefer code when the ask is plain; think when it needs judgement, such as replying in the person's voice. It is off until the person turns it on in Plugins, so say so. The same name replaces a plugin and turns it off.",
   "inputSchema": {
     "type": "object",
     "properties": {
       "name": {"type": "string", "description": "Lower-case words joined by hyphens, such as evening-ring."},
       "title": {"type": "string", "description": "A short title, such as Evening ring."},
       "about": {"type": "string", "description": "One sentence in the person's words, such as Rings this phone every evening at 9."},
-      "when": {"type": "string", "description": "A cron line in this device's time, such as 0 21 * * *; at most every 15 minutes."},
-      "tools": {"type": "array", "items": {"type": "string"}, "description": "The tools the code calls, such as ring; it may call no others."},
-      "code": {"type": "string", "description": "The program, such as xenon.call(\"ring\", {});"},
+      "when": {
+        "type": "object",
+        "description": "What sets it off, one of: {at} a cron line in this device's time, at most every 15 minutes, such as {\"at\":\"0 21 * * *\"}; {on: run}, only when the person runs it; or an event this device hears, with the event code gets: {on: notice, words?} a notice from another app saying all the words (event {app, title, text}); {on: power, state: plugged|unplugged|low} ({state, percent}); {on: screen, state: locked|unlocked}; {on: place, state: enter|exit, lat, lon, metres} from 100 to 10000 metres; {on: bluetooth, state: connected|gone, name?} words in the device's name ({state, name}); {on: focus, state: on|off}, Do Not Disturb. Every event has kind, which is on, or time or run.",
+        "properties": {
+          "at": {"type": "string"},
+          "on": {"type": "string", "enum": ["run", "notice", "power", "screen", "place", "bluetooth", "focus"]},
+          "state": {"type": "string"},
+          "words": {"type": "array", "items": {"type": "string"}},
+          "name": {"type": "string"},
+          "lat": {"type": "number"},
+          "lon": {"type": "number"},
+          "metres": {"type": "number"},
+        },
+        "additionalProperties": false,
+      },
+      "tools": {"type": "array", "items": {"type": "string"}, "description": "For code: the tools it calls, such as ring; it may call no others. A plugin that thinks lists none."},
+      "code": {"type": "string", "description": "The program, such as if (event.state === \"low\") xenon.call(\"ring\", {}); empty when it thinks."},
+      "prompt": {"type": "string", "description": "For a plugin that thinks: what to do each time, in the person's words, such as Reply to Mom's messages the way I would; empty for code."},
     },
-    "required": ["name", "title", "about", "when", "tools", "code"],
+    "required": ["name", "title", "about", "when"],
     "additionalProperties": false,
   },
   "whileLocked": true,

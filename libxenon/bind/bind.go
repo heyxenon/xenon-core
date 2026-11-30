@@ -97,6 +97,7 @@ type device struct {
 	Libs  string     `json:"libs"` // where the app ships llama-server, if it does
 	Model whoAnswers `json:"model"`
 	Tools []string   `json:"tools"` // what this app runs, from the tools folder
+	Hears []string   `json:"hears"` // the events this app tells plugins of, such as "notice"
 }
 
 // New reads the app's settings, e.g.
@@ -125,7 +126,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
-	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Tell: x.send}
+	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Hears: d.Hears, Tell: x.send, Think: x.think}
 	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send})
 	if err != nil {
 		cancel()
@@ -160,13 +161,21 @@ func New(settings string, host Host) (*Xenon, error) {
 		return nil, err
 	}
 	x.startWith(d.Model)
-	go x.plugins.Run(ctx, x.tools)
+	x.plugins.Tools = x.tools
+	go x.plugins.Run(ctx)
 	x.answered = make(chan struct{})
 	go func() {
 		defer close(x.answered)
 		x.chats.Run(ctx)
 	}()
 	return x, nil
+}
+
+// think starts a chat with text, which the device's model answers as it
+// answers the person.
+func (x *Xenon) think(ctx context.Context, text string) error {
+	_, err := x.chats.Send(ctx, "", text, "")
+	return err
 }
 
 // zoneOf is the device's time zone, or the system's when Go can't read it.
@@ -376,7 +385,7 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	if do := chatCall(x.ctx, name, x.chats); do != nil {
 		return do(args)
 	}
-	if do := pluginCall(name, x.plugins); do != nil {
+	if do := pluginCall(x.ctx, name, x.plugins); do != nil {
 		return do(args)
 	}
 	x.mu.Lock()

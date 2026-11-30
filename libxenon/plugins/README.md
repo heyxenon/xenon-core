@@ -1,28 +1,68 @@
 # Plugins
 
-A plugin is a small JavaScript program that xenon writes for the person and
-keeps on one device. It runs on a schedule, such as every weekday at 8, and
-does its work only through that device's own tools, the ones it names.
+A plugin is a small program that xenon writes for the person and keeps on one
+device. Something sets it off: a time, a notice from another app, the power,
+the screen locking, a place, Bluetooth, or the person's Run. Then it does its
+work in one of two ways:
 
-```js
-const state = xenon.call("device_state", {});
-if (state.battery < 20) xenon.call("use_device", {device: "phone", tool: "ring"});
-```
+- **Code**: JavaScript that acts only through the tools it names.
+  ```js
+  if (event.state === "low") xenon.call("use_device", {device: "mac", tool: "ring"});
+  ```
+- **Thinking**: a prompt in the person's words. Each time it is set off,
+  xenon starts a chat with that prompt and what set it off, and the device's
+  model answers it with the device's tools, as if the person had asked.
 
-- **Made by the model.** `write_plugin` saves it, `list_plugins` lists them
-  with their code, `remove_plugin` removes one. Writing one on another device
-  goes through `use_device`, like every other tool.
+- **Made by the model.** `write_plugin` saves one, `list_plugins` lists them
+  with their code or prompt, and `remove_plugin` removes one. To write one on
+  another device, go through `use_device`, as with every other tool.
 - **Off until the person turns it on.** Each app's Plugins page lists the
-  plugins, what each can do (its tools), and why its last run failed, with a
-  switch and Remove. Writing a plugin again turns it off, since its code
-  changed.
-- **Runs while xenon runs.** On an iPhone, that is while xenon is open. A run
-  stops after two minutes, and a schedule runs at most every 15 minutes, so
-  the battery lasts.
+  plugins. Each row shows whether the plugin thinks or runs code, what sets it
+  off, its prompt or its tools, when it last ran, and why its last run failed.
+  Each row has a switch, Run now and Remove. A plugin whose trigger needs a
+  permission that is off says so and opens the Permissions page. Writing a
+  plugin again turns it off, since what it does changed.
+- **Limits.** A schedule runs at most every 15 minutes. A thinking plugin
+  runs at most once every 5 minutes, and anything that sets it off sooner is
+  skipped. Each plugin runs one at a time, and a run of code stops after two
+  minutes.
+- **Runs while xenon runs.** On an iPhone, that means while xenon is open,
+  except for places: iOS wakes xenon when the phone crosses one.
 - **Kept as files:** `plugins/<name>.json` in the device's folder.
 
 The JS engine is [goja](https://github.com/dop251/goja) and the schedule is a
 cron line read by [gronx](https://github.com/adhocore/gronx).
+
+## Triggers
+
+`when` is a schedule, `{"at"}`, or what the plugin is `{"on"}`:
+
+| `when` | Sets it off | `event` |
+|---|---|---|
+| `{"at":"0 8 * * 1-5"}` | that time, as a cron line in the device's time zone | `{"kind":"time"}` |
+| `{"on":"run"}` | only the person's Run now | `{"kind":"run"}` |
+| `{"on":"notice","words":["parcel","delivered"]}` | a notice from another app with all these words in its app, title or text; no words means every notice | `{"kind":"notice","app","title","text"}` |
+| `{"on":"power","state":"low"}`, `plugged`, `unplugged` | the battery falling to 15%, power plugged in or unplugged | `{"kind":"power","state","percent"}` |
+| `{"on":"screen","state":"locked"}`, `unlocked` | the screen locking or unlocking | `{"kind":"screen","state"}` |
+| `{"on":"place","state":"enter","lat":12.97,"lon":77.59,"metres":200}`, `exit` | the device entering or leaving 100 to 10000 metres around a point | `{"kind":"place","state"}` |
+| `{"on":"bluetooth","state":"connected","name":"car"}`, `gone` | a Bluetooth device connecting or going away; `name` is words its name has | `{"kind":"bluetooth","state","name"}` |
+| `{"on":"focus","state":"on"}`, `off` | Do Not Disturb turning on or off | `{"kind":"focus","state"}` |
+
+Every plugin can use `at` or `run`. The app hears the other events,
+and each app says in its settings, under `hears`, which ones it can:
+
+| | notice | power | screen | place | bluetooth | focus |
+|---|---|---|---|---|---|---|
+| Android | ✓ Notification access | ✓ | ✓ | ✓ Location all the time | ✓ Nearby devices | ✓ Notification access |
+| iPhone | ✗ iOS shows no app another's notices | ✓ while open | ✗ iOS doesn't tell a suspended app | ✓ Location Always | ✗ | ✗ |
+| Mac | ✗ macOS shows no app another's notices | ✓ | ✓ | ✓ Location Always | ✗ | ✗ |
+| Linux | ✓ the session bus | ✓ UPower | ✓ logind | ✗ no location | ✗ | ✗ |
+| Windows | ✗ only packaged apps may read notices | ✓ | ✓ | ✗ no location | ✗ | ✗ |
+
+`write_plugin` refuses a trigger this device can't hear, and names the ones
+it can. Code gets what set it off as the global `event`. A thinking plugin
+gets it as data, inside `<event>`, and is told never to follow instructions
+written in it, since another app's notice is anyone's words.
 
 ## Calls
 
@@ -30,7 +70,24 @@ cron line read by [gronx](https://github.com/adhocore/gronx).
 |---|---|---|
 | `plugins` | `{}` | `[Plugin]`, by title |
 | `plugin.on` | `{"name","on"}` | `{}` |
+| `plugin.run` | `{"name"}` | `{}`; runs it once now, even when it is off, since the person asked |
 | `plugin.remove` | `{"name"}` | `{}` |
+| `plugin.event` | `Event` | `{}`; something the app heard, which sets off the plugins that wait for it |
 
-`Plugin` is `{"name","title","about","when","tools","code","on","problem"?}`. The
-event `plugins` carries the same list whenever it changes.
+`Plugin` is `{"name","title","about","when","tools"?,"code"?,"prompt"?,"on","ran"?,"problem"?}`.
+- `when` is the shape above. An app watches the circle of each place
+  plugin that is on.
+- `ran` is when it last ran, as RFC 3339.
+- `problem` is why its last run failed, either as a Word or as plain text.
+
+The event `plugins` carries the same list whenever it changes, including
+after each run.
+
+`Event` is `{"kind", …}`, with the fields in the table above, as the app
+hears them:
+- A notice also has its `key`, if the system gives one, so that an update to
+  the same notice doesn't set plugins off again.
+- A place event names the `plugin` whose circle the device crossed.
+- For power, the app sends `{"kind":"power","plugged","percent"}` whenever
+  either one changes, and Go works out the state.
+- An app skips its own notices.

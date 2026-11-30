@@ -13,25 +13,113 @@ import (
 var morning = time.Date(2026, 11, 29, 7, 30, 0, 0, time.UTC)
 
 func TestCheck(t *testing.T) {
-	ok := Text{Name: "evening-ring", Title: "Evening ring", About: "Rings at 9.", When: "0 21 * * *", Code: "1"}
-	if err := check(ok, morning); err != nil {
+	ok := Text{Name: "evening-ring", Title: "Evening ring", About: "Rings at 9.", When: When{At: "0 21 * * *"}, Code: "1"}
+	if err := check(ok, morning, nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, when := range []string{"", "every day", "*/5 * * * *", "0,5 8 * * *"} {
-		t.Run(when, func(t *testing.T) {
-			bad := ok
-			bad.When = when
-			if check(bad, morning) == nil {
-				t.Errorf("%q passes", when)
-			}
-		})
+	for i, when := range []When{{}, {At: "every day"}, {At: "*/5 * * * *"}, {At: "0,5 8 * * *"}, {At: "0 8 * * *", On: "run"},
+		{On: "notice"}, {On: "screen", State: "dim"}, {On: "place", State: "enter", Lat: 12.9, Lon: 77.5, Metres: 50}} {
+		bad := ok
+		bad.When = when
+		if check(bad, morning, []string{"screen", "place"}) == nil {
+			t.Errorf("when %d, %+v, passes", i, when)
+		}
 	}
 	for _, name := range []string{"", "../x", "Evening", "a/b"} {
 		bad := ok
 		bad.Name = name
-		if check(bad, morning) == nil {
+		if check(bad, morning, nil) == nil {
 			t.Errorf("the name %q passes", name)
 		}
+	}
+	thinks := ok
+	thinks.Code, thinks.Prompt = "", "Ring me."
+	if err := check(thinks, morning, nil); err != nil {
+		t.Errorf("a plugin that thinks fails with %v", err)
+	}
+	thinks.Code = "1"
+	if check(thinks, morning, nil) == nil {
+		t.Error("a plugin with code and a prompt passes")
+	}
+}
+
+func TestHears(t *testing.T) {
+	notice := Event{"kind": "notice", "app": "Amazon", "title": "Parcel", "text": "Your parcel was delivered!"}
+	for i, c := range []struct {
+		when When
+		want bool
+	}{
+		{When{On: "notice"}, true},
+		{When{On: "notice", Words: []string{"Parcel", "delivered"}}, true},
+		{When{On: "notice", Words: []string{"amazon"}}, true},
+		{When{On: "notice", Words: []string{"delivered", "today"}}, false},
+		{When{On: "screen", State: "locked"}, false},
+	} {
+		if c.when.hears(notice) != c.want {
+			t.Errorf("when %d hears the notice: %v; want %v", i, !c.want, c.want)
+		}
+	}
+	car := When{On: "bluetooth", State: "connected", Name: "car"}
+	if !car.hears(Event{"kind": "bluetooth", "state": "connected", "name": "My Car"}) || car.hears(Event{"kind": "bluetooth", "state": "gone", "name": "My Car"}) {
+		t.Error("a Bluetooth trigger hears the wrong state or name")
+	}
+}
+
+// Power sets plugins off only as it changes, and a notice Android tells
+// again only once.
+func TestHeard(t *testing.T) {
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Hears: []string{"power", "notice"}, Tell: func(string, any) {}}
+	power := func(plugged bool, percent float64) []Event {
+		return p.powerChanges(Event{"kind": "power", "plugged": plugged, "percent": percent})
+	}
+	if got := power(false, 20); got != nil {
+		t.Errorf("the first power told is a change: %v", got)
+	}
+	if got := power(false, 15); len(got) != 1 || got[0]["state"] != "low" {
+		t.Errorf("falling to 15%% gives %v", got)
+	}
+	if got := power(true, 14); len(got) != 1 || got[0]["state"] != "plugged" {
+		t.Errorf("plugging in gives %v", got)
+	}
+	notice := Event{"kind": "notice", "key": "k", "text": "hi"}
+	if p.again(notice) || !p.again(notice) {
+		t.Error("a notice told twice isn't heard once")
+	}
+}
+
+// A plugin that thinks asks the model with what set it off, and not again
+// within thinkSoonest unless the person asks.
+func TestThink(t *testing.T) {
+	asked := make(chan string, 2)
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Hears: []string{"screen"}, Tell: func(string, any) {},
+		Think: func(_ context.Context, text string) error { asked <- text; return nil }}
+	text := Text{Name: "lock-note", Title: "Lock note", About: "Notes when I lock.", When: When{On: "screen", State: "locked"}, Prompt: "Tell me the time."}
+	if err := p.Write(text); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetOn(text.Name, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Heard(t.Context(), Event{"kind": "screen", "state": "locked"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-asked; !strings.HasPrefix(got, "Lock note\n") || !strings.Contains(got, `"state":"locked"`) || !strings.Contains(got, "Tell me the time.") {
+		t.Errorf("asked %q", got)
+	}
+	ran := func() bool {
+		list, _ := p.List()
+		return !list[0].Ran.IsZero()
+	}
+	for !ran() {
+		time.Sleep(time.Millisecond)
+	}
+	p.Heard(t.Context(), Event{"kind": "screen", "state": "locked"})
+	if err := p.RunNow(t.Context(), text.Name); err != nil {
+		t.Fatal(err)
+	}
+	<-asked
+	if len(asked) != 0 {
+		t.Error("it thought again within thinkSoonest")
 	}
 }
 
@@ -49,7 +137,7 @@ func TestDue(t *testing.T) {
 func TestWriteTurnsOff(t *testing.T) {
 	var told int
 	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tell: func(string, any) { told++ }}
-	text := Text{Name: "evening-ring", Title: "Evening ring", About: "Rings at 9.", When: "0 21 * * *", Code: "1"}
+	text := Text{Name: "evening-ring", Title: "Evening ring", About: "Rings at 9.", When: When{At: "0 21 * * *"}, Code: "1"}
 	if err := p.Write(text); err != nil {
 		t.Fatal(err)
 	}
@@ -81,12 +169,13 @@ func TestRun(t *testing.T) {
 	plugin := Plugin{Text: Text{Title: "Evening ring", Tools: []string{"ring"}}}
 	for code, want := range map[string]string{
 		`if (xenon.call("ring", {}).rang !== true) throw new Error("no ring")`: "",
-		`xenon.call("tap", {})`:   "tap isn't one of the tools Evening ring may use.",
-		`throw new Error("late")`: "Error: late",
+		`xenon.call("tap", {})`:                                 "tap isn't one of the tools Evening ring may use.",
+		`throw new Error("late")`:                               "Error: late",
+		`if (event.kind !== "run") throw new Error(event.kind)`: "",
 	} {
 		plugin.Code = code
 		got := ""
-		if err := run(t.Context(), tools, plugin); err != nil {
+		if err := run(t.Context(), tools, plugin, Event{"kind": "run"}); err != nil {
 			got = err.Error()
 		}
 		if got != want {
@@ -98,7 +187,7 @@ func TestRun(t *testing.T) {
 func TestRunStops(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
-	err := run(ctx, fakeTools(t), Plugin{Text: Text{Code: "for (;;) {}"}})
+	err := run(ctx, fakeTools(t), Plugin{Text: Text{Code: "for (;;) {}"}}, Event{})
 	if err == nil || !strings.HasPrefix(err.Error(), "Stopped") {
 		t.Errorf("an endless run ended with %v", err)
 	}
