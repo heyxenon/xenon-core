@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -43,15 +44,21 @@ func storageOf(data []byte) (storage, error) {
 	if err := json.Unmarshal(data, &kept); err != nil {
 		return storage{}, errors.New(word("plugins.storage_reset", nil))
 	}
+	if kept == nil {
+		return storage{}, nil // the file said null
+	}
 	return kept, nil
 }
 
-// saveStorage keeps what a run left in storage, unless the plugin was
-// removed meanwhile.
-func (p *Plugins) saveStorage(name string, kept storage) error {
+// saveStorage keeps what a run left in storage, unless it is what the run
+// read, as read, or the plugin was removed meanwhile.
+func (p *Plugins) saveStorage(name string, kept storage, read []byte) error {
 	data, err := json.Marshal(kept)
 	if err != nil {
 		return errors.New(word("plugins.storage_not_json", nil))
+	}
+	if bytes.Equal(data, read) || read == nil && len(kept) == 0 {
+		return nil
 	}
 	if len(data) > storageMost {
 		return errors.New(word("plugins.storage_too_big", words.Args{"mb": storageMost >> 20}))
@@ -60,7 +67,7 @@ func (p *Plugins) saveStorage(name string, kept storage) error {
 	if err != nil {
 		return err
 	}
-	p.mu.Lock()
+	p.mu.Lock() // as Remove does, so a plugin removed meanwhile stays gone
 	defer p.mu.Unlock()
 	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
 		return nil

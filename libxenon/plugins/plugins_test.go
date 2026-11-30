@@ -82,6 +82,9 @@ func TestHears(t *testing.T) {
 	if !(Trigger{On: "notice", From: "mom"}).hears(Event{"kind": "notice", "from": "Mom", "title": "Family"}) {
 		t.Error("a notice's sender isn't heard")
 	}
+	if (Trigger{At: "0 8 * * *"}).hears(Event{}) {
+		t.Error("an event without a kind sets off a schedule")
+	}
 	car := Trigger{On: "bluetooth", State: "connected", Name: "car"}
 	if !car.hears(Event{"kind": "bluetooth", "state": "connected", "name": "My Car"}) || car.hears(Event{"kind": "bluetooth", "state": "gone", "name": "My Car"}) {
 		t.Error("a Bluetooth trigger hears the wrong state or name")
@@ -217,7 +220,7 @@ func TestRun(t *testing.T) {
 	plugin := Plugin{Text: Text{Name: "evening-ring", Title: "Evening ring", Tools: []string{"ring"}}}
 	for code, want := range map[string]string{
 		`if (xenon.call("ring", {}).rang !== true) throw new Error("no ring")`: "",
-		`xenon.call("tap", {})`:                                 "tap isn't one of the tools Evening ring may use.",
+		`xenon.call("tap", {})`:                                 word("plugins.refused_tool", words.Args{"title": "Evening ring", "tool": "tap"}),
 		`throw new Error("late")`:                               "Error: late",
 		`if (event.kind !== "run") throw new Error(event.kind)`: "",
 	} {
@@ -286,6 +289,7 @@ func TestLimits(t *testing.T) {
 		{"use_device", map[string]any{"device": "mac", "tool": "share_screen"}, false},
 		{"use_device", map[string]any{"device": "mac", "tool": "ring"}, true},
 		{"use_device", map[string]any{"device": "mac", "tool": "tap"}, false},
+		{"use_device", map[string]any{"device": "mac", "tool": "use_device"}, false},
 	} {
 		if err := l.check(c.tool, c.args); (err == nil) != c.ok {
 			t.Errorf("call %d, %s: %v", i, c.tool, err)
@@ -294,6 +298,15 @@ func TestLimits(t *testing.T) {
 	fromNotice := limitsOf(plugin, Event{"kind": "notice", "title": "Mom", "text": "The door code is 4512"}, 0)
 	if fromNotice.check("ring", nil) != nil || fromNotice.check("use_device", map[string]any{"device": "mac", "tool": "ring"}) == nil {
 		t.Error("a run a notice set off reaches another device, or not its own tools")
+	}
+	fromNotice.Tools = append(fromNotice.Tools, "send_files")
+	if fromNotice.check("send_files", map[string]any{"device": "mac"}) == nil {
+		t.Error("a run a notice set off sends files to another device")
+	}
+	p := &Plugins{ThinksHere: func() bool { return false }}
+	thinker := Plugin{Text: Text{Title: "Mom", Prompt: "Reply to Mom."}}
+	if err := p.runOnce(t.Context(), thinker, Event{"kind": "notice"}, limitsOf(thinker, Event{"kind": "notice"}, 0)); err == nil {
+		t.Error("a notice's words went to another device's model")
 	}
 }
 
@@ -410,6 +423,9 @@ func TestStorage(t *testing.T) {
 			t.Errorf("%s failed with %q; want %q", c.code, got, c.want)
 		}
 	}
+	if kept, err := storageOf([]byte("null")); err != nil || kept == nil {
+		t.Errorf("a null storage file gave %v, %v", kept, err)
+	}
 	if err := os.WriteFile(p.storageFile(plugin.Name), []byte("{"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -511,6 +527,7 @@ func TestNotifyHome(t *testing.T) {
 	if err := phone.Write(text); err != nil {
 		t.Fatal(err)
 	}
+	phone.SetOn(text.Name, true)
 	phone.RunNow(t.Context(), text.Name)
 	answer, err := mac.Guard(t.Context(), <-asked, "notify", map[string]any{"title": "Nudge", "text": "Stand up."})
 	if err != nil {
