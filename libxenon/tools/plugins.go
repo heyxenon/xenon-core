@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"slices"
 	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -45,14 +44,25 @@ func (d Device) timeKeeper(ctx context.Context) string {
 	if err != nil {
 		return ""
 	}
-	for _, kinds := range [][]network.Platform{{network.Android}, {network.MacOS, network.Windows, network.Linux}} {
-		for _, p := range peers {
-			if p.Online && slices.Contains(kinds, p.State.Platform) {
-				return p.Name
-			}
+	keeper, best := "", 0
+	for _, p := range peers {
+		if p.Online && keepsTime(p.State.Platform) > best {
+			keeper, best = p.Name, keepsTime(p.State.Platform)
 		}
 	}
-	return ""
+	return keeper
+}
+
+// keepsTime ranks how well a platform keeps a schedule: an Android phone,
+// always with the person, before a computer, and 0 for one that can't.
+func keepsTime(platform network.Platform) int {
+	switch platform {
+	case network.Android:
+		return 2
+	case network.MacOS, network.Windows, network.Linux:
+		return 1
+	}
+	return 0
 }
 
 // writeOn writes a plugin on keeper with its own write_plugin, and removes

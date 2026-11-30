@@ -176,7 +176,8 @@ func waitRan(told <-chan []Plugin, since time.Time) time.Time {
 }
 
 // A plugin's next schedule is the soonest of its own, and the app hears of
-// the next of all only when it changes, as null once none is on.
+// the next of all first and then only when it changes, as null once none is
+// on.
 func TestNext(t *testing.T) {
 	at8 := time.Date(2026, 11, 29, 8, 0, 0, 0, time.UTC)
 	plugin := Plugin{Text: Text{When: []Trigger{{On: "reply"}, {At: "0 9 * * *"}, {At: "0 8 * * *"}}}, On: true}
@@ -189,7 +190,7 @@ func TestNext(t *testing.T) {
 	p.tellNext([]Plugin{plugin}, at8.Add(-time.Minute))
 	plugin.On = false
 	p.tellNext([]Plugin{plugin}, at8.Add(-time.Minute))
-	if len(told) != 2 || told[0] != at8 || told[1] != nil {
+	if first, _ := told[0].(time.Time); len(told) != 2 || !first.Equal(at8) || told[1] != nil {
 		t.Errorf("told %v", told)
 	}
 }

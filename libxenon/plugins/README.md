@@ -50,7 +50,8 @@ names, without AI or with it:
   on the iPhone goes. It runs there, with that device's tools, and reaches
   the iPhone through `use_device`.
 - **On time.** Go looks for schedules every minute while it runs, and when
-  it starts, back 2 minutes. Android sleeps in Doze, so the app also sets an
+  it starts, back to when each plugin last ran, so a schedule it slept
+  through still runs once. Android sleeps in Doze, so the app also sets an
   exact alarm for `plugins.next` and calls `plugins.due` when it rings,
   starting Go if it must. A run more than 2 minutes after its time is kept
   as late.
@@ -184,8 +185,8 @@ says why it was late or didn't run as it should, as a Word, or as what its
 code threw.
 
 The event `plugins.next` is `{"at"}`, when the next schedule of a plugin
-that is on comes, as RFC 3339, or `null` when none does. It comes whenever
-that changes.
+that is on comes, as RFC 3339, or `null` when none does. It comes when Go
+starts, so an alarm left from before is dropped, and whenever it changes.
 
 `Plugin` is `{"name","title","about","when","tools"?,"code"?,"prompt"?,"on","ran"?,"problem"?}`.
 - `when` is the list above. An app watches the circle of each place

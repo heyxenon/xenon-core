@@ -64,23 +64,27 @@ func (p *Plugins) Run(ctx context.Context) {
 }
 
 // Due starts each plugin that is on and came due since Due last looked,
-// late if Go slept through its time, and tells the app when the next is
-// due. Go just started looks back lateAfter, since the app's alarm may have
-// started it for a schedule.
+// or, right after Go starts, since the plugin last ran, so a schedule Go
+// slept through still runs, late, and none runs twice. It tells the app
+// when the next is due.
 func (p *Plugins) Due(ctx context.Context) {
 	now := time.Now().In(p.Zone)
-	p.live.Lock()
-	since := p.looked
-	p.looked = now
-	p.live.Unlock()
-	if since.IsZero() {
-		since = now.Add(-lateAfter)
-	}
 	list, err := p.List()
 	if err != nil {
 		return
 	}
+	p.live.Lock()
+	looked := p.looked
+	p.looked = now
+	p.live.Unlock()
 	for _, plugin := range list {
+		since := looked
+		if plugin.Ran.After(since) {
+			since = plugin.Ran
+		}
+		if since.IsZero() {
+			continue // never ran, and Go just started: nothing was missed
+		}
 		if at := plugin.nextTick(since); plugin.On && !at.IsZero() && !at.After(now) {
 			p.start(ctx, plugin, trigger{Event: Event{"kind": "time"}, Late: now.Sub(at) > lateAfter})
 		}
@@ -104,7 +108,8 @@ func (plugin Plugin) nextTick(from time.Time) time.Time {
 }
 
 // tellNext tells the app as plugins.next when the next schedule of a plugin
-// that is on comes, null when none does, each time that changes.
+// that is on comes, null when none does, each time that changes. The first
+// time it always tells, so the app drops an alarm left from before.
 func (p *Plugins) tellNext(list []Plugin, now time.Time) {
 	var next time.Time
 	for _, plugin := range list {
@@ -113,17 +118,17 @@ func (p *Plugins) tellNext(list []Plugin, now time.Time) {
 		}
 	}
 	p.live.Lock()
-	changed := !next.Equal(p.next)
-	p.next = next
+	changed := !p.toldNext || !next.Equal(p.next)
+	p.next, p.toldNext = next, true
 	p.live.Unlock()
 	if !changed {
 		return
 	}
-	if next.IsZero() {
-		p.Tell("plugins.next", map[string]any{"at": nil})
-		return
+	var at any // null when no schedule comes
+	if !next.IsZero() {
+		at = next
 	}
-	p.Tell("plugins.next", map[string]any{"at": next})
+	p.Tell("plugins.next", map[string]any{"at": at})
 }
 
 // Heard starts each plugin that is on and waits for e.
