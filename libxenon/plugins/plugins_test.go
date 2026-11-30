@@ -528,7 +528,8 @@ func TestNotifyHome(t *testing.T) {
 // the chain, so the fifth plugin of a chain doesn't run.
 func TestSignal(t *testing.T) {
 	tools, _ := fakeTools(t)
-	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Tell: func(string, any) {}}
+	told := make(chan []Plugin, 100)
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Tell: tellTo(told)}
 	for i := range 5 {
 		name := fmt.Sprintf("step-%d", i)
 		text := Text{Name: name, Title: name, About: "Passes it on.", When: []Trigger{{On: "signal", Name: name}}, Tools: []string{"signal"},
@@ -541,9 +542,7 @@ func TestSignal(t *testing.T) {
 	if err := p.Hear(t.Context(), Signal{Name: "step-0", From: "Shortcuts"}); err != nil {
 		t.Fatal(err)
 	}
-	for i := range 5 {
-		waitRun(p, fmt.Sprintf("step-%d", i))
-	}
+	settled(p, told)
 	for i, want := range []string{"ran", "ran", "ran", "ran", "refused"} {
 		runs, _ := p.Runs(fmt.Sprintf("step-%d", i))
 		if len(runs) != 1 || runs[0].Outcome != want {
@@ -559,7 +558,8 @@ func TestSignal(t *testing.T) {
 // the signal sets off can't send them on to another device.
 func TestSignalKeepsPrivate(t *testing.T) {
 	tools, _ := fakeTools(t)
-	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Hears: []string{"notice"}, Tell: func(string, any) {}}
+	told := make(chan []Plugin, 100)
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Hears: []string{"notice"}, Tell: tellTo(told)}
 	for _, text := range []Text{
 		{Name: "pass", Title: "Pass", About: "Passes notices on.", When: []Trigger{{On: "notice"}}, Tools: []string{"signal"},
 			Code: `xenon.signal("forward", {text: event.text})`},
@@ -572,8 +572,7 @@ func TestSignalKeepsPrivate(t *testing.T) {
 		p.SetOn(text.Name, true)
 	}
 	p.Heard(t.Context(), Event{"kind": "notice", "app": "Bank", "title": "Bank", "text": "Your code is 845512"})
-	waitRun(p, "pass")
-	waitRun(p, "forward")
+	settled(p, told)
 	runs, _ := p.Runs("forward")
 	if len(runs) != 1 || runs[0].Outcome != outcomeFailed || !strings.Contains(runs[0].Why, "never what a notice said") {
 		t.Errorf("the forward ran %+v", runs)
