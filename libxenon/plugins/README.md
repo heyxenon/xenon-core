@@ -1,5 +1,9 @@
 # Plugins
 
+Plugins listen to triggers and do something, either with AI or without AI.
+Each has a trigger, `when`; an action, code without AI or a prompt with AI;
+and the tools that action may use.
+
 A plugin is a small program that xenon writes for the person and keeps on one
 device. Something sets it off: a time, a notice from another app, the power,
 the screen locking, a place, Bluetooth, or the person's Run. Then it does its
