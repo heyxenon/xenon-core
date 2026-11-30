@@ -5,7 +5,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/heyxenon/xenon/libxenon/internal/plugins"
+	"github.com/heyxenon/xenon/libxenon/plugins"
 )
 
 type pluginList struct {

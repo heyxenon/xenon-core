@@ -1,7 +1,7 @@
 package bind
 
 import (
-	"github.com/heyxenon/xenon/libxenon/internal/plugins"
+	"github.com/heyxenon/xenon/libxenon/plugins"
 )
 
 // pluginCall is the plugins call named name, or nil if there's none.

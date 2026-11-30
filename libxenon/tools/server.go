@@ -23,9 +23,9 @@ import (
 	"github.com/tailscale/hujson"
 
 	"github.com/heyxenon/xenon/libxenon/files"
-	"github.com/heyxenon/xenon/libxenon/internal/plugins"
 	"github.com/heyxenon/xenon/libxenon/internal/wait"
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/plugins"
 )
 
 //go:embed catalogue/*/*.jsonc
