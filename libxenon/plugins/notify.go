@@ -33,7 +33,7 @@ type Answer struct {
 // Notify posts n for plugin, or for nobody when plugin is "", and answers
 // {"notice": its ID}.
 func (p *Plugins) Notify(plugin string, n Notice) (map[string]any, error) {
-	if err := checkNotice(n); err != nil {
+	if err := checkNotice(n, p.NoticeReply); err != nil {
 		return nil, err
 	}
 	n.ID, n.Plugin = rand.Text(), plugin
@@ -54,8 +54,12 @@ func (p *Plugins) notifyFor(plugin string, args map[string]any) (map[string]any,
 	return p.Notify(plugin, n)
 }
 
-func checkNotice(n Notice) error {
+// checkNotice says what is wrong with n, in words the model can fix, on a
+// device whose notices can show a reply box when reply is true.
+func checkNotice(n Notice, reply bool) error {
 	switch {
+	case n.Reply != "" && !reply:
+		return errors.New("This device's notices can't show a reply box, so leave reply out and use buttons.")
 	case strings.TrimSpace(n.Title) == "" && strings.TrimSpace(n.Text) == "":
 		return errors.New("A notice needs a title or text.")
 	case len(n.Buttons) > mostButtons:
