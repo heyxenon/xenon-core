@@ -69,6 +69,9 @@ type Xenon struct {
 	plugins  *plugins.Plugins
 	thinking thinking.Config // xenon.json's, which every model's agent starts from
 	zone     string          // the device's time zone, e.g. "Asia/Kolkata"
+	dir      string          // the device's folder, where local models are kept
+	libs     string          // where the app ships llama-server, if it does
+	local    localModel      // the model this device runs, if it runs one
 
 	mu       sync.Mutex
 	net      *network.Node   // nil until Start joins
@@ -91,6 +94,7 @@ type device struct {
 	Hostname string `json:"hostname"`
 	network.State
 	Zone  string     `json:"zone"`
+	Libs  string     `json:"libs"` // where the app ships llama-server, if it does
 	Model whoAnswers `json:"model"`
 	Tools []string   `json:"tools"` // what this app runs, from the tools folder
 }
@@ -116,7 +120,7 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
+	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
 	x.accounts = providers.Open(c.Accounts, host, func(s providers.Status) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
@@ -176,16 +180,25 @@ func zoneOf(name string) *time.Location {
 
 // newAgent is an agent that answers with m.
 func (x *Xenon) newAgent(m thinking.Model) (*thinking.Agent, error) {
-	zone, err := time.LoadLocation(x.zone)
+	c, err := x.agentConfig(m)
 	if err != nil {
 		return nil, err
+	}
+	return thinking.New(c)
+}
+
+// agentConfig is the config of an agent that answers with m.
+func (x *Xenon) agentConfig(m thinking.Model) (thinking.Config, error) {
+	zone, err := time.LoadLocation(x.zone)
+	if err != nil {
+		return thinking.Config{}, err
 	}
 	c := x.thinking
 	c.Chats, c.Zone, c.Model, c.Accounts = x.chats.Service(), zone, m, x.thinkingAccounts()
 	c.Tools = ownTools{x}
 	c.EssentialTools = tools.Names(tools.Essential)
 	c.StandardTools = tools.Names(tools.Essential, tools.Standard)
-	return thinking.New(c)
+	return c, nil
 }
 
 // SetBuddy says whether this device can be another device's Bluetooth
@@ -296,6 +309,7 @@ func (x *Xenon) Start() error {
 func (x *Xenon) Stop() {
 	x.cancel()
 	<-x.answered // chats.db stays open until the running turn has ended
+	x.closeLocal()
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.net != nil {
@@ -333,6 +347,12 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return x.sources()
 	case "source.remove":
 		return x.removeSource(args)
+	case "start_model":
+		return x.startModel()
+	case "stop_model":
+		return x.stopModel()
+	case "model_ended": // iPhone: {"why":"…"}, once the app's llama-server ended
+		return x.modelEnded(args)
 	case "accounts":
 		return x.accountList()
 	case "account.signIn": // {"provider":"chatgpt"}; can take minutes

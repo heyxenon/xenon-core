@@ -30,7 +30,8 @@
     "try_again": "Try again",
     "turn_on": "Turn on",
     "why": "Why?",
-    "remove": "Remove"
+    "remove": "Remove",
+    "start": "Start"
   },
   "join": {
     "about_computer": "Ask, and xenon does it on your computer.",
@@ -317,7 +318,24 @@
     "answers": "{device} answers",
     "add": "Add",
     "add_model": "Add a model",
-    "another_device": "Another device"
+    "another_device": "Another device",
+    "closed_for_memory": "The system closed the model to free memory. If it happens again, pick a smaller model.",
+    "crashed": "The model crashed.",
+    "ended": "The model ended by itself.",
+    "never_answered": "The model kept loading and never answered.",
+    "window_unknown": "The model started but didn't say how much it holds.",
+    "no_room": "This device doesn't have enough memory for this model. Pick a smaller one.",
+    "no_llama": "This version of xenon can't run models on this device.",
+    "not_on_hf": "{model} isn't a model on Hugging Face, like owner/name:Q4_0.",
+    "no_quant": "{repo} has no {quant} model on Hugging Face.",
+    "no_files": "The model on this device is missing its files.",
+    "damaged": "{file} came down damaged. Try again.",
+    "download_failed": "Couldn't download the model: {why}",
+    "stopped": "The model on this device is stopped. Start it to ask.",
+    "starting": "Starting the model…",
+    "downloading": "Downloading the model… {percent}%",
+    "didnt_start": "The model didn't start: {why}",
+    "on_this_computer": "On this computer"
   },
   "chat": {
     "actions": "Rename or delete",
@@ -349,6 +367,7 @@
     "list_failed": "Couldn't load the chats: {why}",
     "messages": "Messages",
     "model_silent": "The model stopped answering.",
+    "model_gone": "The model on this device stopped before it finished answering.",
     "new": "New chat",
     "new_shortcut": "New chat (Ctrl+N)",
     "no_runner": "Couldn't find this chat's device. Send again.",

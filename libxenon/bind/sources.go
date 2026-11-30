@@ -7,35 +7,43 @@ import (
 
 	"charm.land/catwalk/v3/pkg/catwalk"
 
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/providers"
 	"github.com/heyxenon/xenon/libxenon/thinking"
+	"github.com/heyxenon/xenon/libxenon/thinking/local"
 )
 
 // source is one way this device can answer, as the Model page lists it: an
-// account signed in, a cloud provider with a saved key, or the model in use.
+// account signed in, a cloud provider with a saved key, or the model in use,
+// which may run on this device.
 type source struct {
-	ID       string `json:"id"`       // e.g. "account:chatgpt", "cloud:anthropic"
-	Kind     string `json:"kind"`     // "account" or "cloud"
+	ID       string `json:"id"`       // e.g. "account:chatgpt", "cloud:anthropic", "local:unsloth/Qwen3.5-0.8B-GGUF:Q4_0"
+	Kind     string `json:"kind"`     // "account", "cloud" or "local"
 	Provider string `json:"provider"` // as the call "model" takes it
 	Name     string `json:"name"`     // what the page shows, e.g. "Anthropic"
 	Email    string `json:"email,omitempty"`
 	Model    string `json:"model"` // the name the call "model" takes; for an account or a provider, the one in use, or ""
-	State    string `json:"state"` // "ready" or "failed"
+	State    string `json:"state"` // "ready" or "failed"; a local model also "starting" or "stopped"
 	Why      string `json:"why,omitempty"`
 	InUse    bool   `json:"inUse"`
+
+	Downloaded int `json:"downloaded,omitempty"` // the percent of a local model downloaded, while it starts
 }
 
 // have is what this device has to answer with.
 type have struct {
 	accounts []providers.Status // the accounts signed in
 	keyed    []catwalk.Provider // the cloud providers with a saved key
+	local    []catwalk.Model    // the models xenon offers to run here
 }
 
 // using is the model this device answers with, or the one it couldn't.
 type using struct {
 	model thinking.Model
-	state string // "ready" or "failed"
+	state string // "ready" or "failed"; a local model also "starting" or "stopped"
 	why   string // with "failed"
+
+	downloaded int // the percent of a local model downloaded, while it starts
 }
 
 // sourcesOf lists h in the page's order, then the model in use if none of them is it.
@@ -58,10 +66,14 @@ func sourcesOf(h have, use using) []source {
 	if inList || use.model.Name == "" {
 		return list
 	}
+	kind := "cloud"
+	if use.model.Provider == local.Provider {
+		kind = "local"
+	}
 	return append(list, source{
-		ID: "cloud:" + use.model.Name, Kind: "cloud", Provider: use.model.Provider,
-		Name: modelName(use.model.Provider, use.model.Name), Model: use.model.Name,
-		State: use.state, Why: use.why, InUse: true,
+		ID: kind + ":" + use.model.Name, Kind: kind, Provider: use.model.Provider,
+		Name: modelName(use.model.Provider, use.model.Name, h.local), Model: use.model.Name,
+		State: use.state, Why: use.why, InUse: true, Downloaded: use.downloaded,
 	})
 }
 
@@ -71,9 +83,9 @@ func uses(s source, m thinking.Model) bool {
 }
 
 // modelName is how the page names a model: its name in the list of models,
-// or else its ID.
-func modelName(provider, id string) string {
-	for _, p := range thinking.Models() {
+// with onDevice those xenon offers to run here, or else its ID.
+func modelName(provider, id string, onDevice []catwalk.Model) string {
+	for _, p := range append(thinking.Models(), catwalk.Provider{ID: local.Provider, Models: onDevice}) {
 		if string(p.ID) != provider {
 			continue
 		}
@@ -113,6 +125,7 @@ func (x *Xenon) have() have {
 			h.keyed = append(h.keyed, p)
 		}
 	}
+	h.local = x.thinking.LocalModels
 	return h
 }
 
@@ -124,8 +137,17 @@ func (x *Xenon) inUse() using {
 	if x.agentErr != nil {
 		use.state, use.why = "failed", x.agentErr.Error()
 	}
+	var said *words.Word
+	if errors.As(x.agentErr, &said) && localStates[said.Key] != "" {
+		use.state, use.why = localStates[said.Key], ""
+		use.downloaded, _ = said.Args["percent"].(int)
+	}
 	return use
 }
+
+// localStates are the states of a model on this device that doesn't
+// answer, by the word for why, but for "failed".
+var localStates = map[string]string{"model.stopped": "stopped", "model.starting": "starting", "model.downloading": "starting"}
 
 // removeSource lets go of the source {"id"}, unless it is in use.
 func (x *Xenon) removeSource(args string) (string, error) {

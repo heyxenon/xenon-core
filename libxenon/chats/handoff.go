@@ -142,18 +142,17 @@ func (c *Chats) takeOnFor(ctx context.Context, m Queued, away string) error {
 }
 
 // takeOn queues m here, so this device runs its chat: it is the chat's
-// runner already, or runner handed the chat over or is away.
+// runner already, or runner handed the chat over or is away. Without a
+// model, it says why this device has none.
 func (c *Chats) takeOn(ctx context.Context, m Queued, runner string) error {
-	if !c.canRun() {
+	if _, err := c.config.Agent(); err != nil {
 		if runner == "" || runner == c.config.Device() {
-			return errNothingAnswers
+			return err
 		}
 		return &words.Word{Key: "chat.away_nothing_answers", Args: words.Args{"device": runner}}
 	}
 	return c.queueHere(ctx, m)
 }
-
-var errNothingAnswers error = &words.Word{Key: "model.nothing_answers"}
 
 // canRun reports whether this device has a model to answer with.
 func (c *Chats) canRun() bool {

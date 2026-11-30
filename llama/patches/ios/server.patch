@@ -1,0 +1,103 @@
+diff --git a/tools/server/server.cpp b/tools/server/server.cpp
+index e022355..64de76e 100644
+--- a/tools/server/server.cpp
++++ b/tools/server/server.cpp
+@@ -42,7 +42,7 @@ static inline void signal_handler(int signal) {
+ 
+ // how the server is run; everything is on when it is the llama-server binary
+ struct server_run_opts {
+-    bool install_signal_handlers = true; // off when embedded in llama-cli, which handles them itself
++    bool install_signal_handlers = false; // the app handles its own signals
+     bool resolve_model           = true; // download / resolve -hf and docker models; off when the caller did it already
+ };
+ 
+@@ -58,6 +58,28 @@ void llama_server_terminate() {
+     }
+ }
+ 
++// the app runs one server at a time on a thread of its own and stops it by its port
++static std::mutex terminate_mutex;
++static int  serving_port        = 0;
++static bool terminate_requested = false; // a stop while the model loads isn't lost
++void llama_server_terminate_port(int port);
++void llama_server_terminate_port(int port) {
++    std::lock_guard<std::mutex> lock(terminate_mutex);
++    if (port != serving_port) {
++        return;
++    }
++    terminate_requested = true;
++    if (shutdown_handler) {
++        shutdown_handler(0);
++    }
++}
++struct terminate_scope { // the handler points into the run's locals: cleared before they go
++    ~terminate_scope() {
++        std::lock_guard<std::mutex> lock(terminate_mutex);
++        shutdown_handler = nullptr;
++    }
++};
++
+ 
+ // wrapper function that handles exceptions and logs errors
+ // this is to make sure handler_t never throws exceptions; instead, it returns an error response
+@@ -658,6 +680,7 @@ static int server_run_instance(common_params & params, server_role & role, commo
+     server_tools   tools;
+ 
+     server_http_context ctx_http;
++    terminate_scope terminate_scope_;
+     if (!ctx_http.init(params)) {
+         SRV_ERR("%s", "failed to initialize HTTP server\n");
+         return 1;
+@@ -769,12 +792,22 @@ static int server_run_instance(common_params & params, server_role & role, commo
+         notify_status(SERVER_MODEL_STATUS_LOADED, data);
+     }
+ 
+-    shutdown_handler = [&](int) {
+-        sse_stopping.store(true);
+-        mcp_mgr.shutdown();
+-        // this will unblock start_loop()
+-        ctx_server.terminate();
+-    };
++    bool stopped;
++    {
++        std::lock_guard<std::mutex> lock(terminate_mutex);
++        stopped = terminate_requested;
++        shutdown_handler = [&](int) {
++            sse_stopping.store(true);
++            mcp_mgr.shutdown();
++            // this will unblock start_loop()
++            ctx_server.terminate();
++        };
++    }
++    if (stopped) { // start_loop() would miss a terminate made before it
++        clean_up();
++        ctx_http.join();
++        return 0;
++    }
+ 
+     if (opts.install_signal_handlers) {
+         server_install_signal_handlers();
+@@ -879,6 +912,11 @@ int llama_server(int argc, char ** argv) {
+     if (!common_params_parse(argc, argv, params, LLAMA_EXAMPLE_SERVER)) {
+         return 1;
+     }
++    {
++        std::lock_guard<std::mutex> lock(terminate_mutex);
++        serving_port        = params.port;
++        terminate_requested = false;
++    }
+ 
+     SRV_INF("%s", "initializing ...\n");
+ 
+@@ -899,3 +937,11 @@ int llama_server(common_params & params, int argc, char ** argv) {
+     server_role role;
+     return server_run(params, argc, argv, role, opts);
+ }
++
++extern "C" int llama_server_c(int argc, char ** argv) {
++    return llama_server(argc, argv);
++}
++
++extern "C" void llama_server_terminate_port_c(int port) {
++    llama_server_terminate_port(port);
++}

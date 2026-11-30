@@ -2,6 +2,7 @@ package thinking
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"iter"
@@ -70,7 +71,7 @@ func answer(t *testing.T, a *Agent, m Message) (string, error) {
 
 func TestChatSurvivesRestart(t *testing.T) {
 	c := testConfig()
-	a, err := newAgent(c, &fake{}, nil, 10000)
+	a, err := newAgent(c, &fake{}, nil, 10000, persona)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +80,7 @@ func TestChatSurvivesRestart(t *testing.T) {
 	}
 
 	llm := &fake{}
-	again, err := newAgent(c, llm, nil, 10000)
+	again, err := newAgent(c, llm, nil, 10000, persona)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +97,7 @@ func TestChatSurvivesRestart(t *testing.T) {
 func TestRetryGoesByMessageID(t *testing.T) {
 	c := testConfig()
 	llm := &fake{fail: true}
-	a, err := newAgent(c, llm, nil, 10000)
+	a, err := newAgent(c, llm, nil, 10000, persona)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +162,7 @@ func TestOnlyTextStreams(t *testing.T) {
 	} {
 		c := testConfig()
 		c.Tools = phoneTools(t)
-		a, err := newAgent(c, tc.llm, nil, 100000)
+		a, err := newAgent(c, tc.llm, nil, 100000, persona)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -210,7 +211,7 @@ func TestRepliesAreStoredAfterTheyStream(t *testing.T) {
 	var log []string
 	c := testConfig()
 	c.Chats = logged{Service: c.Chats, log: &log}
-	a, err := newAgent(c, &fake{}, nil, 10000)
+	a, err := newAgent(c, &fake{}, nil, 10000, persona)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +249,7 @@ func TestAStoppedReplyKeepsItsText(t *testing.T) {
 		{context.Canceled, ""},
 	} {
 		c := testConfig()
-		a, err := newAgent(c, writer{}, nil, 10000)
+		a, err := newAgent(c, writer{}, nil, 10000, persona)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -301,7 +302,7 @@ func TestAStopAsTheReplyIsStored(t *testing.T) {
 	ctx, stop := context.WithCancelCause(t.Context())
 	c := testConfig()
 	c.Chats = stopOnReply{Service: c.Chats, stop: stop}
-	a, err := newAgent(c, &fake{}, nil, 10000)
+	a, err := newAgent(c, &fake{}, nil, 10000, persona)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,4 +334,50 @@ func (s stopOnReply) AppendEvent(ctx context.Context, chat session.Session, e *s
 		s.stop(ErrStopped)
 	}
 	return err
+}
+
+// configs answers like fake and records each request's config: its reply
+// limit in tokens, and the rest, with the system prompt and tools, in sent.
+type configs struct {
+	fake
+	sent   []string
+	tokens []int32
+}
+
+func (c *configs) GenerateContent(ctx context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
+	rest := *req.Config
+	c.tokens = append(c.tokens, rest.MaxOutputTokens)
+	rest.MaxOutputTokens = 0
+	config, _ := json.Marshal(&rest)
+	c.sent = append(c.sent, string(config))
+	return c.fake.GenerateContent(ctx, req, stream)
+}
+
+// Warm sends the same system prompt and tools as a first question, so the
+// model can reuse them. It asks for one token where a question keeps its own
+// reply limit, and it keeps no chat.
+func TestWarmSendsWhatAQuestionStartsWith(t *testing.T) {
+	c := testConfig()
+	c.Tools = phoneTools(t)
+	llm := &configs{}
+	a, err := newAgent(c, llm, &genai.GenerateContentConfig{MaxOutputTokens: 1024}, 100000, personaSmall)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Warm(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := answer(t, a, Message{"m1", "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(llm.sent) != 2 || llm.sent[0] != llm.sent[1] || !strings.Contains(llm.sent[0], `"functionDeclarations"`) {
+		t.Fatalf("warming and asking sent %d requests that differ before the chat: %q", len(llm.sent), llm.sent)
+	}
+	if !slices.Equal(llm.tokens, []int32{1, 1024}) {
+		t.Fatalf("warming and asking let the model write %v tokens, want [1 1024]", llm.tokens)
+	}
+	chats, err := c.Chats.List(t.Context(), &session.ListRequest{AppName: AppName, UserID: UserID})
+	if err != nil || len(chats.Sessions) != 1 {
+		t.Fatalf("%d chats kept, %v; want only the one asked in", len(chats.Sessions), err)
+	}
 }
