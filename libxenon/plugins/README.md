@@ -121,6 +121,16 @@ written in it, since another app's notice is anyone's words. Its message
 ends with its limits, inside `<plugin-limits>`, and each tool call of the
 turn is checked against them, on whichever device's model answers it.
 
+## Asking the model from code
+
+Code can have the model think with `xenon.ask(text, {see?: "notice", then?:
+"reply"})`, which answers `{"asked": true}` at once. The model answers in a
+turn of its own that may use only `notify`, so its answer comes as one
+notice. With `see: "notice"` it also sees the notice that set the plugin off;
+with `then: "reply"` it drafts a reply to that notice, which xenon shows as a
+notice with Send and sends with `act_on_notice` only when the person taps
+it. The plugin lists `notify`, and `act_on_notice` to reply.
+
 ## Signals
 
 The tool `signal` sends `{name, device?, text?}` to a device's plugins, this
