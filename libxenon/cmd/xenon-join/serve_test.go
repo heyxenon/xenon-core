@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -30,7 +30,7 @@ import (
 // its name. The code works once.
 func TestAddingADeviceByItsCode(t *testing.T) {
 	control := nettest.Control(t)
-	api := &fakeHeadscale{control: control}
+	api := &fakeHeadscale{control: control, nodes: twoWatchesAndAPhone}
 	devices := keptDevices(t, map[string]string{"1": "watch-id", "3": "another-watch-id"})
 	waitingURL, memberURL := startServer(t, control, api, devices)
 	phone := networktest.Join(t, control, "phone")
@@ -79,7 +79,7 @@ func TestAddingADeviceByItsCode(t *testing.T) {
 // Two devices with the same name are both kept when a third joins: only the
 // DeviceID tells a device's old copy.
 func TestOtherDevicesKept(t *testing.T) {
-	api := &fakeHeadscale{}
+	api := &fakeHeadscale{nodes: twoWatchesAndAPhone}
 	headscaleAPI := httptest.NewServer(api)
 	t.Cleanup(headscaleAPI.Close)
 	devices := keptDevices(t, map[string]string{"1": "watch-id", "3": "another-watch-id"})
@@ -94,6 +94,56 @@ func TestOtherDevicesKept(t *testing.T) {
 	if devices.of("1") != "watch-id" || devices.of("3") != "another-watch-id" {
 		t.Errorf("kept %v", devices.byNode)
 	}
+}
+
+// A phone removes another device of its network, but not itself, nor a
+// device of another network; and another network's device can't remove one
+// of the phone's.
+func TestRemovingOnlyInTheCallersNetwork(t *testing.T) {
+	control := nettest.People(t)
+	api := &fakeHeadscale{}
+	devices := keptDevices(t, map[string]string{"20": "tablet-id"})
+	_, memberURL := startServer(t, control, api, devices)
+	phone := networktest.Join(t, control, "phone")
+	stranger := networktest.Join(t, control, "stranger")
+	phoneNode := nodeOf(t, control, "phone")
+	api.setNodes(phoneNode, fakeNode{ID: "20", GivenName: "tablet", user: phoneNode.user}, nodeOf(t, control, "stranger"))
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	refused := []struct {
+		from   *network.Node
+		device string
+	}{
+		{stranger, "tablet"},
+		{phone, "stranger"},
+		{phone, "phone"},
+	}
+	for _, r := range refused {
+		if err := r.from.Remove(ctx, memberURL, r.device); !isWord(err, "devices.remove_couldnt") {
+			t.Errorf("%s removing %s: %v", r.from.Name, r.device, err)
+		}
+	}
+	if err := phone.Remove(ctx, memberURL, "tablet"); err != nil {
+		t.Fatal(err)
+	}
+	if got := api.deletedNodes(); !slices.Equal(got, []string{"20"}) {
+		t.Errorf("deleted %v, want only the tablet, 20", got)
+	}
+	if devices.of("20") != "" {
+		t.Errorf("kept %v", devices.byNode)
+	}
+}
+
+// nodeOf is the device called hostname in control, as Headscale lists it.
+func nodeOf(t *testing.T, control *testcontrol.Server, hostname string) fakeNode {
+	for _, n := range control.AllNodes() {
+		if n.Hostinfo.Hostname() == hostname {
+			return fakeNode{ID: fmt.Sprint(n.ID), GivenName: hostname, NodeKey: n.Key.String(), Online: true, user: fmt.Sprintf("person-%d", n.User)}
+		}
+	}
+	t.Fatalf("no device %q in control", hostname)
+	return fakeNode{}
 }
 
 // addedNode is the ID the fake Headscale gives the device it registers.
@@ -177,13 +227,36 @@ func isWord(err error, key string) bool {
 
 // fakeHeadscale answers Headscale's user lookup, node list and deletion, and
 // registration, signing the registered device in to control as the real one
-// would. Its person has two watches offline, both named "watch", and a phone
-// online.
+// would. Each user is called "person-" and their ID.
 type fakeHeadscale struct {
 	control *testcontrol.Server
 	mu      sync.Mutex
+	nodes   []fakeNode
 	user    string   // whom the last device was added to
 	deleted []string // the IDs of the nodes deleted
+}
+
+// fakeNode is a node as Headscale lists it, with its user.
+type fakeNode struct {
+	ID        string `json:"id"`
+	GivenName string `json:"givenName"`
+	NodeKey   string `json:"nodeKey"`
+	Online    bool   `json:"online"`
+	user      string
+}
+
+// twoWatchesAndAPhone are one person's nodes: two watches offline, both
+// named "watch", and a phone online.
+var twoWatchesAndAPhone = []fakeNode{
+	{ID: "1", GivenName: "watch", user: "person-123"},
+	{ID: "2", GivenName: "phone", Online: true, user: "person-123"},
+	{ID: "3", GivenName: "watch", user: "person-123"},
+}
+
+func (f *fakeHeadscale) setNodes(nodes ...fakeNode) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.nodes = nodes
 }
 
 func (f *fakeHeadscale) addedTo() string {
@@ -203,27 +276,24 @@ func (f *fakeHeadscale) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	switch r.Method + " " + r.URL.Path {
-	case "GET /api/v1/user":
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id, deleting := strings.CutPrefix(r.URL.Path, "/api/v1/node/")
+	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/user":
 		id := r.URL.Query().Get("id")
 		fmt.Fprintf(w, `{"users":[{"id":%q,"name":"person-%s"}]}`, id, id)
-	case "GET /api/v1/node":
-		if r.URL.Query().Get("user") == "person-123" {
-			w.Write([]byte(`{"nodes":[{"id":"1","name":"watch","online":false},{"id":"2","name":"phone","online":true},{"id":"3","name":"watch","online":false}]}`))
-		} else {
-			w.Write([]byte(`{"nodes":[]}`))
-		}
-	case "DELETE /api/v1/node/1", "DELETE /api/v1/node/2", "DELETE /api/v1/node/3":
-		f.mu.Lock()
-		f.deleted = append(f.deleted, path.Base(r.URL.Path))
-		f.mu.Unlock()
+	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/node":
+		user := r.URL.Query().Get("user")
+		mine := slices.DeleteFunc(slices.Clone(f.nodes), func(n fakeNode) bool { return n.user != user })
+		json.NewEncoder(w).Encode(map[string][]fakeNode{"nodes": mine})
+	case r.Method == http.MethodDelete && deleting && slices.ContainsFunc(f.nodes, func(n fakeNode) bool { return n.ID == id }):
+		f.deleted = append(f.deleted, id)
 		w.Write([]byte(`{}`))
-	case "POST /api/v1/auth/register":
+	case r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/register":
 		var asked struct{ User, AuthID string }
 		json.NewDecoder(r.Body).Decode(&asked)
-		f.mu.Lock()
 		f.user = asked.User
-		f.mu.Unlock()
 		if f.control != nil {
 			f.control.CompleteAuth("/auth/" + asked.AuthID)
 		}

@@ -1,7 +1,7 @@
 // Command xenon-join runs next to Headscale and adds a device that has no
 // browser, such as a watch, to a network: the device shows a code, and the
-// person types it on a device already in their network. See README.md to
-// set it up.
+// person types it on a device already in their network. A device in a
+// network can also remove another device of it. See README.md to set it up.
 package main
 
 import (

@@ -382,9 +382,9 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	case "leave":
 		return "{}", x.leave(node, args)
 	case "devices.add": // {"code":"482913"} adds the device showing it to this network
-		return with(func(a struct{ Code string }) error { return node.Add(x.ctx, x.config.AddURL, a.Code) })(args)
-	case "devices.remove": // e.g. {"device":"old-phone"}
-		return with(func(a struct{ Device string }) error { return node.Remove(x.ctx, x.config.AddURL, a.Device) })(args)
+		return with(func(a struct{ Code string }) error { return node.Add(x.ctx, x.config.MemberURL, a.Code) })(args)
+	case "devices.remove": // {"device":"old-phone"} takes that device off this network
+		return with(func(a struct{ Device string }) error { return node.Remove(x.ctx, x.config.MemberURL, a.Device) })(args)
 	}
 	if do := controlCall(x.ctx, name, buddy, controller); do != nil {
 		return do(args)
