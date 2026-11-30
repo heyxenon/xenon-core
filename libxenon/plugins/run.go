@@ -36,8 +36,8 @@ func (e Event) text(field string) string {
 	return text
 }
 
-// said is what a notice says, which its words are looked for in.
-func (e Event) said() string { return e.text("title") + "\n" + e.text("text") }
+// words is what a notice says, which a trigger's words are looked for in.
+func (e Event) words() string { return e.text("title") + "\n" + e.text("text") }
 
 // sender is who a notice is from, which is its title when the app doesn't say.
 func (e Event) sender() string { return cmp.Or(e.text("from"), e.text("title")) }
@@ -106,9 +106,9 @@ func (p *Plugins) startAll(ctx context.Context, events []Event, t trigger) error
 		if !plugin.On {
 			continue
 		}
-		for _, e := range events {
-			if plugin.hears(e) && e.isFor(plugin.Name) {
-				t.Event = e
+		for _, heard := range events {
+			if plugin.hears(heard) && heard.isFor(plugin.Name) {
+				t.Event = heard
 				p.start(ctx, plugin, t)
 			}
 		}
@@ -183,7 +183,7 @@ type heard struct {
 // the same, or, for a notice without a key, the same app, title and text
 // within keylessFor. A notice removed is forgotten.
 func (s *seen) again(e Event) bool {
-	said := e.text("app") + "\n" + e.text("title") + "\n" + e.text("text")
+	said := e.text("app") + "\n" + e.words()
 	key := e.text("key")
 	id := key
 	if key == "" {
@@ -248,6 +248,9 @@ type trigger struct {
 // start runs plugin for t, if it may run and isn't running already, and
 // records how that went.
 func (p *Plugins) start(ctx context.Context, plugin Plugin, t trigger) {
+	if p.Paused().On && !t.Asked {
+		return // nothing runs, and so nothing is recorded, while all are paused
+	}
 	r := Ran{At: time.Now(), Trigger: t.Event.kind()}
 	r.Outcome, r.Why = p.mayRun(plugin, t)
 	if r.Outcome == outcomeRefused {
@@ -273,7 +276,7 @@ func (p *Plugins) runToEnd(ctx context.Context, plugin Plugin, t trigger, r Ran)
 	problem := ""
 	if err != nil {
 		problem = err.Error()
-		r.Outcome, r.Why = outcomeFailed, problem
+		r.Outcome, r.Why = outcomeFailed, whyFailed(problem)
 	}
 	r.Tools = p.toolsOf(plugin.Name)
 	p.record(plugin.Name, r)
@@ -294,14 +297,21 @@ func (p *Plugins) startNext(ctx context.Context, name string, t trigger) {
 	}
 }
 
+// whyFailed is a failed run's why as a Word: xenon's own reason as it is,
+// or what the plugin's code threw.
+func whyFailed(problem string) string {
+	if words.Of(problem) != nil {
+		return problem
+	}
+	return word("plugins.why_threw", words.Args{"why": problem})
+}
+
 // mayRun is whether plugin may run for t, as the outcome outcomeRan, and
-// why not. Unless the person asked, no plugin runs while all are paused, and a
-// plugin that thinks runs at most every thinkSoonest. Past mostHop plugins
-// in a row, a run looks like a loop and is refused.
+// why not. Unless the person asked, a plugin that thinks runs at most every
+// thinkSoonest. Past mostHop plugins in a row, a run looks like a loop and
+// is refused.
 func (p *Plugins) mayRun(plugin Plugin, t trigger) (outcome, why string) {
 	switch {
-	case p.Paused().On && !t.Asked:
-		return outcomeSkipped, word("plugins.why_paused", nil)
 	case plugin.Prompt != "" && !t.Asked && time.Since(plugin.Ran) < thinkSoonest:
 		return outcomeSkipped, word("plugins.why_thought", words.Args{"minutes": int(thinkSoonest.Minutes())})
 	case t.Hop > mostHop:
@@ -358,9 +368,13 @@ func (p *Plugins) release(name string) (answer trigger, waited bool) {
 }
 
 // runOnce runs a plugin's code, or has the model think about its prompt.
+// What a notice said goes only to this device's own model.
 func (p *Plugins) runOnce(ctx context.Context, plugin Plugin, e Event, l limits) error {
 	if plugin.Prompt == "" {
 		return p.run(ctx, plugin, e, l)
+	}
+	if l.FromNotice && !p.thinksHere() {
+		return refusal("plugins.refused_notice_model", words.Args{"title": plugin.Title})
 	}
 	data, err := json.Marshal(e)
 	if err != nil {
@@ -404,7 +418,7 @@ func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) err
 	if err != nil {
 		return err
 	}
-	kept, lost := storageOf(data)
+	kept, resetErr := storageOf(data)
 	storage := map[string]any{"get": kept.get, "set": kept.set, "remove": kept.remove}
 	signal := func(name string, args map[string]any) (any, error) {
 		return call("signal", map[string]any{"name": name, "device": args["device"], "text": args["text"]})
@@ -418,10 +432,10 @@ func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) err
 	if _, err := vm.RunString(plugin.Code); err != nil {
 		return plainError(err)
 	}
-	if err := p.saveStorage(plugin.Name, kept); err != nil {
+	if err := p.saveStorage(plugin.Name, kept, data); err != nil {
 		return err
 	}
-	return lost
+	return resetErr
 }
 
 // callFor runs a tool for a plugin's code, unless intercept answers it.

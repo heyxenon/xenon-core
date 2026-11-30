@@ -38,9 +38,11 @@ names, without AI or with it:
   `remove_plugin`, `bluetooth_pair`, `bluetooth_forget`, `share_screen`,
   `run_command` or `run_shortcut`, since nobody watches a plugin run: it
   never pays, unlocks or changes a security setting. A run that a notice set
-  off may not use `use_device` at all, nor send a signal to another device,
-  and neither may a run that its signal sets off here, so what a notice said
-  never leaves the device. An event heard within 10 seconds of a plugin's tool call
+  off may not use `use_device` or `send_files`, nor send a signal to another
+  device, and neither may a run that its signal sets off here; a thinking
+  plugin that a notice set off thinks only with this device's own model: if
+  another device's model answers this one's chats, the run fails and its
+  problem says why. So what a notice said never leaves the device. An event heard within 10 seconds of a plugin's tool call
   counts as set off by that plugin, and after 3 plugins in a row set each
   other off, the next one doesn't run.
 - **Runs while xenon runs.** On an iPhone, that means while xenon is open,
@@ -130,7 +132,10 @@ signals only its own device, and the runs its signal sets off keep to that
 device too, so what the notice said stays there. `signal` isn't reached
 through `use_device`, since it takes a device itself. A plugin that thinks
 on another device's model signals its own device when it names none.
-`from` is the device that sent it, or what on this one did:
+A signal from another device carries its place in a chain, `hop`, and
+whether a notice set it off, `fromNotice`, as that device says: the
+person's own devices are trusted for both. `from` is the device that sent
+it, or what on this one did:
 - **iPhone and Mac:** the Shortcuts action Tell xenon, with a name and
   text, from `shortcut`.
 - **Android:** another app's broadcast `dev.xenon.SIGNAL` with the extras
@@ -169,8 +174,11 @@ A call with `device` acts on that device's plugins, through its routes:
 all rides in each device's state, as `pluginsPaused` and `pluginsPausedAt`.
 
 `Ran` is `{"at","trigger","outcome","tools"?,"why"?}`: `trigger` is the
-event's kind, and `why` says why it was skipped, failed or refused, as a
-Word, or as what its code threw.
+event's kind, and `why`, a Word, says why it was skipped, failed or
+refused; what a plugin's code threw is `plugins.why_threw` with it as
+`why`. Another device gets that, and a `problem` its code threw, as
+`plugins.why_kept_here` instead, so it stays on the plugin's device. A run
+skipped while all plugins are paused isn't kept.
 
 `Plugin` is `{"name","title","about","when","tools"?,"code"?,"prompt"?,"on","ran"?,"problem"?}`.
 - `when` is the list above. An app watches the circle of each place
