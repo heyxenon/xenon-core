@@ -17,15 +17,24 @@ func TestSourcesOf(t *testing.T) {
 		keyed:    []catwalk.Provider{{ID: "anthropic", Name: "Anthropic"}},
 		local:    []catwalk.Model{{ID: "stand-in:Q4_0", Name: "Stand-in"}},
 	}
+	downloaded := h
+	downloaded.downloaded = []catwalk.Model{{ID: "stand-in:Q4_0", Name: "Stand-in"}, {ID: "stand-in:Q8_0", Name: "Stand-in 8"}}
 	chatgpt := source{ID: "account:chatgpt", Kind: "account", Provider: "chatgpt", Name: "ChatGPT", Email: "me@example.com", State: "ready"}
 	anthropic := source{ID: "cloud:anthropic", Kind: "cloud", Provider: "anthropic", Name: "Anthropic", State: "ready"}
+	q8 := source{ID: "local:stand-in:Q8_0", Kind: "local", Provider: "local", Name: "Stand-in 8", Model: "stand-in:Q8_0", State: "ready"}
 	for _, c := range []struct {
 		name string
+		have *have
 		use  using
 		want []source
 	}{{
 		name: "nothing chosen",
 		want: []source{chatgpt, anthropic},
+	}, {
+		name: "models downloaded here, one in use and stopped",
+		have: &downloaded,
+		use:  using{model: thinking.Model{Provider: "local", Name: "stand-in:Q4_0"}, state: "stopped"},
+		want: []source{chatgpt, anthropic, {ID: "local:stand-in:Q4_0", Kind: "local", Provider: "local", Name: "Stand-in", Model: "stand-in:Q4_0", State: "stopped", InUse: true}, q8},
 	}, {
 		name: "an account's model",
 		use:  using{model: thinking.Model{Provider: "chatgpt", Name: "gpt-5.5"}, state: "ready"},
@@ -43,7 +52,10 @@ func TestSourcesOf(t *testing.T) {
 		use:  using{model: thinking.Model{Provider: "local", Name: "stand-in:Q4_0"}, state: "starting", downloaded: 37},
 		want: []source{chatgpt, anthropic, {ID: "local:stand-in:Q4_0", Kind: "local", Provider: "local", Name: "Stand-in", Model: "stand-in:Q4_0", State: "starting", InUse: true, Downloaded: 37}},
 	}} {
-		if got := sourcesOf(h, c.use); !slices.Equal(got, c.want) {
+		if c.have == nil {
+			c.have = &h
+		}
+		if got := sourcesOf(*c.have, c.use); !slices.Equal(got, c.want) {
 			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
 		}
 	}

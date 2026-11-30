@@ -55,12 +55,23 @@ func Download(ctx context.Context, dir, name string, progress func(percent int))
 	return files, err
 }
 
-func download(ctx context.Context, dir, name string, progress func(percent int)) (Files, error) {
+// Folder is where Download keeps the model named name, or "" for a name
+// that isn't owner/name:QUANT inside dir.
+func Folder(dir, name string) string {
 	repo, q, ok := strings.Cut(name, ":")
-	if !ok {
+	in := filepath.Join(repo, q)
+	if !ok || !filepath.IsLocal(in) {
+		return ""
+	}
+	return filepath.Join(dir, "localmodels", in)
+}
+
+func download(ctx context.Context, dir, name string, progress func(percent int)) (Files, error) {
+	done := Folder(dir, name)
+	if done == "" {
 		return Files{}, &words.Word{Key: "model.not_on_hf", Args: words.Args{"model": name}}
 	}
-	done := filepath.Join(dir, "localmodels", repo, q)
+	repo, q, _ := strings.Cut(name, ":")
 	if _, err := os.Stat(done); err == nil {
 		return filesIn(done)
 	}

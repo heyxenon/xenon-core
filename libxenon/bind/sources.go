@@ -3,6 +3,8 @@ package bind
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"slices"
 	"strings"
 
 	"charm.land/catwalk/v3/pkg/catwalk"
@@ -32,9 +34,10 @@ type source struct {
 
 // have is what this device has to answer with.
 type have struct {
-	accounts []providers.Status // the accounts signed in
-	keyed    []catwalk.Provider // the cloud providers with a saved key
-	local    []catwalk.Model    // the models xenon offers to run here
+	accounts   []providers.Status // the accounts signed in
+	keyed      []catwalk.Provider // the cloud providers with a saved key
+	local      []catwalk.Model    // the models xenon offers to run here
+	downloaded []catwalk.Model    // those of them downloaded here
 }
 
 // using is the model this device answers with, or the one it couldn't.
@@ -55,11 +58,14 @@ func sourcesOf(h have, use using) []source {
 	for _, p := range h.keyed {
 		list = append(list, source{ID: "cloud:" + string(p.ID), Kind: "cloud", Provider: string(p.ID), Name: p.Name})
 	}
+	for _, m := range h.downloaded {
+		list = append(list, source{ID: "local:" + m.ID, Kind: "local", Provider: local.Provider, Name: m.Name, Model: m.ID})
+	}
 	inList := false
 	for i := range list {
 		list[i].State = "ready"
 		if uses(list[i], use.model) {
-			list[i].Model, list[i].State, list[i].Why, list[i].InUse = use.model.Name, use.state, use.why, true
+			list[i].Model, list[i].State, list[i].Why, list[i].InUse, list[i].Downloaded = use.model.Name, use.state, use.why, true, use.downloaded
 			inList = true
 		}
 	}
@@ -77,9 +83,10 @@ func sourcesOf(h have, use using) []source {
 	})
 }
 
-// uses reports whether m is a model of source s's account or provider.
+// uses reports whether m is a model of source s's account or provider, or
+// is s's model on this device.
 func uses(s source, m thinking.Model) bool {
-	return m.Provider == s.Provider && m.Name != ""
+	return m.Provider == s.Provider && m.Name != "" && (s.Kind != "local" || s.Model == m.Name)
 }
 
 // modelName is how the page names a model: its name in the list of models,
@@ -126,6 +133,11 @@ func (x *Xenon) have() have {
 		}
 	}
 	h.local = x.thinking.LocalModels
+	for _, m := range h.local {
+		if _, err := os.Stat(local.Folder(x.dir, m.ID)); err == nil {
+			h.downloaded = append(h.downloaded, m)
+		}
+	}
 	return h
 }
 
@@ -149,14 +161,15 @@ func (x *Xenon) inUse() using {
 // answer, by the word for why, but for "failed".
 var localStates = map[string]string{"model.stopped": "stopped", "model.starting": "starting", "model.downloading": "starting"}
 
-// removeSource lets go of the source {"id"}, unless it is in use.
+// removeSource lets go of the source {"id"}, unless it is in use: it signs
+// out of an account, forgets a provider's key, or deletes a model's files.
 func (x *Xenon) removeSource(args string) (string, error) {
 	var in struct{ ID string }
 	if err := json.Unmarshal([]byte(args), &in); err != nil {
 		return "", err
 	}
 	kind, name, _ := strings.Cut(in.ID, ":")
-	if uses(source{Provider: name}, x.inUse().model) {
+	if slices.ContainsFunc(x.sourceList(), func(s source) bool { return s.ID == in.ID && s.InUse }) {
 		return "", errors.New("That model is in use. Choose another one first.")
 	}
 	var err error
@@ -168,6 +181,10 @@ func (x *Xenon) removeSource(args string) (string, error) {
 		}
 	case "cloud":
 		err = x.host.SetSecret(keyName(name), "")
+	case "local":
+		if folder := local.Folder(x.dir, name); folder != "" {
+			err = errors.Join(os.RemoveAll(folder), os.RemoveAll(folder+".part")) // .part: a download cut off
+		}
 	default:
 		err = errors.New("There is no source " + in.ID + ".")
 	}
