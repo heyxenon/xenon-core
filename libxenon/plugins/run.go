@@ -226,6 +226,7 @@ func (p *Plugins) runOnce(ctx context.Context, plugin Plugin, e Event, l limits)
 	if err != nil {
 		return err
 	}
+	l.Device = p.here()
 	return p.Think(ctx, asked(plugin, data, l))
 }
 

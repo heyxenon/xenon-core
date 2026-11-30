@@ -29,3 +29,12 @@ func pluginCall(ctx context.Context, name string, p *plugins.Plugins) func(args 
 	}
 	return nil
 }
+
+// callPeer calls a route on another device of the network.
+func (x *Xenon) callPeer(ctx context.Context, device, method, path string, in, out any) error {
+	node, err := x.node()
+	if err != nil {
+		return err
+	}
+	return node.Call(ctx, device, method, path, in, out)
+}
