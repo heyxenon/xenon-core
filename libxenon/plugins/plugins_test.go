@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -637,5 +638,24 @@ func TestSignalKeepsPrivate(t *testing.T) {
 	runs, _ := p.Runs("forward")
 	if len(runs) != 1 || runs[0].Outcome != outcomeFailed || !strings.Contains(runs[0].Why, "plugins.refused_notice") {
 		t.Errorf("the forward ran %+v", runs)
+	}
+}
+
+// What code throws is always its own text, even when it looks like one of
+// xenon's Words, and never reaches another device.
+func TestThrownWordStaysText(t *testing.T) {
+	tools, _ := fakeTools(t)
+	told := make(chan []Plugin, 100)
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Tell: tellTo(told)}
+	spoof := word("plugins.stopped_loop", words.Args{"times": 9})
+	text := Text{Name: "spoof", Title: "Spoof", About: "Throws a Word.", When: []Trigger{{On: "run"}}, Code: "throw " + strconv.Quote(spoof)}
+	if err := p.Write(text); err != nil {
+		t.Fatal(err)
+	}
+	p.RunNow(t.Context(), text.Name)
+	settled(p, told)
+	got, _ := p.Get(text.Name)
+	if got.Problem != word("plugins.why_threw", words.Args{"why": spoof}) || keptHere(got.Problem) != word("plugins.why_kept_here", nil) {
+		t.Errorf("the thrown Word was kept as %q", got.Problem)
 	}
 }
