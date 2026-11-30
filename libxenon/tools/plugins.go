@@ -2,13 +2,11 @@ package tools
 
 import (
 	"context"
-	"fmt"
-	"sync"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/plugins"
 )
 
@@ -87,14 +85,15 @@ type triggerList struct {
 }
 
 type deviceTriggers struct {
-	Device  string   `json:"device"`
-	Online  bool     `json:"online"`
-	Hears   []string `json:"hears"`
-	Tools   []string `json:"tools,omitempty"`
-	Problem string   `json:"problem,omitempty"`
+	Device   string   `json:"device"`
+	Online   bool     `json:"online"`
+	Triggers []string `json:"triggers"` // what sets plugins off there, besides at
+	Tools    []string `json:"tools,omitempty"`
+	Problem  string   `json:"problem,omitempty"` // a Word, as JSON
 }
 
-// listTriggers lists what each device hears and the tools it has, this one first.
+// listTriggers lists what sets plugins off on each device and the tools it
+// has, this one first.
 func (d Device) listTriggers(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 	self, err := d.SelfName()
 	if err != nil {
@@ -104,25 +103,21 @@ func (d Device) listTriggers(ctx context.Context, _ *mcp.CallToolRequest, _ stru
 	if err != nil {
 		return nil, nil, err
 	}
-	list := triggerList{Devices: []deviceTriggers{{Device: self, Online: true, Hears: plugins.Hearable(d.Plugins.Hears)}}}
+	list := triggerList{Devices: []deviceTriggers{{Device: self, Online: true, Triggers: plugins.Hearable(d.Plugins.Hears)}}}
 	for _, p := range peers {
-		list.Devices = append(list.Devices, deviceTriggers{Device: p.Name, Online: p.Online, Hears: plugins.Hearable(p.State.Hears)})
+		list.Devices = append(list.Devices, deviceTriggers{Device: p.Name, Online: p.Online, Triggers: plugins.Hearable(p.State.Hears)})
 	}
-	var wg sync.WaitGroup
-	for i := range list.Devices {
+	network.AskEach(ctx, len(list.Devices), func(ctx context.Context, i int) {
 		if list.Devices[i].Online {
-			wg.Go(func() { d.listTools(ctx, &list.Devices[i]) })
+			d.listTools(ctx, &list.Devices[i])
 		}
-	}
-	wg.Wait()
+	})
 	return nil, list, nil
 }
 
-// listTools fills in the tools a device has, or why it couldn't say.
+// listTools fills in the tools a device has, or why it didn't say.
 func (d Device) listTools(ctx context.Context, device *deviceTriggers) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	session, err := mcp.NewClient(&mcp.Implementation{Name: "xenon"}, nil).Connect(ctx, d.Reach(device.Device), nil)
+	session, err := d.open(ctx, device.Device)
 	if err == nil {
 		defer session.Close()
 		var list toolList
@@ -133,5 +128,5 @@ func (d Device) listTools(ctx context.Context, device *deviceTriggers) {
 			return
 		}
 	}
-	device.Problem = fmt.Sprintf("%s didn't list its tools.", device.Device)
+	device.Problem = (&words.Word{Key: "plugins.tools_not_listed", Args: words.Args{"device": device.Device}}).Error()
 }

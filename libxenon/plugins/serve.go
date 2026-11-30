@@ -16,6 +16,7 @@ func (p *Plugins) Routes(routes *http.ServeMux) {
 	routes.HandleFunc("POST /plugins/{name}/run", p.serveRun)
 	routes.HandleFunc("DELETE /plugins/{name}", p.serveRemove)
 	routes.HandleFunc("GET /plugins/{name}/runs", p.serveRuns)
+	routes.HandleFunc("POST /plugins/{name}/notices", p.serveNotice)
 	routes.HandleFunc("POST /plugins/signal", p.serveSignal)
 }
 
@@ -45,6 +46,23 @@ func (p *Plugins) serveRemove(w http.ResponseWriter, r *http.Request) {
 func (p *Plugins) serveRuns(w http.ResponseWriter, r *http.Request) {
 	runs, err := p.Runs(r.PathValue("name"))
 	answer(w, runs, err)
+}
+
+// serveNotice posts the notice of a plugin kept here whose model answered on
+// the calling device, so the answer comes back to the plugin here.
+func (p *Plugins) serveNotice(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	args := map[string]any{}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&args); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if _, err := p.Get(name); err != nil {
+		answer(w, nil, err)
+		return
+	}
+	posted, err := p.notifyFor(name, args)
+	answer(w, posted, err)
 }
 
 func (p *Plugins) serveSignal(w http.ResponseWriter, r *http.Request) {

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"tailscale.com/ipn"
@@ -114,4 +115,22 @@ func (n *Node) watchPeers(changed func([]Peer)) error {
 			changed(peers)
 		}
 	}
+}
+
+// AskWait is how long each device gets when every device is asked at once,
+// so one away doesn't hold up the rest.
+const AskWait = 3 * time.Second
+
+// AskEach calls ask for each i below n at once, each within AskWait, and
+// returns once all have answered or run out of time.
+func AskEach(ctx context.Context, n int, ask func(ctx context.Context, i int)) {
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			ctx, cancel := context.WithTimeout(ctx, AskWait)
+			defer cancel()
+			ask(ctx, i)
+		})
+	}
+	wg.Wait()
 }
