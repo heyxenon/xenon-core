@@ -13,7 +13,14 @@
     "waitSeconds": 20,
     "silenceSeconds": 180,
     "essentialWindow": 8192,
-    "standardWindow": 32768
+    "standardWindow": 32768,
+    "localModels": [
+      {"id": "unsloth/Qwen3.5-0.8B-GGUF:Q4_0", "name": "Qwen3.5 0.8B"},
+      {"id": "Qwen/Qwen3-VL-2B-Instruct-GGUF:Q4_K_M", "name": "Qwen3-VL 2B"},
+      {"id": "unsloth/Qwen3.5-4B-GGUF:Q4_0", "name": "Qwen3.5 4B"},
+      {"id": "Qwen/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M", "name": "Qwen3-VL 8B"},
+      {"id": "prithivMLmods/inclusionAI-UI-Venus-2-9B-GGUF:Q4_0", "name": "UI-Venus 9B"}
+    ]
   },
   "accounts": [
     {

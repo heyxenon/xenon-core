@@ -27,7 +27,7 @@ func (s *Screen) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	pc, err := s.api.NewPeerConnection(webrtc.Configuration{})
+	pc, err := s.shareAPI.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -54,6 +54,6 @@ func (s *Screen) stopped(w http.ResponseWriter, r *http.Request) {
 	watched := s.watching[device]
 	s.mu.Unlock()
 	if watched != nil {
-		s.unwatched(device, watched, &words.Word{Key: "watching.not_shared", Args: words.Args{"device": device, "why": string(why)}})
+		s.unwatched(device, watched, &words.Word{Key: "watching.not_shared", Args: words.Args{"device": s.node.Label(device), "why": string(why)}})
 	}
 }

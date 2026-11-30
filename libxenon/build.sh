@@ -10,15 +10,32 @@ cd "$(dirname "$0")"
 ldflags="-s -w"
 tags=ts_omit_peerapiserver
 case "$1" in
-android) gomobile bind -target=android -androidapi 26 -tags=$tags -ldflags="$ldflags -checklinkname=0" -o ../../android/app/libs/xenon.aar ./bind ;;
-apple) gomobile bind -target=ios,macos -tags=$tags -ldflags="$ldflags" -o ../../apple/Vendor/Xenon.xcframework ./bind ;;
+android)
+	mkdir -p ../../android/app/libs
+	gomobile bind -target=android -androidapi 26 -tags=$tags -ldflags="$ldflags -checklinkname=0" -o ../../android/app/libs/xenon.aar ./bind
+	;;
+apple)
+	gomobile bind -target=ios,iossimulator,macos -tags=$tags -ldflags="$ldflags" -o ../../apple/Vendor/Xenon.xcframework ./bind
+	# llama-server for local models: the Mac app runs it from its Frameworks;
+	# the iPhone app runs it inside itself.
+	lib=$(../llama/build.sh macos-arm64)
+	rm -rf ../../apple/Vendor/llama-macos ../../apple/Vendor/llama.xcframework
+	mkdir -p ../../apple/Vendor/llama-macos
+	cp "$lib"/llama-server "$lib"/*.dylib ../../apple/Vendor/llama-macos/
+	cp -R "$(../llama/build.sh ios)"/llama.xcframework ../../apple/Vendor/
+	;;
 desktop)
 	# Windows loads the Go code as a library; Linux runs it as a process of
-	# its own (see cmd/xenon-stdio for why).
+	# its own (see cmd/xenon-stdio for why). llama-server for local models runs
+	# beside it.
 	if [ "$(go env GOOS)" = windows ]; then
 		go build -buildmode=c-shared -tags=$tags -ldflags="$ldflags" -o ../../desktop/libs/xenon.dll ./cmd/xenon-c
+		lib=$(../llama/build.sh windows-x64)
+		cp "$lib"/llama-server.exe "$lib"/*.dll ../../desktop/libs/
 	else
 		go build -tags=$tags -ldflags="$ldflags" -o ../../desktop/libs/xenon-stdio ./cmd/xenon-stdio
+		lib=$(../llama/build.sh linux-x64)
+		cp "$lib"/llama-server "$lib"/*.so ../../desktop/libs/
 	fi
 	;;
 *) echo "usage: $0 android|apple|desktop" >&2; exit 2 ;;

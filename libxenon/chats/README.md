@@ -51,8 +51,9 @@ Without one, Go makes one.
 `send` can take up to a minute while it reaches the device that runs the
 chat, so call it off the UI thread. Two of its errors need more than
 showing: `chat.offline`, when the device the message must go to can't be
-reached (see Who answers), and `model.nothing_answers`, when the message
-needs a model here and this device has none: offer to choose who answers.
+reached (see Who answers), and why this device's model can't answer when
+the message needs it: `model.nothing_answers` when none is chosen, so offer
+to choose who answers, or the model's own word, such as `model.key_missing`.
 
 A new chat shows up in `chats` and `history` once its first turn has stored
 its first message. Until then, show it from `send`'s answer and the `queue`
@@ -202,7 +203,8 @@ device goes on as before:
   of them.
 
 It also fails, with `anyway` too, when the device can't sign out of the
-network: `leave.couldnt_sign_out`.
+network: `leave.couldnt_sign_out`. Once it has signed out, the app hears
+`removed` and joins again, as when another device removes it.
 
 With `anyway`, a turn running here stops, messages waiting here are lost,
 and so is anything no device online copied. When the app's `peers` list is
