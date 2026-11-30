@@ -186,5 +186,5 @@ func (d Device) listTools(ctx context.Context, device *deviceTriggers) {
 			return
 		}
 	}
-	device.Problem = (&words.Word{Key: "plugins.not_listed", Args: words.Args{"device": device.Device}}).Error()
+	device.Problem = (&words.Word{Key: "plugins.tools_not_listed", Args: words.Args{"device": device.Device}}).Error()
 }
