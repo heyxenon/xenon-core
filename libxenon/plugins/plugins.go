@@ -41,7 +41,7 @@ type Text struct {
 // OnlySchedules reports whether t is set off only by schedules, so it can
 // run on any device that keeps time.
 func (t Text) OnlySchedules() bool {
-	return !slices.ContainsFunc(t.When, func(trigger Trigger) bool { return trigger.At == "" })
+	return len(t.When) > 0 && !slices.ContainsFunc(t.When, func(trigger Trigger) bool { return trigger.At == "" })
 }
 
 // hears reports whether e sets plugin off.
@@ -53,6 +53,7 @@ func (plugin Plugin) hears(e Event) bool {
 type Plugin struct {
 	Text
 	On      bool      `json:"on"`
+	OnSince time.Time `json:"onSince,omitzero"` // when it was last turned on
 	Ran     time.Time `json:"ran,omitzero"`
 	Problem string    `json:"problem,omitempty"` // why its last run failed
 }
@@ -71,6 +72,9 @@ type Plugins struct {
 	Think func(ctx context.Context, text string) error
 
 	Self func() string // this device's name on the network, or "" off it
+	// ThinksHere reports whether this device's own model answers its chats,
+	// rather than another device's.
+	ThinksHere func() bool
 	// Call calls a route of another device's plugins, such as to post a
 	// notice there.
 	Call func(ctx context.Context, device, method, path string, in, out any) error
@@ -144,7 +148,12 @@ func (p *Plugins) Get(name string) (Plugin, error) {
 
 // SetOn turns a plugin on or off.
 func (p *Plugins) SetOn(name string, on bool) error {
-	return p.change(name, func(plugin *Plugin) { plugin.On = on })
+	return p.change(name, func(plugin *Plugin) {
+		if on && !plugin.On {
+			plugin.OnSince = time.Now()
+		}
+		plugin.On = on
+	})
 }
 
 // Remove removes a plugin, with what it stored and its runs.
@@ -194,11 +203,7 @@ func (p *Plugins) edit(name string, edit func(*Plugin)) error {
 	if errors.Is(err, os.ErrNotExist) {
 		return noPlugin(name)
 	}
-	if err != nil {
-		return err
-	}
-	p.Changed()
-	return nil
+	return err
 }
 
 // Changed tells the app the plugins now, as after each change here, or one
@@ -211,6 +216,12 @@ func (p *Plugins) Changed() {
 	}
 }
 
+// thinksHere reports whether this device's own model answers its chats;
+// with nobody to say, it does.
+func (p *Plugins) thinksHere() bool {
+	return p.ThinksHere == nil || p.ThinksHere()
+}
+
 // here is this device's name, or "" off the network.
 func (p *Plugins) here() string {
 	if p.Self == nil {
@@ -219,8 +230,8 @@ func (p *Plugins) here() string {
 	return p.Self()
 }
 
-// isHere reports whether device names this device: "", or its own name.
-func (p *Plugins) isHere(device string) bool {
+// IsHere reports whether device names this device: "", or its own name.
+func (p *Plugins) IsHere(device string) bool {
 	return device == "" || device == p.here()
 }
 
@@ -266,7 +277,7 @@ func check(t Text, now time.Time, hears []string) error {
 	}
 	for _, tool := range t.Tools {
 		if slices.Contains(never, tool) {
-			return fmt.Errorf("A plugin never pays, unlocks or changes security settings, so it can't use %s.", tool)
+			return neverErr(t.Title, tool)
 		}
 	}
 	return checkWhen(t.When, now, hears)

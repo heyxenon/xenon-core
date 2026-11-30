@@ -1,5 +1,5 @@
 {
-  "description": "Turn Do Not Disturb on or off on this device.",
+  "description": "Turn Do Not Disturb on or off on this device. On Android, on lets through only what the person's priority settings allow; on Linux, only GNOME has it, and on keeps notices waiting in GNOME's list without showing them.",
   "inputSchema": {
     "type": "object",
     "properties": {
