@@ -222,7 +222,8 @@ starts, so an alarm left from before is dropped, and whenever it changes.
 
 The event `plugins` carries the same list, once for each change: whenever
 it changes, including after each run, and after a change this device asked
-of another one, when the list may be the same. The app loads
+of another one, when the list may be the same, and when a device it is
+linked to changes its plugins, so the page shows those too. The app loads
 `plugins.everywhere` again each time it hears it. The event `notify` is a notice to show:
 `{"id","plugin"?,"title","text","buttons"?,"reply"?}`. The app shows it with
 its buttons and reply box, and calls `plugin.answer` with its `plugin` and
