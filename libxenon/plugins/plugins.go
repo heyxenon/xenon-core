@@ -65,10 +65,10 @@ type Plugins struct {
 	// notice there.
 	Call func(ctx context.Context, device, method, path string, in, out any) error
 
-	mu      sync.Mutex      // one change to the files at a time
-	live    sync.Mutex      // guards what follows
-	running map[string]bool // by name, the plugins running now
-	power   *charge         // the power as the app last told it
+	mu      sync.Mutex          // one change to the files at a time
+	live    sync.Mutex          // guards what follows
+	running map[string]*running // by name, the plugins running now
+	power   *charge             // the power as the app last told it
 
 	notices seen  // the notices heard, so one told again sets nothing off
 	chain   chain // plugins setting each other off

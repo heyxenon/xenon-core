@@ -34,7 +34,7 @@ type limits struct {
 
 func limitsOf(plugin Plugin, e Event, hop int) limits {
 	l := limits{Plugin: plugin.Name, Title: plugin.Title, Tools: plugin.Tools, Hop: hop}
-	if e.kind() == "notice" {
+	if e.fromNotice() {
 		for _, field := range []string{"title", "text"} {
 			if said, _ := e[field].(string); said != "" {
 				l.Private = append(l.Private, said)
@@ -99,14 +99,21 @@ func limitsIn(said string) (limits, bool) {
 }
 
 // Guard checks a tool call in a chat whose latest message is said: a turn a
-// plugin started may make only the calls its plugin may. Its notices are
-// posted on the plugin's own device, with the answer that stands in for the
-// tool's, so their answers come back to the plugin.
+// plugin started may make only the calls its plugin may, as intercept
+// says.
 func (p *Plugins) Guard(said, tool string, args map[string]any) (map[string]any, error) {
 	l, ok := limitsIn(said)
 	if !ok {
 		return nil, nil
 	}
+	return p.intercept(l, tool, args)
+}
+
+// intercept checks a plugin's tool call against l, and answers it in the
+// tool's place when it posts a notice, which goes to the plugin's own
+// device so the answer comes back to the plugin. A nil answer lets the
+// call reach the tool.
+func (p *Plugins) intercept(l limits, tool string, args map[string]any) (map[string]any, error) {
 	if err := l.check(tool, args); err != nil {
 		return nil, err
 	}

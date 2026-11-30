@@ -40,6 +40,10 @@ func (e Event) said() string { return e.text("title") + "\n" + e.text("text") }
 // sender is who a notice is from, which is its title when the app doesn't say.
 func (e Event) sender() string { return cmp.Or(e.text("from"), e.text("title")) }
 
+// fromNotice reports whether e is about another app's notice, whose words
+// never leave this device.
+func (e Event) fromNotice() bool { return e.kind() == "notice" || e.kind() == "notice_removed" }
+
 // Run runs each plugin that is on when its time comes, until ctx ends.
 func (p *Plugins) Run(ctx context.Context) {
 	tick := time.NewTicker(time.Minute)
@@ -174,13 +178,14 @@ func (p *Plugins) RunNow(ctx context.Context, name string) error {
 }
 
 // Answer sets off the reply trigger of the plugin whose notice the person
-// answered, even within thinkSoonest, since the person asked.
+// answered, even within thinkSoonest, since the person asked. An answer
+// heard while the plugin runs waits for that run to end.
 func (p *Plugins) Answer(ctx context.Context, a Answer) error {
 	plugin, err := p.Get(a.Plugin)
 	if err != nil {
 		return err
 	}
-	e := Event{"kind": "reply", "notice": a.Notice}
+	e := Event{"kind": "reply"}
 	if a.Button != "" {
 		e["button"] = a.Button
 	}
@@ -202,17 +207,28 @@ type trigger struct {
 
 // start runs plugin for t, if it may run and isn't running already.
 func (p *Plugins) start(ctx context.Context, plugin Plugin, t trigger) {
-	if !p.mayRun(plugin, t) || !p.claim(plugin.Name) {
+	if !p.mayRun(plugin, t) || !p.claim(plugin.Name, t) {
 		return
 	}
 	go func() {
-		defer p.release(plugin.Name)
 		problem := ""
 		if err := p.runOnce(ctx, plugin, t.Event, limitsOf(plugin, t.Event, t.Hop)); err != nil {
 			problem = err.Error()
 		}
 		p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = time.Now(), problem })
+		if next := p.release(plugin.Name); next != nil {
+			p.startNext(ctx, plugin.Name, *next)
+		}
 	}()
+}
+
+// startNext runs the answer that waited for a plugin's run to end, if the
+// plugin is still there and on.
+func (p *Plugins) startNext(ctx context.Context, name string, t trigger) {
+	plugin, err := p.Get(name)
+	if err == nil && plugin.On {
+		p.start(ctx, plugin, t)
+	}
 }
 
 // mayRun reports whether plugin may run for t. A plugin that thinks runs
@@ -230,25 +246,40 @@ func (p *Plugins) mayRun(plugin Plugin, t trigger) bool {
 	return true
 }
 
-// claim marks a plugin as running, and reports false if it already was.
-func (p *Plugins) claim(name string) bool {
+// running is a plugin's run under way.
+type running struct {
+	done chan struct{} // closed when it ends
+	next *trigger      // the person's latest answer heard meanwhile, which runs next
+}
+
+// claim marks a plugin as running for t, and reports false if it already
+// was. The person's answer to a running plugin's notice waits for its run
+// to end, so it isn't lost; anything else is skipped.
+func (p *Plugins) claim(name string, t trigger) bool {
 	p.live.Lock()
 	defer p.live.Unlock()
 	if p.running == nil {
-		p.running = map[string]bool{}
+		p.running = map[string]*running{}
 	}
-	if p.running[name] {
+	if run := p.running[name]; run != nil {
+		if t.Event.kind() == "reply" {
+			run.next = &t
+		}
 		return false
 	}
-	p.running[name] = true
+	p.running[name] = &running{done: make(chan struct{})}
 	return true
 }
 
-// release marks a plugin as no longer running.
-func (p *Plugins) release(name string) {
+// release marks a plugin as no longer running, and gives the answer that
+// waited for it, if any.
+func (p *Plugins) release(name string) *trigger {
 	p.live.Lock()
+	defer p.live.Unlock()
+	run := p.running[name]
 	delete(p.running, name)
-	p.live.Unlock()
+	close(run.done)
+	return run.next
 }
 
 // runOnce runs a plugin's code, or has the model think about its prompt.
@@ -307,15 +338,11 @@ func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) err
 	return plainError(err)
 }
 
-// callFor runs a tool for a plugin's code, as l allows. Its own notices
-// are posted here, so their answers come back to it.
+// callFor runs a tool for a plugin's code, unless intercept answers it.
 func (p *Plugins) callFor(ctx context.Context, session *mcp.ClientSession, l limits, tool string, args map[string]any) (any, error) {
-	if err := l.check(tool, args); err != nil {
-		return nil, err
-	}
-	p.chain.acted(l.Hop)
-	if tool == "notify" {
-		return p.notifyFor(l.Plugin, args)
+	answer, err := p.intercept(l, tool, args)
+	if err != nil || answer != nil {
+		return answer, err
 	}
 	return callTool(ctx, session, tool, args)
 }

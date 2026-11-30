@@ -140,6 +140,7 @@ func TestThink(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-asked
+	waitRun(p, text.Name)
 	if len(asked) != 0 {
 		t.Error("it thought again within thinkSoonest")
 	}
@@ -173,7 +174,8 @@ func TestWriteTurnsOff(t *testing.T) {
 // A run reaches only the plugin's own tools, gets their answers, and fails
 // with what the code threw.
 func TestRun(t *testing.T) {
-	p := &Plugins{Tools: fakeTools(t)}
+	tools, _ := fakeTools(t)
+	p := &Plugins{Tools: tools}
 	plugin := Plugin{Text: Text{Title: "Evening ring", Tools: []string{"ring"}}}
 	for code, want := range map[string]string{
 		`if (xenon.call("ring", {}).rang !== true) throw new Error("no ring")`: "",
@@ -195,23 +197,27 @@ func TestRun(t *testing.T) {
 func TestRunStops(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
-	p := &Plugins{Tools: fakeTools(t)}
+	tools, _ := fakeTools(t)
+	p := &Plugins{Tools: tools}
 	err := p.run(ctx, Plugin{Text: Text{Code: "for (;;) {}"}}, Event{}, limits{})
 	if err == nil || !strings.HasPrefix(err.Error(), "Stopped") {
 		t.Errorf("an endless run ended with %v", err)
 	}
 }
 
-// fakeTools serves the tool ring, which answers {"rang": true}.
-func fakeTools(t *testing.T) mcp.Transport {
+// fakeTools serves the tool ring, which answers {"rang": true} and tells
+// rang, and the tool tap, which fails.
+func fakeTools(t *testing.T) (tools mcp.Transport, rang <-chan bool) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "fake"}, nil)
+	rings := make(chan bool, 10)
 	mcp.AddTool(server, &mcp.Tool{Name: "ring"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+		rings <- true
 		return nil, map[string]bool{"rang": true}, nil
 	})
 	mcp.AddTool(server, &mcp.Tool{Name: "tap"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
 		return nil, nil, errors.New("tapped")
 	})
-	return transport{server}
+	return transport{server}, rings
 }
 
 // transport connects to server on a new connection each time, as the
@@ -297,10 +303,12 @@ func TestHop(t *testing.T) {
 }
 
 // A plugin's notice tells the app whose it is, and the person's answer to it
-// sets off that plugin's reply trigger.
+// sets off that plugin's reply trigger, even while the run that posted it
+// is still under way.
 func TestNotify(t *testing.T) {
 	posted := make(chan Notice, 1)
-	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: fakeTools(t), Tell: func(event string, body any) {
+	tools, rang := fakeTools(t)
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Tell: func(event string, body any) {
 		if event == "notify" {
 			posted <- body.(Notice)
 		}
@@ -316,14 +324,11 @@ func TestNotify(t *testing.T) {
 	if n.Plugin != text.Name || n.ID == "" || !slices.Equal(n.Buttons, []string{"Done"}) {
 		t.Fatalf("posted %+v", n)
 	}
-	waitRun(p, text.Name)
-	if err := p.Answer(t.Context(), Answer{Plugin: text.Name, Notice: n.ID, Button: "Done"}); err != nil {
+	if err := p.Answer(t.Context(), Answer{Plugin: text.Name, Button: "Done"}); err != nil {
 		t.Fatal(err)
 	}
+	<-rang
 	waitRun(p, text.Name)
-	if got, _ := p.Get(text.Name); got.Problem != "" {
-		t.Errorf("the reply failed with %q", got.Problem)
-	}
 	if _, err := p.Notify("", Notice{Title: "x", Buttons: []string{"a", "b", "c", "d"}}); err == nil {
 		t.Error("a notice with 4 buttons posts")
 	}
@@ -331,14 +336,11 @@ func TestNotify(t *testing.T) {
 
 // waitRun waits for the run of name under way to end.
 func waitRun(p *Plugins, name string) {
-	for {
-		p.live.Lock()
-		running := p.running[name]
-		p.live.Unlock()
-		if !running {
-			return
-		}
-		time.Sleep(time.Millisecond)
+	p.live.Lock()
+	run := p.running[name]
+	p.live.Unlock()
+	if run != nil {
+		<-run.done
 	}
 }
 

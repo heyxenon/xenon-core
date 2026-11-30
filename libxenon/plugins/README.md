@@ -54,7 +54,7 @@ what the plugin is `{"on"}`:
 |---|---|---|
 | `{"at":"0 8 * * 1-5"}` | that time, as a cron line in the device's time zone | `{"kind":"time"}` |
 | `{"on":"run"}` | only the person's Run now | `{"kind":"run"}` |
-| `{"on":"reply"}` | the person answering a notice this plugin posted | `{"kind":"reply","notice","button"?,"text"?}` |
+| `{"on":"reply"}` | the person answering a notice this plugin posted | `{"kind":"reply","button"?,"text"?}` |
 | `{"on":"notice","words":["parcel","out for delivery"],"app":"amazon","from":"mom"}` | a notice from another app whose title or text has all these words and phrases, from an app and a sender whose names have those words; none of them means every notice | `{"kind":"notice","app","from"?,"category"?,"title","text"}` |
 | `{"on":"notice_removed", …}` | the same, as the notice goes away | the same, with `"kind":"notice_removed"` |
 | `{"on":"power","state":"low"}`, `plugged`, `unplugged` | the battery falling to 15%, power plugged in or unplugged | `{"kind":"power","state","percent"}` |
@@ -107,7 +107,7 @@ turn is checked against them, on whichever device's model answers it.
 | `plugin.run` | `{"name"}` | `{}`; runs it once now, even when it is off, since the person asked |
 | `plugin.remove` | `{"name"}` | `{}` |
 | `plugin.event` | `Event` | `{}`; something the app heard, which sets off the plugins that wait for it |
-| `plugin.answer` | `{"plugin","notice","button"?,"text"?}` | `{}`; the person's answer to a notice |
+| `plugin.answer` | `{"plugin","button"?,"text"?}` | `{}`; the person's answer to a notice, which waits if the plugin is running |
 
 The app also answers the call `ask`, a "tool" event that isn't a tool, as
 `allow` is: `{"question","yes"}`, two Words, which it shows with Cancel and
@@ -122,8 +122,8 @@ yes, answering `{"yes":true}` or `{"yes":false}`.
 The event `plugins` carries the same list whenever it changes, including
 after each run. The event `notify` is a notice to show:
 `{"id","plugin"?,"title","text","buttons"?,"reply"?}`. The app shows it with
-its buttons and reply box, and calls `plugin.answer` with its `plugin` and
-`id` once the person answers.
+its buttons and reply box, and calls `plugin.answer` with its `plugin`
+once the person answers.
 
 `Event` is `{"kind", …}`, with the fields in the table above, as the app
 hears them:
