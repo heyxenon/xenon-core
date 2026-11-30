@@ -1,9 +1,12 @@
 package plugins
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
@@ -418,4 +421,47 @@ func TestHistory(t *testing.T) {
 	if runs[0].Outcome != "skipped" || runs[1].Outcome != "failed" || !slices.Equal(runs[1].Tools, []string{"ring", "tap"}) || runs[1].Trigger != "screen" {
 		t.Errorf("runs %+v", runs)
 	}
+}
+
+// A thinking plugin's notice goes to the device the plugin lives on, even
+// when another device's model answers it, so the answer comes back to it.
+func TestNotifyHome(t *testing.T) {
+	asked := make(chan string, 1)
+	posted := make(chan Notice, 1)
+	phone := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Self: func() string { return "phone" },
+		Think: func(_ context.Context, text string) error { asked <- text; return nil },
+		Tell: func(event string, body any) {
+			if event == "notify" {
+				posted <- body.(Notice)
+			}
+		}}
+	routes := http.NewServeMux()
+	phone.Routes(routes)
+	server := httptest.NewServer(routes)
+	defer server.Close()
+	mac := &Plugins{Self: func() string { return "mac" }, Call: func(ctx context.Context, device, method, path string, in, out any) error {
+		if device != "phone" {
+			t.Errorf("called %s", device)
+		}
+		body, _ := json.Marshal(in)
+		resp, err := http.Post(server.URL+path, "application/json", bytes.NewReader(body))
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		return json.NewDecoder(resp.Body).Decode(out)
+	}}
+	text := Text{Name: "nudge", Title: "Nudge", About: "Nudges me.", When: []Trigger{{On: "run"}}, Tools: []string{"notify"}, Prompt: "Nudge me."}
+	if err := phone.Write(text); err != nil {
+		t.Fatal(err)
+	}
+	phone.RunNow(t.Context(), text.Name)
+	answer, err := mac.Guard(<-asked, "notify", map[string]any{"title": "Nudge", "text": "Stand up."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := <-posted; n.Plugin != text.Name || answer["notice"] != n.ID {
+		t.Errorf("posted %+v, answered %v", n, answer)
+	}
+	waitRun(phone, text.Name)
 }

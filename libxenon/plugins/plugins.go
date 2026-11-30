@@ -60,6 +60,11 @@ type Plugins struct {
 	// Think starts a chat with text, which the device's model answers.
 	Think func(ctx context.Context, text string) error
 
+	Self func() string // this device's name on the network, or "" off it
+	// Call calls a route of another device's plugins, such as to post a
+	// notice there.
+	Call func(ctx context.Context, device, method, path string, in, out any) error
+
 	mu      sync.Mutex        // one change to the files at a time
 	history sync.Mutex        // one change to the runs at a time
 	live    sync.Mutex        // guards what follows
@@ -162,6 +167,14 @@ func (p *Plugins) changed() {
 	if err == nil {
 		p.Tell("plugins", list)
 	}
+}
+
+// here is this device's name, or "" off the network.
+func (p *Plugins) here() string {
+	if p.Self == nil {
+		return ""
+	}
+	return p.Self()
 }
 
 // file is where a plugin is kept. A name that isn't one names no file.

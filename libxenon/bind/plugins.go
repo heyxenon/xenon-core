@@ -80,7 +80,7 @@ type everywhere struct {
 type devicePlugins struct {
 	Device  string           `json:"device"`
 	Online  bool             `json:"online"`
-	Plugins []plugins.Plugin `json:"plugins"` // none while it is away
+	Plugins []plugins.Plugin `json:"plugins"`           // none while it is away
 	Problem string           `json:"problem,omitempty"` // a Word, as JSON
 }
 
@@ -137,4 +137,13 @@ func (x *Xenon) followPause(peers []network.Peer) {
 			x.pausePlugins(plugins.Pause{On: peer.State.PluginsPaused, At: at})
 		}
 	}
+}
+
+// callPeer calls a route on another device of the network.
+func (x *Xenon) callPeer(ctx context.Context, device, method, path string, in, out any) error {
+	node, err := x.node()
+	if err != nil {
+		return err
+	}
+	return node.Call(ctx, device, method, path, in, out)
 }
