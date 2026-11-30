@@ -143,6 +143,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		Skills:   filepath.Join(d.Dir, "skills"),
 		Plugins:  x.plugins,
 		Allow:    x.allow,
+		Ask:      x.ask,
 		Screens: tools.Screens{
 			StopShowing: x.stopShowing,
 			Watch:       x.watchScreen,
@@ -205,6 +206,7 @@ func (x *Xenon) agentConfig(m thinking.Model) (thinking.Config, error) {
 	c := x.thinking
 	c.Chats, c.Zone, c.Model, c.Accounts = x.chats.Service(), zone, m, x.thinkingAccounts()
 	c.Tools = ownTools{x}
+	c.Guard = x.plugins.Guard
 	c.EssentialTools = tools.Names(tools.Essential)
 	c.StandardTools = tools.Names(tools.Essential, tools.Standard)
 	return c, nil

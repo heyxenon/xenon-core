@@ -86,6 +86,7 @@ func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window 
 		GenerateContentConfig: gen,
 		Toolsets:              []tool.Toolset{tools},
 		BeforeModelCallbacks:  []llmagent.BeforeModelCallback{kept.show},
+		BeforeToolCallbacks:   []llmagent.BeforeToolCallback{c.guard},
 		// Instruction would treat {braces} as template variables.
 		InstructionProvider: func(agent.ReadonlyContext) (string, error) { return prompt, nil },
 	})
@@ -301,6 +302,29 @@ func (a *Agent) events(ctx context.Context, chat string) ([]*session.Event, erro
 		return nil, err
 	}
 	return slices.Collect(got.Session.Events().All()), nil
+}
+
+// guard has Config.Guard check a tool call against the chat's latest
+// message, which a turn run again without new messages still has.
+func (c Config) guard(ctx agent.Context, t tool.Tool, args map[string]any) (map[string]any, error) {
+	if c.Guard == nil {
+		return nil, nil
+	}
+	return nil, c.Guard(latestSaid(ctx.Session()), t.Name(), args)
+}
+
+// latestSaid is the text of the messages the chat got last.
+func latestSaid(s session.Session) string {
+	var said []string
+	for _, e := range slices.Backward(slices.Collect(s.Events().All())) {
+		for _, m := range Said(e) {
+			said = append(said, m.Text)
+		}
+		if len(said) > 0 {
+			break
+		}
+	}
+	return strings.Join(said, "\n")
 }
 
 // Content is what the person tells the model in one turn: the time, then

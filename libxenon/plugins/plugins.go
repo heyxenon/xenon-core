@@ -31,7 +31,7 @@ type Text struct {
 	Title  string   `json:"title"`
 	About  string   `json:"about"` // one sentence in the person's words
 	When   When     `json:"when"`
-	Tools  []string `json:"tools,omitempty"` // the only tools its code may call
+	Tools  []string `json:"tools,omitempty"` // the only tools it may use
 	Code   string   `json:"code,omitempty"`
 	Prompt string   `json:"prompt,omitempty"` // what the model does each time, in the person's words
 }
@@ -60,6 +60,8 @@ type Plugins struct {
 	running map[string]bool   // by name, the plugins running now
 	power   *charge           // the power as the app last told it
 	notices map[string]string // by key, the text of each notice heard
+	lastAct time.Time         // when a plugin last used a tool
+	lastHop int               // and how many plugins in a row had set it off
 }
 
 // List lists the plugins by title.
@@ -94,6 +96,15 @@ func (p *Plugins) Write(t Text) error {
 	}
 	p.changed()
 	return nil
+}
+
+// Get is the plugin called name.
+func (p *Plugins) Get(name string) (Plugin, error) {
+	plugin, err := read(p.file(name))
+	if err != nil {
+		return plugin, noPlugin(name)
+	}
+	return plugin, nil
 }
 
 // SetOn turns a plugin on or off.
@@ -181,8 +192,8 @@ func check(t Text, now time.Time, hears []string) error {
 		return errors.New("A plugin needs a title and an about.")
 	case (strings.TrimSpace(t.Code) == "") == (strings.TrimSpace(t.Prompt) == ""):
 		return errors.New("A plugin has code, or a prompt if it thinks, not both.")
-	case t.Prompt != "" && len(t.Tools) > 0:
-		return errors.New("A plugin that thinks uses the device's tools, so it lists none.")
+	case slices.ContainsFunc(t.Tools, func(tool string) bool { return slices.Contains(never, tool) }):
+		return fmt.Errorf("A plugin never pays, unlocks or changes security settings, so it can't use %s.", strings.Join(never, ", "))
 	}
 	return checkWhen(t.When, now, hears)
 }

@@ -290,6 +290,7 @@
     "on_screen": "When the screen locks or unlocks",
     "on_time": "On a schedule",
     "ran": "Last ran {when}",
+    "remove_ask": "Remove {title}?",
     "run_now": "Run now",
     "runs_code": "Runs code",
     "thinks": "Thinks",

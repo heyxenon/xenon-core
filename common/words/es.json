@@ -251,6 +251,7 @@
         "on_screen": "Cuando la pantalla se bloquea o desbloquea",
         "on_time": "Según un horario",
         "ran": "Última ejecución: {when}",
+        "remove_ask": "¿Quitar {title}?",
         "run_now": "Ejecutar ahora",
         "runs_code": "Ejecuta código",
         "thinks": "Piensa",

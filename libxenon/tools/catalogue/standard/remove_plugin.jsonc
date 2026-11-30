@@ -1,6 +1,6 @@
 // Runs in Go, in plugins.go.
 {
-  "description": "Remove one of this device's plugins.",
+  "description": "Remove one of this device's plugins, once the person says yes on this device.",
   "inputSchema": {
     "type": "object",
     "properties": {

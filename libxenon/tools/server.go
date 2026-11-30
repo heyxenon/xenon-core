@@ -24,6 +24,7 @@ import (
 
 	"github.com/heyxenon/xenon/libxenon/files"
 	"github.com/heyxenon/xenon/libxenon/internal/wait"
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/plugins"
 )
@@ -100,6 +101,8 @@ type Device struct {
 
 	// Allow asks the app's gate for an access, e.g. "files".
 	Allow func(ctx context.Context, access string) error
+	// Ask asks the person question, which yes answers, such as Remove.
+	Ask func(ctx context.Context, question, yes *words.Word) (bool, error)
 
 	Screens   Screens
 	Bluetooth Bluetooth

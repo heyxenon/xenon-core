@@ -5,6 +5,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/plugins"
 )
 
@@ -33,10 +34,22 @@ func (d Device) listPlugins(context.Context, *mcp.CallToolRequest, struct{}) (*m
 	return nil, pluginList{Plugins: list}, nil
 }
 
-// removePlugin removes a plugin, as the Plugins page does.
-func (d Device) removePlugin(_ context.Context, _ *mcp.CallToolRequest, in pluginName) (*mcp.CallToolResult, any, error) {
+// removePlugin removes a plugin once the person says yes, since the model
+// may have been asked by anyone's words.
+func (d Device) removePlugin(ctx context.Context, _ *mcp.CallToolRequest, in pluginName) (*mcp.CallToolResult, any, error) {
+	plugin, err := d.Plugins.Get(in.Name)
+	if err != nil {
+		return nil, nil, err
+	}
+	yes, err := d.Ask(ctx, &words.Word{Key: "plugins.remove_ask", Args: words.Args{"title": plugin.Title}}, &words.Word{Key: "common.remove"})
+	if err != nil {
+		return nil, nil, err
+	}
+	if !yes {
+		return said("The person said no, so %s stays.", plugin.Title), nil, nil
+	}
 	if err := d.Plugins.Remove(in.Name); err != nil {
 		return nil, nil, err
 	}
-	return said("Removed the plugin %s.", in.Name), nil, nil
+	return said("Removed the plugin %s.", plugin.Title), nil, nil
 }

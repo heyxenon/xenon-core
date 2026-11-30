@@ -31,6 +31,10 @@ type Config struct {
 	Tools          mcp.Transport      `json:"-"` // reaches the tools the model can call
 	EssentialTools []string           `json:"-"`
 	StandardTools  []string           `json:"-"` // EssentialTools and the standard ones
+
+	// Guard refuses a tool call that a chat whose latest message is said
+	// may not make, such as one a plugin started; nil refuses none.
+	Guard func(said, tool string, args map[string]any) error `json:"-"`
 }
 
 // toolsFor names the tools a model with this context window gets, or nil for

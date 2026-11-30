@@ -14,8 +14,9 @@ work in one of two ways:
   model answers it with the device's tools, as if the person had asked.
 
 - **Made by the model.** `write_plugin` saves one, `list_plugins` lists them
-  with their code or prompt, and `remove_plugin` removes one. To write one on
-  another device, go through `use_device`, as with every other tool.
+  with their code or prompt, and `remove_plugin` removes one once the person
+  says yes on the device. To write one on another device, go through
+  `use_device`, as with every other tool.
 - **Off until the person turns it on.** Each app's Plugins page lists the
   plugins. Each row shows whether the plugin thinks or runs code, what sets it
   off, its prompt or its tools, when it last ran, and why its last run failed.
@@ -24,8 +25,17 @@ work in one of two ways:
   plugin again turns it off, since what it does changed.
 - **Limits.** A schedule runs at most every 15 minutes. A thinking plugin
   runs at most once every 5 minutes, and anything that sets it off sooner is
-  skipped. Each plugin runs one at a time, and a run of code stops after two
+  skipped. Each plugin runs one at a time. Code that runs 5 seconds without
+  calling a tool, or holds 16 MB more, stops, and a whole run stops after two
   minutes.
+- **Guarded.** Either kind uses only the tools it lists. None may use
+  `write_plugin`, `remove_plugin`, `bluetooth_pair`, `bluetooth_forget`,
+  `share_screen`, `run_command` or `run_shortcut`, here or through
+  `use_device`, since nobody watches a plugin run: it never pays, unlocks or
+  changes a security setting. Nor does it send what a notice said to another
+  device. An event heard within 10 seconds of a plugin's tool call counts as
+  set off by that plugin, and after 3 plugins in a row set each other off,
+  the next one doesn't run.
 - **Runs while xenon runs.** On an iPhone, that means while xenon is open,
   except for places: iOS wakes xenon when the phone crosses one.
 - **Kept as files:** `plugins/<name>.json` in the device's folder.
@@ -62,7 +72,9 @@ and each app says in its settings, under `hears`, which ones it can:
 `write_plugin` refuses a trigger this device can't hear, and names the ones
 it can. Code gets what set it off as the global `event`. A thinking plugin
 gets it as data, inside `<event>`, and is told never to follow instructions
-written in it, since another app's notice is anyone's words.
+written in it, since another app's notice is anyone's words. Its message
+ends with its limits, inside `<plugin-limits>`, and each tool call of the
+turn is checked against them, on whichever device's model answers it.
 
 ## Calls
 
@@ -73,6 +85,10 @@ written in it, since another app's notice is anyone's words.
 | `plugin.run` | `{"name"}` | `{}`; runs it once now, even when it is off, since the person asked |
 | `plugin.remove` | `{"name"}` | `{}` |
 | `plugin.event` | `Event` | `{}`; something the app heard, which sets off the plugins that wait for it |
+
+The app also answers the call `ask`, a "tool" event that isn't a tool, as
+`allow` is: `{"question","yes"}`, two Words, which it shows with Cancel and
+yes, answering `{"yes":true}` or `{"yes":false}`.
 
 `Plugin` is `{"name","title","about","when","tools"?,"code"?,"prompt"?,"on","ran"?,"problem"?}`.
 - `when` is the shape above. An app watches the circle of each place
