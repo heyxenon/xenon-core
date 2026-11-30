@@ -10,38 +10,55 @@ import (
 // sent to: from a plugin or the model on any device, or from a Shortcut or
 // another app on this one.
 type Signal struct {
-	Name string `json:"name"`
-	Text string `json:"text,omitempty"`
-	From string `json:"from,omitempty"` // the device, or what on it, that sent it
-	Hop  int    `json:"hop,omitempty"`  // how many plugins in a row led to it
+	Name    string   `json:"name"`
+	Text    string   `json:"text,omitempty"`
+	From    string   `json:"from,omitempty"`    // the device that sent it, or a Word, as JSON, for what on it did
+	Hop     int      `json:"hop,omitempty"`     // how many plugins in a row led to it
+	Private []string `json:"private,omitempty"` // what the run that sent it may not send to another device, which the runs it sets off keep
+}
+
+func (s Signal) check() error {
+	if strings.TrimSpace(s.Name) == "" {
+		return errors.New("A signal needs a name, such as leaving-home.")
+	}
+	return nil
 }
 
 // Hear sets off this device's plugins that wait for s.
 func (p *Plugins) Hear(ctx context.Context, s Signal) error {
-	if strings.TrimSpace(s.Name) == "" {
-		return errors.New("A signal needs a name, such as leaving-home.")
+	if err := s.check(); err != nil {
+		return err
 	}
 	e := Event{"kind": "signal", "name": s.Name, "from": s.From}
 	if s.Text != "" {
 		e["text"] = s.Text
 	}
 	// The plugins it sets off outlive whoever sent it.
-	return p.startAll(context.WithoutCancel(ctx), []Event{e}, max(s.Hop, p.hopNow()))
+	return p.startAll(context.WithoutCancel(ctx), []Event{e}, trigger{Hop: max(s.Hop, p.chain.hopNow()), Private: s.Private})
 }
 
-// SendSignal sends s to device, this one when device is "".
+// SendSignal sends s to device's plugins: here when device is this one or
+// "", and otherwise through its route, which names this device as the
+// sender.
 func (p *Plugins) SendSignal(ctx context.Context, device string, s Signal) error {
-	if strings.TrimSpace(s.Name) == "" {
-		return errors.New("A signal needs a name, such as leaving-home.")
+	if err := s.check(); err != nil {
+		return err
 	}
-	return p.Send(ctx, device, s)
+	if p.isHere(device) {
+		s.From = p.here()
+		return p.Hear(ctx, s)
+	}
+	return p.Call(ctx, device, "POST", "/plugins/signal", s, nil)
 }
 
 // signalFor sends the signal a plugin's call to signal describes, one more
-// in its chain.
+// in its chain, to the plugin's own device when it names none.
 func (p *Plugins) signalFor(ctx context.Context, l limits, args map[string]any) error {
 	name, _ := args["name"].(string)
 	device, _ := args["device"].(string)
 	text, _ := args["text"].(string)
-	return p.SendSignal(ctx, device, Signal{Name: name, Text: text, Hop: l.Hop + 1})
+	if device == "" {
+		device = l.Device
+	}
+	return p.SendSignal(ctx, device, Signal{Name: name, Text: text, Hop: l.Hop + 1, Private: l.Private})
 }

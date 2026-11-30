@@ -3,17 +3,12 @@ package bind
 import (
 	"context"
 	"net/url"
-	"sync"
 	"time"
 
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/plugins"
 )
-
-// listWait is how long a device gets to list its plugins, so an away one
-// doesn't hold up the page.
-const listWait = 3 * time.Second
 
 // pluginCall is the plugins call named name, or nil if there's none. A call
 // with a device acts on that device's plugins, through its routes.
@@ -23,29 +18,42 @@ func (x *Xenon) pluginCall(name string) func(args string) (string, error) {
 	case "plugins": // {}; gives [Plugin], by title, as plugins/README.md says
 		return answering(func(struct{}) ([]plugins.Plugin, error) { return p.List() })
 	case "plugins.everywhere": // {}; gives Everywhere
-		return answering(func(struct{}) (everywhere, error) { return x.everywhere(ctx), nil })
+		return answering(func(struct{}) (everywhere, error) { return x.everywhere(ctx) })
 	case "plugins.pause": // e.g. {"on":true}, on every device
 		return with(func(a struct{ On bool }) error { return x.pausePlugins(plugins.Pause{On: a.On, At: time.Now()}) })
 	case "plugin.on": // e.g. {"device":"mac","name":"evening-ring","on":true}
 		return with(func(a pluginArgs) error {
-			return x.onDevice(ctx, a.Device, "PUT", a.path("/on"), a.On, nil, func() error { return p.SetOn(a.Name, a.On) })
+			if x.isHere(a.Device) {
+				return p.SetOn(a.Name, a.On)
+			}
+			return x.changeOn(a.Device, "PUT", a.path("/on"), a.On)
 		})
-	case "plugin.run": // e.g. {"name":"evening-ring"}
+	case "plugin.run": // e.g. {"device":"mac","name":"evening-ring"}
 		return with(func(a pluginArgs) error {
-			return x.onDevice(ctx, a.Device, "POST", a.path("/run"), nil, nil, func() error { return p.RunNow(ctx, a.Name) })
+			if x.isHere(a.Device) {
+				return p.RunNow(ctx, a.Name)
+			}
+			return x.callPeer(ctx, a.Device, "POST", a.path("/run"), nil, nil)
 		})
-	case "plugin.remove": // e.g. {"name":"evening-ring"}
+	case "plugin.remove": // e.g. {"device":"mac","name":"evening-ring"}
 		return with(func(a pluginArgs) error {
-			return x.onDevice(ctx, a.Device, "DELETE", a.path(""), nil, nil, func() error { return p.Remove(a.Name) })
+			if x.isHere(a.Device) {
+				return p.Remove(a.Name)
+			}
+			return x.changeOn(a.Device, "DELETE", a.path(""), nil)
 		})
 	case "plugin.runs": // e.g. {"device":"mac","name":"evening-ring"}; gives [Ran], newest first
-		return answering(func(a pluginArgs) (runs []plugins.Ran, err error) {
-			err = x.onDevice(ctx, a.Device, "GET", a.path("/runs"), nil, &runs, func() error { runs, err = p.Runs(a.Name); return err })
+		return answering(func(a pluginArgs) ([]plugins.Ran, error) {
+			if x.isHere(a.Device) {
+				return p.Runs(a.Name)
+			}
+			var runs []plugins.Ran
+			err := x.callPeer(ctx, a.Device, "GET", a.path("/runs"), nil, &runs)
 			return runs, err
 		})
-	case "plugin.answer": // e.g. {"plugin":"drink-water","notice":"…","button":"Done"}
+	case "plugin.answer": // e.g. {"plugin":"drink-water","button":"Done"}
 		return with(func(a plugins.Answer) error { return p.Answer(ctx, a) })
-	case "plugin.signal": // e.g. {"name":"leaving-home","text":"…","from":"Shortcuts"}, from this device
+	case "plugin.signal": // e.g. {"name":"leaving-home","text":"…","from":"{\"word\":\"plugins.command_line\"}"}, from this device
 		return with(func(s plugins.Signal) error { s.Hop = 0; return p.Hear(ctx, s) })
 	case "plugins.due": // {}; the app's alarm woke Go for the next schedule, as plugins.next said
 		return with(func(struct{}) error { p.Due(ctx); return nil })
@@ -63,16 +71,19 @@ type pluginArgs struct {
 
 func (a pluginArgs) path(rest string) string { return "/plugins/" + url.PathEscape(a.Name) + rest }
 
-// onDevice runs here when device is this one, and otherwise calls its route.
-func (x *Xenon) onDevice(ctx context.Context, device, method, path string, in, out any, here func() error) error {
-	node, err := x.node()
-	if device == "" || err == nil && device == node.Name {
-		return here()
-	}
-	if err != nil {
+// isHere reports whether device names this device: "", or its own name.
+func (x *Xenon) isHere(device string) bool {
+	return device == "" || device == x.deviceName()
+}
+
+// changeOn changes a plugin on another device through its route, then
+// tells the app, which hears of changes only from its own device.
+func (x *Xenon) changeOn(device, method, path string, in any) error {
+	if err := x.callPeer(x.ctx, device, method, path, in, nil); err != nil {
 		return err
 	}
-	return node.Call(ctx, device, method, path, in, out)
+	x.plugins.Changed()
+	return nil
 }
 
 // everywhere is every device's plugins, for the person's one Plugins page.
@@ -88,35 +99,37 @@ type devicePlugins struct {
 	Problem string           `json:"problem,omitempty"` // a Word, as JSON
 }
 
-func (x *Xenon) everywhere(ctx context.Context) everywhere {
+func (x *Xenon) everywhere(ctx context.Context) (everywhere, error) {
 	all := everywhere{Paused: x.plugins.Paused().On}
 	own, err := x.plugins.List()
 	here := devicePlugins{Device: x.deviceName(), Online: true, Plugins: own}
 	if err != nil {
-		here.Problem = err.Error()
+		here.Plugins = []plugins.Plugin{}
+		here.Problem = (&words.Word{Key: "plugins.unreadable", Args: words.Args{"device": here.Device}}).Error()
 	}
 	all.Devices = append(all.Devices, here)
 	node, err := x.node()
 	if err != nil {
-		return all
+		return all, nil // off the network, this device is all there is
 	}
-	peers, _ := node.Peers(ctx)
+	peers, err := node.Peers(ctx)
+	if err != nil {
+		return all, err
+	}
 	listed := make([]devicePlugins, len(peers))
-	var wg sync.WaitGroup
 	for i, peer := range peers {
 		listed[i] = devicePlugins{Device: peer.Name, Online: peer.Online, Plugins: []plugins.Plugin{}}
-		if peer.Online {
-			wg.Go(func() { listed[i].list(ctx, node) })
-		}
 	}
-	wg.Wait()
+	network.AskEach(ctx, len(listed), func(ctx context.Context, i int) {
+		if listed[i].Online {
+			listed[i].list(ctx, node)
+		}
+	})
 	all.Devices = append(all.Devices, listed...)
-	return all
+	return all, nil
 }
 
 func (d *devicePlugins) list(ctx context.Context, node *network.Node) {
-	ctx, cancel := context.WithTimeout(ctx, listWait)
-	defer cancel()
 	if err := node.Call(ctx, d.Device, "GET", "/plugins", nil, &d.Plugins); err != nil {
 		// A list half read, as from a device on another version, isn't shown.
 		d.Plugins = []plugins.Plugin{}
@@ -143,18 +156,13 @@ func (x *Xenon) followPause(peers []network.Peer) {
 	}
 }
 
-// sendSignal hands s to device's plugins: here when device is this one, and
-// otherwise through its route, which names this device as the sender.
-func (x *Xenon) sendSignal(ctx context.Context, device string, s plugins.Signal) error {
+// callPeer calls a route on another device of the network.
+func (x *Xenon) callPeer(ctx context.Context, device, method, path string, in, out any) error {
 	node, err := x.node()
-	if device == "" || err == nil && device == node.Name {
-		s.From = x.deviceName()
-		return x.plugins.Hear(ctx, s)
-	}
 	if err != nil {
 		return err
 	}
-	return node.Call(ctx, device, "POST", "/plugins/signal", s, nil)
+	return node.Call(ctx, device, method, path, in, out)
 }
 
 // hearPresence tells the plugins which of the person's devices came or
@@ -171,9 +179,26 @@ func (x *Xenon) hearPresence(peers []network.Peer) {
 		return
 	}
 	for device, on := range online {
-		if on != was[device] {
-			state := map[bool]string{true: "came", false: "went"}[on]
-			x.plugins.Heard(x.ctx, plugins.Event{"kind": "presence", "state": state, "name": device})
+		wasOn, known := was[device]
+		switch {
+		case !known && on: // a device that joined online came
+			x.heardPresence(device, true)
+		case known && on != wasOn:
+			x.heardPresence(device, on)
 		}
 	}
+	for device, wasOn := range was {
+		if _, still := online[device]; !still && wasOn { // removed while online, so it went
+			x.heardPresence(device, false)
+		}
+	}
+}
+
+// heardPresence tells the plugins that device came or went.
+func (x *Xenon) heardPresence(device string, came bool) {
+	state := "went"
+	if came {
+		state = "came"
+	}
+	x.plugins.Heard(x.ctx, plugins.Event{"kind": "presence", "state": state, "name": device})
 }

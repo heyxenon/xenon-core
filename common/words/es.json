@@ -206,7 +206,6 @@
         "contacts": "Contactos",
         "contacts_about": "Permite que xenon busque en tus contactos.",
         "exact_alarms": "Alarmas exactas",
-        "exact_alarms_about": "Ejecuta a tiempo los horarios de los plugins.",
         "files": "Archivos",
         "files_about": "Permite que xenon lea y guarde tus archivos.",
         "local_network": "Red local",
@@ -239,7 +238,9 @@
         "turn_on_read_windows": "Activar Leer lo que hay en cada ventana"
     },
     "plugins": {
+        "another_app": "otra app",
         "away": "{device} no está conectado",
+        "command_line": "la línea de comandos",
         "failed": "La última ejecución falló: {why}",
         "needs": "Necesita {permission}",
         "never_ran": "Aún no se ha ejecutado",
@@ -279,7 +280,14 @@
         "tell_xenon_about": "Activa los plugins que esperan esta señal.",
         "thinks": "Piensa",
         "title": "Plugins",
-        "uses": "Usa {tools}"
+        "tools_not_listed": "{device} no mostró sus herramientas; puede que use otra versión de xenon.",
+        "unreadable": "No se pudieron leer los plugins de {device}.",
+        "uses": "Usa {tools}",
+        "why_late": "El dispositivo estaba en reposo cuando tocaba.",
+        "why_loop": "Otros plugins lo activaron {times} veces seguidas, lo que parece un bucle.",
+        "why_paused": "Todos los plugins están en pausa.",
+        "why_running": "Aún se estaba ejecutando.",
+        "why_thought": "Pensó hace menos de {minutes} minutos."
     },
     "access": {
         "accessibility_off": "xenon no puede leer la pantalla hasta que la accesibilidad del escritorio esté activada: en GNOME, Configuración > Accesibilidad, o ejecuta gsettings set org.gnome.desktop.interface toolkit-accessibility true. Luego haz clic en Continuar en xenon en esta computadora.",
