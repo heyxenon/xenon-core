@@ -90,3 +90,12 @@ func TestLookupsFindEachWordByItsKey(t *testing.T) {
 		t.Errorf("tools.add_event_ask maps to %s, plural %v, holes %v", ask.Resource(), ask.Plural(), ask.Holes)
 	}
 }
+
+// The Siri phrase is each language's Tell xenon, with the app's name in it.
+func TestShortcutPhraseNamesTheApp(t *testing.T) {
+	spanish := Language{Tag: "es", Words: map[string]Word{"plugins.tell_xenon": mustParse(t, "plugins.tell_xenon", "Decirle a xenon")}}
+	phrases := appleShortcuts([]Language{spanish})
+	if got := phrases.Strings[shortcutPhrase].Localizations["es"].StringUnit.Value; got != "Decirle a ${applicationName}" {
+		t.Errorf("the Spanish phrase is %q", got)
+	}
+}
