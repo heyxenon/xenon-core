@@ -296,6 +296,7 @@ func (x *Xenon) Start() error {
 		return nil
 	}
 	x.net, x.buddy, x.screen = node, buddy, screen
+	x.online = nil // a network joined again starts from how things are
 	x.controller = control.NewController(node, buddy, func(target string) { x.send("released", map[string]string{"target": target}) })
 	app := x.config.State // what the app set while joining, not the buddy's own fields
 	paused := x.plugins.Paused()

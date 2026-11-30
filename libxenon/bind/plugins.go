@@ -177,9 +177,26 @@ func (x *Xenon) hearPresence(peers []network.Peer) {
 		return
 	}
 	for device, on := range online {
-		if on != was[device] {
-			state := map[bool]string{true: "came", false: "went"}[on]
-			x.plugins.Heard(x.ctx, plugins.Event{"kind": "presence", "state": state, "name": device})
+		wasOn, known := was[device]
+		switch {
+		case !known && on: // a device that joined online came
+			x.heardPresence(device, true)
+		case known && on != wasOn:
+			x.heardPresence(device, on)
 		}
 	}
+	for device, wasOn := range was {
+		if _, still := online[device]; !still && wasOn { // removed while online, so it went
+			x.heardPresence(device, false)
+		}
+	}
+}
+
+// heardPresence tells the plugins that device came or went.
+func (x *Xenon) heardPresence(device string, came bool) {
+	state := "went"
+	if came {
+		state = "came"
+	}
+	x.plugins.Heard(x.ctx, plugins.Event{"kind": "presence", "state": state, "name": device})
 }

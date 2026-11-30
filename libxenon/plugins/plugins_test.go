@@ -27,7 +27,7 @@ func TestCheck(t *testing.T) {
 	}
 	place := Trigger{On: "place", State: "enter", Lat: 12.9, Lon: 77.5, Metres: 200}
 	for i, when := range [][]Trigger{nil, {{}}, {{At: "every day"}}, {{At: "*/5 * * * *"}}, {{At: "0,5 8 * * *"}}, {{At: "0 8 * * *", On: "run"}},
-		{{On: "notice"}}, {{On: "screen", State: "dim"}}, {{On: "place", State: "enter", Lat: 12.9, Lon: 77.5, Metres: 50}},
+		{{On: "notice"}}, {{On: "screen", State: "dim"}}, {{On: "presence", State: "here"}}, {{On: "place", State: "enter", Lat: 12.9, Lon: 77.5, Metres: 50}},
 		{place, place}, {{On: "run"}, {On: "run"}, {On: "run"}, {On: "run"}, {On: "run"}}} {
 		bad := ok
 		bad.When = when

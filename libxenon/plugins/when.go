@@ -19,7 +19,7 @@ const (
 	mostTriggers = 4
 )
 
-// states are the events an app may hear, each with the states it has;
+// states are the events that set plugins off, each with the states it has;
 // a notice has none.
 var states = map[string][]string{
 	"notice":         nil,
@@ -30,6 +30,7 @@ var states = map[string][]string{
 	"place":          {"enter", "exit"},
 	"bluetooth":      {"connected", "gone"},
 	"focus":          {"on", "off"},
+	"presence":       {"came", "went"},
 }
 
 // always are the triggers every device has besides at, which Go hears
@@ -117,13 +118,9 @@ func checkTrigger(t Trigger, now time.Time, hears []string) error {
 		return errors.New(`A trigger has at, a cron line such as {"at":"0 8 * * 1-5"}, or on, such as {"on":"notice","words":["parcel"]}.`)
 	case t.At != "":
 		return checkSoonest(t.At, now)
-	case t.On == "presence" && !slices.Contains([]string{"came", "went"}, t.State):
-		return errors.New("presence has the state came, went.")
 	case t.On == "signal" && strings.TrimSpace(t.Name) == "":
 		return errors.New(`A signal trigger names the signal, such as {"on":"signal","name":"leaving-home"}.`)
-	case slices.Contains(always, t.On):
-		return nil
-	case !isEvent || !slices.Contains(hears, t.On):
+	case !slices.Contains(always, t.On) && (!isEvent || !slices.Contains(hears, t.On)):
 		return fmt.Errorf("This device can't hear %q; besides at, run, reply, signal and presence, it hears %s.", t.On, orNothing(hears))
 	case wanted != nil && !slices.Contains(wanted, t.State):
 		return fmt.Errorf("%s has the state %s.", t.On, strings.Join(wanted, ", "))
