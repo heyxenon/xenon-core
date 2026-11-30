@@ -14,6 +14,7 @@ import (
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
 	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/plugin"
 	"google.golang.org/adk/v2/runner"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/session/compaction"
@@ -31,8 +32,12 @@ const (
 	UserID  = "user"
 )
 
-//go:embed persona.md
-var persona string
+var (
+	//go:embed persona.md
+	persona string
+	//go:embed persona-small.md
+	personaSmall string // for local models
+)
 
 var errIdle = &words.Word{Key: "chat.model_silent"}
 
@@ -45,9 +50,10 @@ var ErrStopped = errors.New("stopped")
 type Agent struct {
 	config Config
 	runner *runner.Runner
+	xenon  agent.Agent // what runner runs, which Warm runs too
 }
 
-// New returns an Agent for c.Model.
+// New returns an Agent for c.Model; Local is for local models.
 func New(c Config) (*Agent, error) {
 	p, m, err := find(c)
 	if err != nil {
@@ -57,12 +63,12 @@ func New(c Config) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newAgent(c, llm, gen, int(m.ContextWindow))
+	return newAgent(c, llm, gen, int(m.ContextWindow), persona)
 }
 
 // newAgent takes the model's context window, which sizes compaction and
 // picks the tools the model gets.
-func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window int) (*Agent, error) {
+func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window int, prompt string) (*Agent, error) {
 	kept := &pictures{}
 	client := mcp.NewClient(&mcp.Implementation{Name: AppName}, nil)
 	client.AddSendingMiddleware(kept.keep)
@@ -81,7 +87,7 @@ func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window 
 		Toolsets:              []tool.Toolset{tools},
 		BeforeModelCallbacks:  []llmagent.BeforeModelCallback{kept.show},
 		// Instruction would treat {braces} as template variables.
-		InstructionProvider: func(agent.ReadonlyContext) (string, error) { return persona, nil },
+		InstructionProvider: func(agent.ReadonlyContext) (string, error) { return prompt, nil },
 	})
 	if err != nil {
 		return nil, err
@@ -100,7 +106,40 @@ func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window 
 	if err != nil {
 		return nil, err
 	}
-	return &Agent{config: c, runner: r}, nil
+	return &Agent{config: c, runner: r, xenon: xenon}, nil
+}
+
+// Warm has the model read the system prompt and tools, which every request
+// starts with, so a model on this device has them cached before the first
+// question. It sends what the first question of a new chat would send, to a
+// chat kept only in memory, and lets the model write one token of the reply.
+func (a *Agent) Warm(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	oneToken, err := plugin.New(plugin.Config{Name: "warm", BeforeModelCallback: func(_ agent.Context, req *model.LLMRequest) (*model.LLMResponse, error) {
+		req.Config.MaxOutputTokens = 1
+		return nil, nil
+	}})
+	if err != nil {
+		return err
+	}
+	r, err := runner.New(runner.Config{
+		AppName:           AppName,
+		Agent:             a.xenon,
+		SessionService:    session.InMemoryService(),
+		AutoCreateSession: true,
+		PluginConfig:      runner.PluginConfig{Plugins: []*plugin.Plugin{oneToken}},
+	})
+	if err != nil {
+		return err
+	}
+	said := Content(time.Now().In(a.config.Zone), nil)
+	for e, err := range r.Run(ctx, UserID, "warm", said, agent.RunConfig{StreamingMode: agent.StreamingModeSSE, MaxLLMCalls: 1}) {
+		if err != nil || e.Author == AppName {
+			return err
+		}
+	}
+	return nil
 }
 
 // Message is something the person said, whose ID keeps it from being stored

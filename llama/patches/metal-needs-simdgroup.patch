@@ -1,0 +1,23 @@
+Metal: a GPU without simdgroup reduction (Apple6 and older, e.g. the A13)
+is not listed. Metal refuses every matrix multiply there, so most of a model
+goes back to the CPU across hundreds of graph splits and runs slower than the
+CPU alone; with no GPU listed, the CPU runs it all.
+
+diff --git a/ggml/src/ggml-metal/ggml-metal.cpp b/ggml/src/ggml-metal/ggml-metal.cpp
+index aca83e1..e747306 100644
+--- a/ggml/src/ggml-metal/ggml-metal.cpp
++++ b/ggml/src/ggml-metal/ggml-metal.cpp
+@@ -1123,6 +1123,13 @@ ggml_backend_reg_t ggml_backend_metal_reg(void) {
+                 auto * dev = ggml_backend_metal_device_init(&reg, i);
+                 devs.emplace_back(dev);
+ 
++                // without it Metal refuses every matrix multiply and most of the graph goes back to the CPU, slower than the CPU alone
++                const ggml_metal_device_props * props = ggml_metal_device_get_props((ggml_metal_device_t) dev->context);
++                if (!props->has_simdgroup_reduction) {
++                    GGML_LOG_WARN("%s: %s has no simdgroup reduction, not listed\n", __func__, props->name);
++                    continue;
++                }
++
+                 reg_ctx->devices.push_back(dev);
+             }
+ 
