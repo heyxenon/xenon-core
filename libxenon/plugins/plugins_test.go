@@ -198,7 +198,7 @@ func TestRunStops(t *testing.T) {
 	if err == nil || !strings.HasPrefix(err.Error(), "Stopped") {
 		t.Errorf("an endless run ended with %v", err)
 	}
-	err = p.run(t.Context(), Plugin{Text: Text{Code: "const all = []; for (;;) all.push('x'.repeat(1000))"}}, Event{}, limits{})
+	err = p.run(t.Context(), Plugin{Text: Text{Code: "const all = []; for (;;) all.push('x'.repeat(1 << 20) + all.length)"}}, Event{}, limits{})
 	if err == nil || !strings.Contains(err.Error(), "16 MB") {
 		t.Errorf("a run that fills memory ended with %v", err)
 	}
