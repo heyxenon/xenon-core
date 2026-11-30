@@ -658,7 +658,7 @@ func TestSignalKeepsPrivate(t *testing.T) {
 	p.Heard(t.Context(), Event{"kind": "notice", "app": "Bank", "title": "Bank", "text": "Your code is 845512"})
 	settled(p, told)
 	runs, _ := p.Runs("forward")
-	if len(runs) != 1 || runs[0].Outcome != outcomeFailed || !strings.Contains(runs[0].Why, "plugins.refused_notice") {
+	if len(runs) != 1 || runs[0].Outcome != outcomeRefused || !strings.Contains(runs[0].Why, "plugins.refused_notice") {
 		t.Errorf("the forward ran %+v", runs)
 	}
 }
