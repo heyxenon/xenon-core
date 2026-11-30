@@ -292,6 +292,7 @@
     "on_reply": "When you answer its notice",
     "on_run": "When you run it",
     "on_screen": "When the screen locks or unlocks",
+    "on_signal": "When a signal comes",
     "on_time": "On a schedule",
     "pause_all": "Pause all",
     "paused": "Paused",

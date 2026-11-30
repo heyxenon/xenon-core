@@ -253,6 +253,7 @@
         "on_reply": "Cuando respondes a su notificación",
         "on_run": "Cuando lo ejecutas",
         "on_screen": "Cuando la pantalla se bloquea o desbloquea",
+        "on_signal": "Cuando llega una señal",
         "on_time": "Según un horario",
         "pause_all": "Pausar todos",
         "paused": "En pausa",
