@@ -2,6 +2,7 @@ package bind
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"time"
 
@@ -9,6 +10,30 @@ import (
 	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/plugins"
 )
+
+// pluginsKind is the message a device sends the ones it is linked to when
+// its plugins change, so their Plugins pages list them again.
+const pluginsKind = "plugins"
+
+// tellPlugins tells the app of an event of the plugins, and, when the
+// plugins changed, every linked device, whose page lists this device's.
+func (x *Xenon) tellPlugins(topic string, v any) {
+	x.send(topic, v)
+	if topic != "plugins" {
+		return
+	}
+	if node, err := x.node(); err == nil {
+		node.SendAll(pluginsKind, struct{}{})
+	}
+}
+
+// pluginsChangedElsewhere tells the app that another device's plugins
+// changed. It doesn't tell the other devices in turn.
+func (x *Xenon) pluginsChangedElsewhere(string, json.RawMessage) {
+	if list, err := x.plugins.List(); err == nil {
+		x.send("plugins", list)
+	}
+}
 
 // pluginCall is the plugins call named name, or nil if there's none. A call
 // with a device acts on that device's plugins, through its routes.

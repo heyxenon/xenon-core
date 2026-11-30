@@ -538,6 +538,28 @@ func TestHistory(t *testing.T) {
 	}
 }
 
+// A run that calls a tool its limits refuse is recorded as refused, not failed.
+func TestRefusedRun(t *testing.T) {
+	tools, _ := fakeTools(t)
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Tell: func(string, any) {}}
+	text := Text{Name: "lock", Title: "Lock", About: "Taps.", When: []Trigger{{On: "run"}}, Tools: []string{"ring"}, Code: `xenon.call("tap", {})`}
+	if err := p.Write(text); err != nil {
+		t.Fatal(err)
+	}
+	p.start(t.Context(), Plugin{Text: text}, trigger{Event: Event{"kind": "run"}, Asked: true})
+	for range 100 {
+		if runs, _ := p.Runs(text.Name); len(runs) == 1 {
+			want := word("plugins.refused_tool", words.Args{"title": "Lock", "tool": "tap"})
+			if runs[0].Outcome != outcomeRefused || runs[0].Why != want {
+				t.Errorf("runs %+v; want refused with %q", runs, want)
+			}
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("the run was never recorded")
+}
+
 // A thinking plugin's notice goes to the device the plugin lives on, even
 // when another device's model answers it, so the answer comes back to it.
 func TestNotifyHome(t *testing.T) {
