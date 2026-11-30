@@ -1,0 +1,13 @@
+{
+  "description": "Play, pause or skip what is playing on this device, in whichever app plays it.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "do": {"type": "string", "enum": ["play", "pause", "next", "previous"]},
+    },
+    "required": ["do"],
+    "additionalProperties": false,
+  },
+  "whileLocked": true,
+  "platforms": ["android", "macos", "windows", "linux"],
+}

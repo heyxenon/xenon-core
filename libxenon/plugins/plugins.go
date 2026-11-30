@@ -69,6 +69,7 @@ type Plugins struct {
 	running map[string]bool   // by name, the plugins running now
 	power   *charge           // the power as the app last told it
 	notices map[string]string // by key, the text of each notice heard
+	drafts  map[string]draft  // by their notices' IDs, the replies waiting for Send
 	looked  time.Time         // when Due last looked for schedules
 	lastAct time.Time         // when a plugin last used a tool
 	lastHop int               // and how many plugins in a row had set it off

@@ -209,6 +209,9 @@ func (p *Plugins) RunNow(ctx context.Context, name string) error {
 // Answer sets off the reply trigger of the plugin whose notice the person
 // answered, even within thinkSoonest, since the person asked.
 func (p *Plugins) Answer(ctx context.Context, a Answer) error {
+	if drafted, err := p.sendDraft(ctx, a); drafted {
+		return err
+	}
 	plugin, err := p.Get(a.Plugin)
 	if err != nil {
 		return err
@@ -330,10 +333,18 @@ func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) err
 	if err != nil {
 		return err
 	}
+	ask := func(question string, args map[string]any) any {
+		see, _ := args["see"].(string)
+		then, _ := args["then"].(string)
+		if err := p.askFor(ctx, plugin, e, l, question, see, then); err != nil {
+			panic(vm.NewGoError(err))
+		}
+		return map[string]any{"asked": true}
+	}
 	signal := func(name string, args map[string]any) any {
 		return call("signal", map[string]any{"name": name, "device": args["device"], "text": args["text"]})
 	}
-	if err := vm.Set("xenon", map[string]any{"call": call, "signal": signal, "storage": kept.js(vm)}); err != nil {
+	if err := vm.Set("xenon", map[string]any{"call": call, "ask": ask, "signal": signal, "storage": kept.js(vm)}); err != nil {
 		return err
 	}
 	if err := vm.Set("event", map[string]any(e)); err != nil {
