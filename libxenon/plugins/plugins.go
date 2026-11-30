@@ -75,14 +75,14 @@ type Plugins struct {
 	// notice there.
 	Call func(ctx context.Context, device, method, path string, in, out any) error
 
-	mu      sync.Mutex          // one change to the files at a time
-	live    sync.Mutex          // guards what follows
-	running map[string]bool     // by name, the plugins running now
-	waiting map[string]trigger  // by name, the person's latest answer to a running plugin, which runs next
-	tools   map[string][]string // by name, the tools each run under way used, in the order it first used them
-	looked  time.Time          // when Due last looked for schedules
-	next     time.Time         // when the app was last told the next schedule comes
-	toldNext bool              // whether the app was told it yet
+	mu       sync.Mutex          // one change to the files at a time
+	live     sync.Mutex          // guards what follows
+	running  map[string]bool     // by name, the plugins running now
+	waiting  map[string]trigger  // by name, the person's latest answer to a running plugin, which runs next
+	tools    map[string][]string // by name, the tools each run under way used, in the order it first used them
+	looked   time.Time           // when Due last looked for schedules
+	next     time.Time           // when the app was last told the next schedule comes
+	toldNext bool                // whether the app was told it yet
 
 	power   power // the power as the app last told it
 	notices seen  // the notices heard, so one told again sets nothing off
