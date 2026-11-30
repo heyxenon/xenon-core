@@ -25,6 +25,7 @@ import (
 	"github.com/heyxenon/xenon/libxenon/internal/secrets"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/plugins"
 	"github.com/heyxenon/xenon/libxenon/providers"
 	"github.com/heyxenon/xenon/libxenon/screen"
 	"github.com/heyxenon/xenon/libxenon/thinking"
@@ -65,6 +66,7 @@ type Xenon struct {
 	answered chan struct{} // closed when chats.Run returns
 	accounts []*providers.Account
 	tools    *tools.Tools
+	plugins  *plugins.Plugins
 	thinking thinking.Config // xenon.json's, which every model's agent starts from
 	zone     string          // the device's time zone, e.g. "Asia/Kolkata"
 
@@ -119,6 +121,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
+	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Tell: x.send}
 	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send})
 	if err != nil {
 		cancel()
@@ -133,6 +136,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		Reach:    func(device string) mcp.Transport { return toolsOn{x, device} },
 		Files:    x.files,
 		Skills:   filepath.Join(d.Dir, "skills"),
+		Plugins:  x.plugins,
 		Allow:    x.allow,
 		Screens: tools.Screens{
 			StopShowing: x.stopShowing,
@@ -152,12 +156,22 @@ func New(settings string, host Host) (*Xenon, error) {
 		return nil, err
 	}
 	x.startWith(d.Model)
+	go x.plugins.Run(ctx, x.tools)
 	x.answered = make(chan struct{})
 	go func() {
 		defer close(x.answered)
 		x.chats.Run(ctx)
 	}()
 	return x, nil
+}
+
+// zoneOf is the device's time zone, or the system's when Go can't read it.
+func zoneOf(name string) *time.Location {
+	zone, err := time.LoadLocation(name)
+	if err != nil {
+		return time.Local
+	}
+	return zone
 }
 
 // newAgent is an agent that answers with m.
@@ -340,6 +354,9 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return "{}", a.SignOut()
 	}
 	if do := chatCall(x.ctx, name, x.chats); do != nil {
+		return do(args)
+	}
+	if do := pluginCall(name, x.plugins); do != nil {
 		return do(args)
 	}
 	x.mu.Lock()
