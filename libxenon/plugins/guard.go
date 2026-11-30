@@ -50,7 +50,7 @@ func (l limits) check(tool string, args map[string]any) error {
 		return fmt.Errorf("A plugin never pays, unlocks or changes security settings, so %s can't use %s.", l.Title, cmp.Or(inner, tool))
 	case !slices.Contains(l.Tools, tool):
 		return fmt.Errorf("%s isn't one of the tools %s may use.", tool, l.Title)
-	case tool == "use_device" && leaks(l.Private, args):
+	case (tool == "use_device" || tool == "signal" && args["device"] != nil && args["device"] != "") && leaks(l.Private, args):
 		return errors.New("A plugin sends only its own words to another device, never what a notice said.")
 	}
 	return nil

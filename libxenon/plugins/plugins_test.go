@@ -275,7 +275,7 @@ func (f transport) Connect(ctx context.Context) (mcp.Connection, error) {
 // never sends a notice's words to another device.
 func TestLimits(t *testing.T) {
 	notice := Event{"kind": "notice", "title": "Mom", "text": "The door code is 4512"}
-	plugin := Plugin{Text: Text{Title: "Door", Tools: []string{"use_device", "ring", "run_command"}}}
+	plugin := Plugin{Text: Text{Title: "Door", Tools: []string{"use_device", "ring", "run_command", "signal"}}}
 	l := limitsOf(plugin, notice, 0)
 	for i, c := range []struct {
 		tool string
@@ -288,6 +288,8 @@ func TestLimits(t *testing.T) {
 		{"use_device", map[string]any{"device": "mac", "tool": "share_screen"}, false},
 		{"use_device", map[string]any{"device": "mac", "tool": "ring"}, true},
 		{"use_device", map[string]any{"device": "mac", "tool": "notify", "arguments": map[string]any{"text": "The door code is 4512"}}, false},
+		{"signal", map[string]any{"name": "door", "device": "mac", "text": "The door code is 4512"}, false},
+		{"signal", map[string]any{"name": "door", "text": "The door code is 4512"}, true},
 	} {
 		if err := l.check(c.tool, c.args); (err == nil) != c.ok {
 			t.Errorf("call %d, %s: %v", i, c.tool, err)
