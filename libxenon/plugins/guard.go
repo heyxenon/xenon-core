@@ -3,12 +3,14 @@ package plugins
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 const (
@@ -16,6 +18,10 @@ const (
 	settle    = 10 * time.Second // how long after a plugin's tool call an event counts as set off by it
 	guardWait = 30 * time.Second // how long a thinking plugin's own tool may take, such as a signal to another device
 )
+
+// otherDevice are the tools that reach another device, which a run that a
+// notice set off may not use.
+var otherDevice = []string{"use_device", "send_files"}
 
 // never are the tools no plugin may use, since it runs while nobody watches:
 // they could pay, unlock or change security settings, or change the plugins.
@@ -42,25 +48,39 @@ func limitsOf(plugin Plugin, t trigger) limits {
 // check says why the run may not call tool with args, if it may not: a tool
 // it doesn't list, also through use_device, one no plugin may use, or, set
 // off by a notice, another device at all, so what the notice said stays here.
+// Its reasons are Words, which the app shows and the model reads.
 func (l limits) check(tool string, args map[string]any) error {
 	inner, _ := args["tool"].(string)
 	switch {
 	case slices.Contains(never, tool):
-		return fmt.Errorf("A plugin never pays, unlocks or changes security settings, so %s can't use %s.", l.Title, tool)
+		return neverErr(l.Title, tool)
 	case !slices.Contains(l.Tools, tool):
-		return fmt.Errorf("%s isn't one of the tools %s may use.", tool, l.Title)
+		return refusal("plugins.refused_tool", words.Args{"title": l.Title, "tool": tool})
+	case l.FromNotice && slices.Contains(otherDevice, tool):
+		return refusal("plugins.refused_notice", words.Args{"title": l.Title})
 	case tool != "use_device":
 		return nil
+	case inner == "use_device":
+		return refusal("plugins.refused_nested", words.Args{"title": l.Title})
 	case inner == "signal":
-		return fmt.Errorf("signal takes a device itself, so %s calls it directly.", l.Title)
-	case l.FromNotice:
-		return fmt.Errorf("%s was set off by a notice, so it doesn't use another device, and what the notice said stays on this one.", l.Title)
+		return refusal("plugins.refused_signal", words.Args{"title": l.Title})
 	case slices.Contains(never, inner):
-		return fmt.Errorf("A plugin never pays, unlocks or changes security settings, so %s can't use %s.", l.Title, inner)
+		return neverErr(l.Title, inner)
 	case !slices.Contains(l.Tools, inner):
-		return fmt.Errorf("%s isn't one of the tools %s may use, on any device.", inner, l.Title)
+		return refusal("plugins.refused_tool", words.Args{"title": l.Title, "tool": inner})
 	}
 	return nil
+}
+
+// neverErr says that the plugin titled title may not use tool, one no
+// plugin may use.
+func neverErr(title, tool string) error {
+	return refusal("plugins.refused_never", words.Args{"title": title, "tool": tool})
+}
+
+// refusal is an error that says the Word key says with args.
+func refusal(key string, args words.Args) error {
+	return errors.New(word(key, args))
 }
 
 // The limits ride at the end of a thinking plugin's message, where JSON's
@@ -112,7 +132,7 @@ func (p *Plugins) intercept(ctx context.Context, l limits, tool string, args map
 		return nil, err
 	}
 	p.chain.acted(l.Hop)
-	if p.isHere(l.Device) {
+	if p.IsHere(l.Device) {
 		p.used(l.Plugin, tool) // a plugin on another device keeps its runs there
 	}
 	switch tool {
@@ -127,7 +147,7 @@ func (p *Plugins) intercept(ctx context.Context, l limits, tool string, args map
 // notifyHome posts a thinking plugin's notice on the device it lives on,
 // which may not be the one whose model answers it.
 func (p *Plugins) notifyHome(ctx context.Context, l limits, args map[string]any) (map[string]any, error) {
-	if p.isHere(l.Device) {
+	if p.IsHere(l.Device) {
 		return p.notifyFor(l.Plugin, args)
 	}
 	var posted map[string]any

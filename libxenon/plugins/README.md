@@ -38,9 +38,11 @@ names, without AI or with it:
   `remove_plugin`, `bluetooth_pair`, `bluetooth_forget`, `share_screen`,
   `run_command` or `run_shortcut`, since nobody watches a plugin run: it
   never pays, unlocks or changes a security setting. A run that a notice set
-  off may not use `use_device` at all, nor send a signal to another device,
-  and neither may a run that its signal sets off here, so what a notice said
-  never leaves the device. An event heard within 10 seconds of a plugin's tool call
+  off may not use `use_device` or `send_files`, nor send a signal to another
+  device, and neither may a run that its signal sets off here; a thinking
+  plugin that a notice set off thinks only with this device's own model: if
+  another device's model answers this one's chats, the run fails and its
+  problem says why. So what a notice said never leaves the device. An event heard within 10 seconds of a plugin's tool call
   counts as set off by that plugin, and after 3 plugins in a row set each
   other off, the next one doesn't run.
 - **Runs while xenon runs.** On an iPhone, that means while xenon is open,
@@ -83,7 +85,7 @@ what the plugin is `{"on"}`:
 | `{"on":"signal","name":"leaving-home"}` | a signal whose name has those words, from a plugin or the model on any device, a Shortcut or another app | `{"kind":"signal","name","text"?,"from"}` |
 | `{"on":"notice","words":["parcel","out for delivery"],"app":"amazon","from":"mom"}` | a notice from another app whose title or text has all these words and phrases, from an app and a sender whose names have those words; none of them means every notice | `{"kind":"notice","app","from"?,"category"?,"title","text"}` |
 | `{"on":"notice_removed", …}` | the same, as the notice goes away | the same, with `"kind":"notice_removed"` |
-| `{"on":"presence","state":"came","name":"mac"}`, `went` | one of the person's devices coming online or going away; `name` is words its name has | `{"kind":"presence","state","name"}` |
+| `{"on":"presence","state":"came","name":"mac"}`, `went` | one of the person's devices coming online or going away, once that has lasted 30 seconds, so a device that drops and comes straight back sets nothing off; `name` is words its name has | `{"kind":"presence","state","name"}` |
 | `{"on":"power","state":"low"}`, `okay`, `plugged`, `unplugged` | the battery falling to 15% or climbing back past it, power plugged in or unplugged | `{"kind":"power","state","percent"}` |
 | `{"on":"motion"}` | the device starting to move after lying still | `{"kind":"motion"}` |
 | `{"on":"screen","state":"locked"}`, `unlocked` | the screen locking or unlocking | `{"kind":"screen","state"}` |
@@ -140,7 +142,10 @@ signals only its own device, and the runs its signal sets off keep to that
 device too, so what the notice said stays there. `signal` isn't reached
 through `use_device`, since it takes a device itself. A plugin that thinks
 on another device's model signals its own device when it names none.
-`from` is the device that sent it, or what on this one did:
+A signal from another device carries its place in a chain, `hop`, and
+whether a notice set it off, `fromNotice`, as that device says: the
+person's own devices are trusted for both. `from` is the device that sent
+it, or what on this one did:
 - **iPhone and Mac:** the Shortcuts action Tell xenon, with a name and
   text, from `shortcut`.
 - **Android:** another app's broadcast `dev.xenon.SIGNAL` with the extras
@@ -180,18 +185,22 @@ A call with `device` acts on that device's plugins, through its routes:
 all rides in each device's state, as `pluginsPaused` and `pluginsPausedAt`.
 
 `Ran` is `{"at","trigger","outcome","tools"?,"why"?}`: `trigger` is the
-event's kind, `outcome` is ran, late, skipped, failed or refused, and `why`
-says why it was late or didn't run as it should, as a Word, or as what its
-code threw.
+event's kind, `outcome` is ran, late, skipped, failed or refused, and
+`why`, a Word, says why it was late, skipped, failed or refused; what a
+plugin's code threw is `plugins.why_threw` with it as `why`. Another device
+gets that, and a `problem` its code threw, as `plugins.why_kept_here`
+instead, so it stays on the plugin's device. A run skipped while all
+plugins are paused isn't kept.
 
 The event `plugins.next` is `{"at"}`, when the next schedule of a plugin
 that is on comes, as RFC 3339, or `null` when none does. It comes when Go
 starts, so an alarm left from before is dropped, and whenever it changes.
 
-`Plugin` is `{"name","title","about","when","tools"?,"code"?,"prompt"?,"on","ran"?,"problem"?}`.
+`Plugin` is `{"name","title","about","when","tools"?,"code"?,"prompt"?,"on","onSince"?,"ran"?,"problem"?}`.
 - `when` is the list above. An app watches the circle of each place
   plugin that is on.
-- `ran` is when it last ran, as RFC 3339.
+- `onSince` is when it was last turned on, and `ran` when it last ran, as
+  RFC 3339.
 - `problem` is why its last run failed: a Word, as JSON, when xenon
   stopped it, or the plain text its code threw.
 

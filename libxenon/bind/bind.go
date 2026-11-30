@@ -128,7 +128,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
-	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Hears: d.Hears, NoticeReply: d.NoticeReply, Tell: x.send, Tools: ownTools{x}, Think: x.think, Self: x.deviceName, Call: x.callPeer}
+	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Hears: d.Hears, NoticeReply: d.NoticeReply, Tell: x.send, Tools: ownTools{x}, Think: x.think, Self: x.deviceName, ThinksHere: x.thinksHere, Call: x.callPeer}
 	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send})
 	if err != nil {
 		cancel()
@@ -178,6 +178,12 @@ func New(settings string, host Host) (*Xenon, error) {
 func (x *Xenon) think(ctx context.Context, text string) error {
 	_, err := x.chats.Send(ctx, "", text, "")
 	return err
+}
+
+// thinksHere reports whether this device's own model answers its chats.
+func (x *Xenon) thinksHere() bool {
+	on := x.answererName()
+	return on == "" || on == x.deviceName()
 }
 
 // zoneOf is the device's time zone, or the system's when Go can't read it.
@@ -307,7 +313,7 @@ func (x *Xenon) Start() error {
 	x.mu.Unlock()
 
 	x.send("up", node)
-	var online map[string]bool // the devices online as the peers were last told, for presence
+	presence := &presence{x: x}
 	node.OnPeers(func(peers []network.Peer) {
 		own := node.StateOf(node.Name)
 		x.send("peers", peers)
@@ -315,7 +321,7 @@ func (x *Xenon) Start() error {
 		x.send("control", control.ViewOf(node.Name, own, peers))
 		x.send("status", x.status(peers))
 		x.followPause(peers)
-		online = x.hearPresence(online, peers)
+		presence.heard(peers)
 	})
 	node.OnRemoved(func() {
 		x.forget(node)
