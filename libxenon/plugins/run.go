@@ -52,42 +52,60 @@ func (e Event) fromNotice() bool { return e.kind() == "notice" || e.kind() == "n
 func (p *Plugins) Run(ctx context.Context) {
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
-	p.Due(ctx)
+	p.due(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			p.Due(ctx)
+			p.due(ctx)
 		}
 	}
 }
 
-// Due starts each plugin that is on and came due since Due last looked,
-// or, right after Go starts, since the plugin last ran, so a schedule Go
-// slept through still runs, late, and none runs twice. Nothing it missed
-// while it was off runs. It tells the app
-// when the next is due.
+// Due runs the plugins that came due, as the app's alarm asks, and returns
+// once those runs have ended, or after runMost, so the app's wake lock
+// covers them.
 func (p *Plugins) Due(ctx context.Context) {
+	limit := time.After(runMost)
+	for _, done := range p.due(ctx) {
+		select {
+		case <-done:
+		case <-limit:
+			return
+		}
+	}
+}
+
+// due starts each plugin that is on and came due since it last looked, or,
+// right after Go starts, since the plugin last ran, so a schedule Go slept
+// through still runs, late, and none runs twice. Nothing it missed while it
+// was off runs. It tells the app when the next is due, and gives the runs
+// it started, each closed when it ends.
+func (p *Plugins) due(ctx context.Context) []<-chan struct{} {
 	now := time.Now().In(p.Zone)
 	list, err := p.List()
 	if err != nil {
-		return
+		return nil
 	}
 	p.live.Lock()
 	looked := p.looked
 	p.looked = now
 	p.live.Unlock()
+	var runs []<-chan struct{}
 	for _, plugin := range list {
 		since := latest(looked, plugin.Ran, plugin.OnSince)
 		if since.IsZero() {
 			continue // never ran, and Go just started: nothing was missed
 		}
 		if at := plugin.nextTick(since); plugin.On && !at.IsZero() && !at.After(now) {
-			p.start(ctx, plugin, trigger{Event: Event{"kind": "time"}, Late: now.Sub(at) > lateAfter})
+			if done := p.start(ctx, plugin, trigger{Event: Event{"kind": "time"}, Late: now.Sub(at) > lateAfter}); done != nil {
+				runs = append(runs, done)
+			}
 		}
 	}
 	p.tellNext(list, now)
+	return runs
 }
 
 // latest is the latest of times.
@@ -140,7 +158,8 @@ func (p *Plugins) tellNext(list []Plugin, now time.Time) {
 	p.Tell("plugins.next", map[string]any{"at": at})
 }
 
-// Heard starts each plugin that is on and waits for e.
+// Heard starts each plugin that is on and whose trigger e is, and returns
+// without waiting for their runs.
 func (p *Plugins) Heard(ctx context.Context, e Event) error {
 	events := []Event{e}
 	switch e.kind() {
@@ -309,10 +328,11 @@ type trigger struct {
 }
 
 // start runs plugin for t, if it may run and isn't running already, and
-// records how that went.
-func (p *Plugins) start(ctx context.Context, plugin Plugin, t trigger) {
+// records how that went. done is closed once the run it started ends, and
+// nil when it started none.
+func (p *Plugins) start(ctx context.Context, plugin Plugin, t trigger) (done <-chan struct{}) {
 	if p.Paused().On && !t.Asked {
-		return // nothing runs, and so nothing is recorded, while all are paused
+		return nil // nothing runs, and so nothing is recorded, while all are paused
 	}
 	r := Ran{At: time.Now(), Trigger: t.Event.kind()}
 	r.Outcome, r.Why = p.mayRun(plugin, t)
@@ -321,17 +341,22 @@ func (p *Plugins) start(ctx context.Context, plugin Plugin, t trigger) {
 	}
 	if r.Outcome != outcomeRan {
 		p.record(plugin.Name, r)
-		return
+		return nil
 	}
 	if !p.claim(plugin.Name, t) {
 		r.Outcome, r.Why = outcomeSkipped, word("plugins.why_running", nil)
 		p.record(plugin.Name, r)
-		return
+		return nil
 	}
 	if t.Late {
 		r.Outcome, r.Why = outcomeLate, word("plugins.why_late", nil)
 	}
-	go p.runToEnd(ctx, plugin, t, r)
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		p.runToEnd(ctx, plugin, t, r)
+	}()
+	return ended
 }
 
 // runToEnd runs plugin for t and records the run r with the tools it used.
@@ -341,8 +366,8 @@ func (p *Plugins) runToEnd(ctx context.Context, plugin Plugin, t trigger, r Ran)
 	err := p.runOnce(ctx, plugin, t.Event, limitsOf(plugin, t))
 	problem := ""
 	if err != nil {
-		problem = err.Error()
-		r.Outcome, r.Why = outcomeFailed, whyFailed(problem)
+		problem = whyFailed(err)
+		r.Outcome, r.Why = outcomeFailed, problem
 	}
 	r.Tools = p.toolsOf(plugin.Name)
 	p.record(plugin.Name, r)
@@ -363,13 +388,15 @@ func (p *Plugins) startNext(ctx context.Context, name string, t trigger) {
 	}
 }
 
-// whyFailed is a failed run's why as a Word: xenon's own reason as it is,
-// or what the plugin's code threw.
-func whyFailed(problem string) string {
-	if words.Of(problem) != nil {
-		return problem
+// whyFailed is why a run failed, as a Word: xenon's own reason as it is,
+// and any other text, such as what the plugin's code threw, wrapped in
+// plugins.why_threw, even text that looks like a Word.
+func whyFailed(err error) string {
+	var own wordError
+	if errors.As(err, &own) {
+		return string(own)
 	}
-	return word("plugins.why_threw", words.Args{"why": problem})
+	return word("plugins.why_threw", words.Args{"why": err.Error()})
 }
 
 // mayRun is whether plugin may run for t, as the outcome outcomeRan, and
@@ -548,7 +575,7 @@ func plainError(err error) error {
 	var thrown *goja.Exception
 	switch {
 	case errors.As(err, &stopped):
-		return fmt.Errorf("%v", stopped.Value())
+		return wordError(fmt.Sprint(stopped.Value())) // only xenon stops a run, with a Word
 	case errors.As(err, &thrown):
 		if inner := thrown.Unwrap(); inner != nil {
 			return inner

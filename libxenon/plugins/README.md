@@ -185,7 +185,7 @@ Each device tells its `hears` in its state.
 | `plugins.everywhere` | `{}` | `{"paused","devices":[{"device","online","plugins","problem"?}],"problem"?}`, this device first; an away device lists none, a device's `problem`, a Word, says why one online listed none, and the outer `problem`, a Word, says the other devices couldn't be known |
 | `plugins.pause` | `{"on"}` | `{}`; Pause all, on every device. Only the person's Run now runs while it is on |
 | `plugin.runs` | `{"device"?,"name"}` | `[Ran]`, newest first |
-| `plugins.due` | `{}` | `{}`; runs the schedules that came due, as the app's alarm rings |
+| `plugins.due` | `{}` | `{}`; runs the schedules that came due, as the app's alarm rings, and answers once those runs have ended, or after two minutes, so the app's wake lock covers them |
 | `plugin.signal` | `{"name","text"?,"from"}` | `{}`; a signal from a Shortcut, another app or the command line on this device, `from` as above |
 | `plugin.answer` | `{"plugin","notice","button"?,"text"?}` | `{}`; the person's answer to a notice, which waits if the plugin is running |
 
@@ -216,8 +216,9 @@ starts, so an alarm left from before is dropped, and whenever it changes.
   plugin that is on.
 - `onSince` is when it was last turned on, and `ran` when it last ran, as
   RFC 3339.
-- `problem` is why its last run failed: a Word, as JSON, when xenon
-  stopped it, or the plain text its code threw.
+- `problem` is why its last run failed, a Word as JSON: xenon's own reason,
+  or `plugins.why_threw` with what its code threw as `why`, even when that
+  text looks like a Word.
 
 The event `plugins` carries the same list, once for each change: whenever
 it changes, including after each run, and after a change this device asked
