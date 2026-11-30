@@ -27,8 +27,7 @@
         "stop": "Detener",
         "try_again": "Reintentar",
         "turn_on": "Activar",
-        "start": "Iniciar",
-        "send": "Enviar"
+        "start": "Iniciar"
     },
     "join": {
         "about_computer": "Pide lo que quieras que se haga. xenon lo hace en tu computadora, como lo harías tú.",
@@ -239,9 +238,7 @@
         "turn_on_read_windows": "Activar Leer lo que hay en cada ventana"
     },
     "plugins": {
-        "another_app": "otra app",
         "away": "{device} no está conectado",
-        "command_line": "la línea de comandos",
         "draft_gone": "Esa respuesta esperó demasiado, o xenon se reinició, así que no se envió.",
         "failed": "La última ejecución falló: {why}",
         "needs": "Necesita {permission}",
@@ -263,6 +260,7 @@
         "on_screen": "Cuando la pantalla se bloquea o desbloquea",
         "on_signal": "Cuando llega una señal",
         "on_time": "Según un horario",
+        "others_unknown": "xenon no pudo mostrar tus otros dispositivos.",
         "pause_all": "Pausar todos",
         "paused": "En pausa",
         "ran": "Última ejecución: {when}",
@@ -278,15 +276,19 @@
         "runs_code": "Ejecuta código",
         "signal_name": "Señal",
         "signal_text": "Texto",
+        "stopped_long": "Se detuvo tras {minutes} minutos.",
+        "stopped_loop": "Otros plugins lo activaron {times} veces seguidas, lo que parece un bucle.",
+        "stopped_slow": "Su código se ejecutó {seconds} segundos sin llamar a una herramienta, así que se detuvo.",
+        "storage_not_json": "Intentó guardar algo que no es texto, un número, verdadero o falso, una lista o un objeto.",
+        "storage_reset": "Lo que guardaba no se pudo leer, así que empezó de nuevo vacío.",
+        "storage_too_big": "Un plugin guarda {mb} MB como máximo.",
         "tell_xenon": "Decirle a xenon",
         "tell_xenon_about": "Activa los plugins que esperan esta señal.",
         "thinks": "Piensa",
         "title": "Plugins",
-        "tools_not_listed": "{device} no mostró sus herramientas; puede que use otra versión de xenon.",
         "unreadable": "No se pudieron leer los plugins de {device}.",
         "uses": "Usa {tools}",
         "why_late": "El dispositivo estaba en reposo cuando tocaba.",
-        "why_loop": "Otros plugins lo activaron {times} veces seguidas, lo que parece un bucle.",
         "why_paused": "Todos los plugins están en pausa.",
         "why_running": "Aún se estaba ejecutando.",
         "why_thought": "Pensó hace menos de {minutes} minutos."

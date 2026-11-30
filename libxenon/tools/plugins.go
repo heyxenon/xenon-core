@@ -2,7 +2,7 @@ package tools
 
 import (
 	"context"
-	"slices"
+	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -44,14 +44,25 @@ func (d Device) timeKeeper(ctx context.Context) string {
 	if err != nil {
 		return ""
 	}
-	for _, kinds := range [][]network.Platform{{network.Android}, {network.MacOS, network.Windows, network.Linux}} {
-		for _, p := range peers {
-			if p.Online && slices.Contains(kinds, p.State.Platform) {
-				return p.Name
-			}
+	keeper, best := "", 0
+	for _, p := range peers {
+		if p.Online && keepsTime(p.State.Platform) > best {
+			keeper, best = p.Name, keepsTime(p.State.Platform)
 		}
 	}
-	return ""
+	return keeper
+}
+
+// keepsTime ranks how well a platform keeps a schedule: an Android phone,
+// always with the person, before a computer, and 0 for one that can't.
+func keepsTime(platform network.Platform) int {
+	switch platform {
+	case network.Android:
+		return 2
+	case network.MacOS, network.Windows, network.Linux:
+		return 1
+	}
+	return 0
 }
 
 // writeOn writes a plugin on keeper with its own write_plugin, and removes
@@ -137,7 +148,7 @@ type deviceTriggers struct {
 	Online   bool     `json:"online"`
 	Triggers []string `json:"triggers"` // what sets plugins off there, besides at
 	Tools    []string `json:"tools,omitempty"`
-	Problem  string   `json:"problem,omitempty"` // a Word, as JSON
+	Problem  string   `json:"problem,omitempty"`
 }
 
 // listTriggers lists what sets plugins off on each device and the tools it
@@ -176,5 +187,5 @@ func (d Device) listTools(ctx context.Context, device *deviceTriggers) {
 			return
 		}
 	}
-	device.Problem = (&words.Word{Key: "plugins.tools_not_listed", Args: words.Args{"device": device.Device}}).Error()
+	device.Problem = fmt.Sprintf("%s didn't list its tools; it may run another version of xenon.", device.Device)
 }
