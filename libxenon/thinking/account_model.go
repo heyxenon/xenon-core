@@ -58,7 +58,7 @@ func accountModel(c Config, a Account, m catwalk.Model) (model.LLM, *genai.Gener
 	}
 	// The transport sets the token as the Authorization header, over any
 	// key openai-go finds in the environment.
-	signedIn := &http.Client{Transport: &oauth2.Transport{Source: a.Tokens, Base: bounded(c)}}
+	signedIn := &http.Client{Transport: &oauth2.Transport{Source: a.Tokens, Base: waitForHeaders(c)}}
 	llm, err := openaimodel.NewModel(context.Background(), m.ID, &openaimodel.ClientConfig{
 		BaseURL:    a.BaseURL,
 		HTTPClient: signedIn,
