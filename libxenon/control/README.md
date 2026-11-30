@@ -88,6 +88,8 @@ Who pages whom, and what is kept:
 3. **Link** comes with the first press: the buddy pages the iPhone once and opens the keyboard's control
    then interrupt channels on that page (Linux waits for the iPhone to connect). No second page: one
    while a pairing is pending asks for a code again. After 30 s it fails, saying what to do.
+   On Linux the iPhone is linked once it subscribes to the reports of a keyboard served afresh for the
+   link, since its audio link counts as connected too and BlueZ keeps a bonded iPhone's subscription.
 4. **Send** writes reports while the interrupt channel is open. **Unlink** after 2 minutes idle closes
    the channels; the bond stays. **Forget** removes the bond and the record.
 
