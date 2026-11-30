@@ -352,7 +352,11 @@ func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) err
 		defer slow.Reset(codeMost)
 		return p.callFor(ctx, session, l, tool, args)
 	}
-	kept, lost := p.openStorage(plugin.Name)
+	data, err := p.readStorage(plugin.Name)
+	if err != nil {
+		return err
+	}
+	kept, lost := storageOf(data)
 	storage := map[string]any{"get": kept.get, "set": kept.set, "remove": kept.remove}
 	if err := vm.Set("xenon", map[string]any{"call": call, "storage": storage}); err != nil {
 		return err

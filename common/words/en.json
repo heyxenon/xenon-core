@@ -299,6 +299,9 @@
     "stopped_long": "It stopped after {minutes} minutes.",
     "stopped_loop": "Other plugins set it off {times} times in a row, which looks like a loop.",
     "stopped_slow": "Its code ran {seconds} seconds without calling a tool, so it stopped.",
+    "storage_not_json": "It tried to keep something that isn't text, a number, true or false, a list or an object.",
+    "storage_reset": "What it kept couldn't be read, so it started again empty.",
+    "storage_too_big": "A plugin keeps {mb} MB at most.",
     "thinks": "Thinks",
     "title": "Plugins",
     "uses": "Uses {tools}"

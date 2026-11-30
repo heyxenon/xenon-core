@@ -44,8 +44,9 @@ names, without AI or with it:
   undefined for a key never set, `set(key, value)` for any JSON value, and
   `remove(key)`. What a run stores is kept once the run succeeds. Each
   plugin keeps up to 1 MB, which only it reads and which goes when it is
-  removed; writing it again keeps it. If what it kept can't be read, it
-  starts again empty, and that run's problem says so.
+  removed; writing it again keeps it. If what it kept isn't JSON any more,
+  it starts again empty, and that run's problem says so; any other trouble
+  reading it fails the run.
 - **Kept as files:** `plugins/<name>.json` in the device's folder, and what
   it keeps in `plugins/storage/<name>.json`.
 

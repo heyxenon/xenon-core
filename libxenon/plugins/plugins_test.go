@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 var morning = time.Date(2026, 11, 29, 7, 30, 0, 0, time.UTC)
@@ -382,7 +384,8 @@ func TestStorage(t *testing.T) {
 	for _, c := range []struct{ code, want string }{
 		{`xenon.storage.set("n", (xenon.storage.get("n") || 0) + 1); xenon.storage.set("gone", 1); xenon.storage.remove("gone")`, ""},
 		{`if (xenon.storage.get("n") !== 1 || xenon.storage.get("gone") !== undefined) throw new Error("kept " + xenon.storage.get("n"))`, ""},
-		{`xenon.storage.set("big", "x".repeat(2 << 20))`, "A plugin keeps 1 MB at most."},
+		{`xenon.storage.set("big", "x".repeat(2 << 20))`, word("plugins.storage_too_big", words.Args{"mb": 1})},
+		{`xenon.storage.set("never", () => 1)`, word("plugins.storage_not_json", nil)},
 	} {
 		plugin.Code = c.code
 		got := ""
@@ -397,7 +400,7 @@ func TestStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	plugin.Code = `xenon.storage.set("n", 1)`
-	if err := p.run(t.Context(), plugin, Event{}, limits{}); err == nil || !strings.HasPrefix(err.Error(), "What the plugin kept couldn't be read") {
+	if err := p.run(t.Context(), plugin, Event{}, limits{}); err == nil || err.Error() != word("plugins.storage_reset", nil) {
 		t.Errorf("unreadable storage gave %v", err)
 	}
 	if err := p.run(t.Context(), plugin, Event{}, limits{}); err != nil {
