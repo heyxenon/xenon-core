@@ -42,9 +42,9 @@ work in one of two ways:
   `share_screen`, `run_command` or `run_shortcut`, here or through
   `use_device`, since nobody watches a plugin run: it never pays, unlocks or
   changes a security setting. Nor does it send what a notice said to another
-  device, through `use_device` or a signal. An event heard within 10 seconds of a plugin's tool call counts as
-  set off by that plugin, and after 3 plugins in a row set each other off,
-  the next one doesn't run.
+  device, through `use_device` or a signal. An event heard within 10 seconds
+  of a plugin's tool call counts as set off by that plugin, and after 3
+  plugins in a row set each other off, the next one doesn't run.
 - **Runs while xenon runs.** On an iPhone, that means while xenon is open,
   except for places: iOS wakes xenon when the phone crosses one. So a plugin
   with a schedule written on an iPhone goes to a device that keeps time: an
