@@ -497,7 +497,7 @@ func TestHistory(t *testing.T) {
 func TestRefusedRun(t *testing.T) {
 	tools, _ := fakeTools(t)
 	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Tell: func(string, any) {}}
-	text := Text{Name: "lock", Title: "Lock", About: "Taps.", Tools: []string{"ring"}, Code: `xenon.call("tap", {})`}
+	text := Text{Name: "lock", Title: "Lock", About: "Taps.", When: []Trigger{{On: "run"}}, Tools: []string{"ring"}, Code: `xenon.call("tap", {})`}
 	if err := p.Write(text); err != nil {
 		t.Fatal(err)
 	}
