@@ -303,6 +303,7 @@
     "remove_ask": "Remove {title}?",
     "reply": "Reply",
     "run_failed": "Failed {when}",
+    "run_late": "Ran late {when}",
     "run_now": "Run now",
     "run_ran": "Ran {when}",
     "run_refused": "Refused {when}",

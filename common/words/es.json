@@ -264,6 +264,7 @@
         "remove_ask": "¿Quitar {title}?",
         "reply": "Responder",
         "run_failed": "Falló {when}",
+        "run_late": "Se ejecutó tarde {when}",
         "run_now": "Ejecutar ahora",
         "run_ran": "Se ejecutó {when}",
         "run_refused": "Se rechazó {when}",

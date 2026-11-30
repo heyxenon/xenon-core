@@ -69,6 +69,7 @@ type Plugins struct {
 	running map[string]bool   // by name, the plugins running now
 	power   *charge           // the power as the app last told it
 	notices map[string]string // by key, the text of each notice heard
+	looked  time.Time         // when Due last looked for schedules
 	lastAct time.Time         // when a plugin last used a tool
 	lastHop int               // and how many plugins in a row had set it off
 }
@@ -159,11 +160,12 @@ func (p *Plugins) change(name string, edit func(*Plugin)) error {
 	return nil
 }
 
-// changed tells the app the plugins now.
+// changed tells the app the plugins now, and when the next is due.
 func (p *Plugins) changed() {
 	list, err := p.List()
 	if err == nil {
 		p.Tell("plugins", list)
+		p.Tell("plugins.next", map[string]any{"at": nextDue(list, time.Now().In(p.Zone))})
 	}
 }
 

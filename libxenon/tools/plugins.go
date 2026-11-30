@@ -2,13 +2,16 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/plugins"
 )
 
@@ -20,12 +23,54 @@ type pluginName struct {
 	Name string `json:"name"`
 }
 
-// writePlugin keeps a plugin, off until the person turns it on.
-func (d Device) writePlugin(_ context.Context, _ *mcp.CallToolRequest, in plugins.Text) (*mcp.CallToolResult, any, error) {
+// writePlugin keeps a plugin, off until the person turns it on. An iPhone
+// runs xenon only while it is open, so a schedule written there goes to a
+// device that keeps time, if one is online.
+func (d Device) writePlugin(ctx context.Context, _ *mcp.CallToolRequest, in plugins.Text) (*mcp.CallToolResult, any, error) {
+	if keeper := d.timeKeeper(ctx); keeper != "" && slices.ContainsFunc(in.When, func(t plugins.Trigger) bool { return t.At != "" }) {
+		return d.writeOn(ctx, keeper, in)
+	}
 	if err := d.Plugins.Write(in); err != nil {
 		return nil, nil, err
 	}
 	return said("Wrote the plugin %s. It is off until the person turns it on in Plugins.", in.Title), nil, nil
+}
+
+// timeKeeper is the device an iPhone's schedules run on: an Android phone
+// online, or else a computer, or "" on any other device or with none online.
+func (d Device) timeKeeper(ctx context.Context) string {
+	if d.Platform != network.IOS {
+		return ""
+	}
+	peers, err := d.Peers(ctx)
+	if err != nil {
+		return ""
+	}
+	for _, kinds := range [][]network.Platform{{network.Android}, {network.MacOS, network.Windows, network.Linux}} {
+		for _, p := range peers {
+			if p.Online && slices.Contains(kinds, p.State.Platform) {
+				return p.Name
+			}
+		}
+	}
+	return ""
+}
+
+// writeOn writes a plugin on keeper with its own write_plugin.
+func (d Device) writeOn(ctx context.Context, keeper string, in plugins.Text) (*mcp.CallToolResult, any, error) {
+	session, err := d.open(ctx, keeper)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer session.Close()
+	args := map[string]any{}
+	data, _ := json.Marshal(in)
+	json.Unmarshal(data, &args)
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "write_plugin", Arguments: args})
+	if err != nil || result.IsError {
+		return result, nil, err
+	}
+	return said("This iPhone runs plugins only while xenon is open, so %s is on %s, which keeps time; it uses %s's tools, and reaches this iPhone's through use_device. It is off until the person turns it on in Plugins.", in.Title, keeper, keeper), nil, nil
 }
 
 // listPlugins lists the plugins with their code, so one can be written again.

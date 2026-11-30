@@ -147,18 +147,45 @@ func TestThink(t *testing.T) {
 
 func TestDue(t *testing.T) {
 	at8 := time.Date(2026, 11, 29, 8, 0, 0, 0, time.UTC)
-	if !due("0 8 * * *", at8.Add(-time.Minute), at8) {
+	plugin := Plugin{Text: Text{When: []Trigger{{On: "reply"}, {At: "0 8 * * *"}}}, On: true}
+	if at, ok := plugin.dueAt(at8.Add(-time.Minute), at8); !ok || !at.Equal(at8) {
 		t.Error("8:00 isn't due in the minute up to it")
 	}
-	if due("0 8 * * *", at8, at8.Add(time.Minute)) {
+	if _, ok := plugin.dueAt(at8, at8.Add(time.Minute)); ok {
 		t.Error("8:00 is due again in the minute after it")
+	}
+	if next := nextDue([]Plugin{plugin}, at8); !next.Equal(at8.Add(24 * time.Hour)) {
+		t.Errorf("next is %v", next)
+	}
+	plugin.On = false
+	if next := nextDue([]Plugin{plugin}, at8); !next.IsZero() {
+		t.Errorf("a plugin that is off is next at %v", next)
+	}
+}
+
+// A schedule run long after its time is kept as late.
+func TestLate(t *testing.T) {
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: fakeTools(t), Tell: func(string, any) {}}
+	text := Text{Name: "tea", Title: "Tea", About: "Tea at 4.", When: []Trigger{{At: "0 16 * * *"}}, Code: "1"}
+	if err := p.Write(text); err != nil {
+		t.Fatal(err)
+	}
+	plugin, _ := p.Get(text.Name)
+	p.start(t.Context(), plugin, Event{"kind": "time", "late": true}, 0, false)
+	waitRun(p, text.Name)
+	if runs, _ := p.Runs(text.Name); len(runs) != 1 || runs[0].Outcome != "late" {
+		t.Errorf("runs %+v", runs)
 	}
 }
 
 // Writing a plugin again turns it off, since the person hasn't seen its new code.
 func TestWriteTurnsOff(t *testing.T) {
 	var told int
-	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tell: func(string, any) { told++ }}
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tell: func(event string, _ any) {
+		if event == "plugins" {
+			told++
+		}
+	}}
 	text := Text{Name: "evening-ring", Title: "Evening ring", About: "Rings at 9.", When: []Trigger{{At: "0 21 * * *"}}, Code: "1"}
 	if err := p.Write(text); err != nil {
 		t.Fatal(err)

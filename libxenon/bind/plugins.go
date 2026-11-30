@@ -47,6 +47,8 @@ func (x *Xenon) pluginCall(name string) func(args string) (string, error) {
 		return with(func(a plugins.Answer) error { return p.Answer(ctx, a) })
 	case "plugin.signal": // e.g. {"name":"leaving-home","text":"…","from":"Shortcuts"}, from this device
 		return with(func(s plugins.Signal) error { s.Hop = 0; return p.Hear(ctx, s) })
+	case "plugins.due": // {}; the app's alarm woke Go for the next schedule, as plugins.next said
+		return with(func(struct{}) error { p.Due(ctx); return nil })
 	case "plugin.event": // e.g. {"kind":"screen","state":"locked"}
 		return with(func(e plugins.Event) error { return p.Heard(ctx, e) })
 	}
@@ -82,7 +84,7 @@ type everywhere struct {
 type devicePlugins struct {
 	Device  string           `json:"device"`
 	Online  bool             `json:"online"`
-	Plugins []plugins.Plugin `json:"plugins"` // none while it is away
+	Plugins []plugins.Plugin `json:"plugins"`           // none while it is away
 	Problem string           `json:"problem,omitempty"` // a Word, as JSON
 }
 

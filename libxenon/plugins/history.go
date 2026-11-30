@@ -17,7 +17,7 @@ const keptRuns = 50
 type Ran struct {
 	At      time.Time `json:"at"`
 	Trigger string    `json:"trigger"`         // the event's kind, such as "time"
-	Outcome string    `json:"outcome"`         // ran, skipped, failed or refused
+	Outcome string    `json:"outcome"`         // ran, late, skipped, failed or refused
 	Tools   []string  `json:"tools,omitempty"` // the tools it used, in the order it first used them
 	Why     string    `json:"why,omitempty"`   // why it was skipped, failed or refused
 }

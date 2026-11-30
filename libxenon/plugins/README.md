@@ -46,7 +46,14 @@ work in one of two ways:
   set off by that plugin, and after 3 plugins in a row set each other off,
   the next one doesn't run.
 - **Runs while xenon runs.** On an iPhone, that means while xenon is open,
-  except for places: iOS wakes xenon when the phone crosses one.
+  except for places: iOS wakes xenon when the phone crosses one. So a plugin
+  with a schedule written on an iPhone goes to a device that keeps time: an
+  Android phone online, or else a computer. It runs there, with that
+  device's tools, and reaches the iPhone through `use_device`.
+- **On time.** Go looks for schedules every minute while it runs. Android
+  sleeps in Doze, so the app also sets an exact alarm for `plugins.next` and
+  calls `plugins.due` when it rings. A run more than 2 minutes after its time
+  is kept as late.
 - **Keeps its own things.** Code has `xenon.storage`: `get(key)`, which is
   undefined for a key never set, `set(key, value)` for any JSON value, and
   `remove(key)`. Each plugin keeps up to 1 MB, which only it reads and which
@@ -142,6 +149,7 @@ devices. Each device tells its `hears` in its state.
 | `plugins.everywhere` | `{}` | `{"paused","devices":[{"device","online","plugins","problem"?}]}`, this device first; an away device lists none, and `problem`, a Word, says why one online listed none |
 | `plugins.pause` | `{"on"}` | `{}`; Pause all, on every device. Only the person's Run now runs while it is on |
 | `plugin.runs` | `{"device"?,"name"}` | `[Ran]`, newest first |
+| `plugins.due` | `{}` | `{}`; runs the schedules that came due, as the app's alarm rings |
 | `plugin.signal` | `{"name","text"?,"from"}` | `{}`; a signal from a Shortcut or another app on this device |
 | `plugin.answer` | `{"plugin","notice","button"?,"text"?}` | `{}`; the person's answer to a notice |
 
@@ -156,7 +164,12 @@ A call with `device` acts on that device's plugins, through its routes:
 `pluginsPaused` and `pluginsPausedAt`.
 
 `Ran` is `{"at","trigger","outcome","tools"?,"why"?}`: `trigger` is the
-event's kind, and `why` says why it was skipped, failed or refused.
+event's kind, `outcome` is ran, late, skipped, failed or refused, and `why`
+says why it wasn't on time or didn't run as it should.
+
+The event `plugins.next` is `{"at"}`, when the next schedule of a plugin
+that is on comes, as RFC 3339, or the zero time when none does. It comes
+with each change to the plugins and each look for schedules.
 
 `Plugin` is `{"name","title","about","when","tools"?,"code"?,"prompt"?,"on","ran"?,"problem"?}`.
 - `when` is the list above. An app watches the circle of each place

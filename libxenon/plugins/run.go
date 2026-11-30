@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"runtime/metrics"
-	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +20,7 @@ const (
 	codeMost     = 5 * time.Second // how long its own code may run between those calls
 	heapMost     = 16 << 20        // how much more memory its code may hold
 	thinkSoonest = 5 * time.Minute // how often a plugin that thinks may run at most, since each run is a model's turn
+	lateAfter    = 2 * time.Minute // how long after its time a schedule's run counts as late
 	low          = 15              // the battery's percent that counts as low
 )
 
@@ -41,39 +41,74 @@ func (e Event) said() string { return e.text("title") + "\n" + e.text("text") }
 // sender is who a notice is from, which is its title when the app doesn't say.
 func (e Event) sender() string { return cmp.Or(e.text("from"), e.text("title")) }
 
-// Run runs each plugin that is on when its time comes, until ctx ends.
+// Run runs each plugin that is on when its time comes, until ctx ends. An
+// app whose Go sleeps, as Android's does in Doze, also wakes it with Due.
 func (p *Plugins) Run(ctx context.Context) {
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
-	last := time.Now()
+	p.Due(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case now := <-tick.C:
-			p.runDue(ctx, last, now)
-			last = now
+		case <-tick.C:
+			p.Due(ctx)
 		}
 	}
 }
 
-// runDue starts each plugin that is on and was due between since and now.
-func (p *Plugins) runDue(ctx context.Context, since, now time.Time) {
+// Due starts each plugin that is on and came due since Due last looked,
+// late if Go slept through its time, and tells the app when the next is due.
+func (p *Plugins) Due(ctx context.Context) {
+	now := time.Now().In(p.Zone)
+	p.live.Lock()
+	since := p.looked
+	p.looked = now
+	p.live.Unlock()
 	list, err := p.List()
 	if err != nil {
 		return
 	}
-	for _, plugin := range list {
-		if plugin.On && slices.ContainsFunc(plugin.When, func(t Trigger) bool { return t.At != "" && due(t.At, since.In(p.Zone), now) }) {
-			p.start(ctx, plugin, Event{"kind": "time"}, 0, false)
+	if !since.IsZero() {
+		for _, plugin := range list {
+			if at, ok := plugin.dueAt(since, now); ok && plugin.On {
+				e := Event{"kind": "time"}
+				if now.Sub(at) > lateAfter {
+					e["late"] = true
+				}
+				p.start(ctx, plugin, e, 0, false)
+			}
 		}
 	}
+	p.Tell("plugins.next", map[string]any{"at": nextDue(list, now)})
 }
 
-// due reports whether at came after since and by now.
-func due(at string, since, now time.Time) bool {
-	next, err := gronx.NextTickAfter(at, since, false)
-	return err == nil && !next.After(now)
+// dueAt is the first time of plugin's schedules after since and by now.
+func (plugin Plugin) dueAt(since, now time.Time) (time.Time, bool) {
+	var first time.Time
+	for _, t := range plugin.When {
+		if next, err := gronx.NextTickAfter(t.At, since, false); t.At != "" && err == nil && !next.After(now) && (first.IsZero() || next.Before(first)) {
+			first = next
+		}
+	}
+	return first, !first.IsZero()
+}
+
+// nextDue is when the next schedule of a plugin that is on comes, or the
+// zero time when none does.
+func nextDue(list []Plugin, now time.Time) time.Time {
+	var next time.Time
+	for _, plugin := range list {
+		for _, t := range plugin.When {
+			if !plugin.On || t.At == "" {
+				continue
+			}
+			if at, err := gronx.NextTickAfter(t.At, now, false); err == nil && (next.IsZero() || at.Before(next)) {
+				next = at
+			}
+		}
+	}
+	return next
 }
 
 // Heard starts each plugin that is on and waits for e.
@@ -206,11 +241,13 @@ func (p *Plugins) start(ctx context.Context, plugin Plugin, e Event, hop int, as
 		r.Outcome, r.Why = "refused", fmt.Sprintf("Other plugins set it off %d times in a row, which looks like a loop.", hop)
 	case !p.claim(plugin.Name):
 		r.Why = "It was still running."
+	case e["late"] == true:
+		r.Outcome, r.Why = "late", "The device was asleep when it was due."
 	default:
 		r.Outcome = "ran"
 	}
 	p.record(plugin.Name, r)
-	if r.Outcome != "ran" {
+	if r.Outcome != "ran" && r.Outcome != "late" {
 		if r.Outcome == "refused" {
 			p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = r.At, r.Why })
 		}
