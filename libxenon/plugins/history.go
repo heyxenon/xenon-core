@@ -120,7 +120,7 @@ func (p *Plugins) SetPaused(pause Pause) (bool, error) {
 	var err error
 	if changed {
 		data, _ := json.Marshal(pause)
-		if err = os.MkdirAll(p.Dir, 0o755); err == nil {
+		if err = os.MkdirAll(filepath.Dir(p.pauseFile()), 0o755); err == nil {
 			err = atomicfile.WriteFile(p.pauseFile(), data, 0o644)
 		}
 	}
@@ -132,4 +132,6 @@ func (p *Plugins) SetPaused(pause Pause) (bool, error) {
 	return true, nil
 }
 
-func (p *Plugins) pauseFile() string { return filepath.Join(p.Dir, "paused.json") }
+// pauseFile is in a folder of its own, since every .json beside the
+// plugins is one.
+func (p *Plugins) pauseFile() string { return filepath.Join(p.Dir, "all", "paused.json") }
