@@ -67,7 +67,6 @@ type Xenon struct {
 	accounts []*providers.Account
 	tools    *tools.Tools
 	plugins  *plugins.Plugins
-	online   map[string]bool // by peer, whether it was online when the peers were last told; only OnPeers' goroutine uses it
 	thinking thinking.Config // xenon.json's, which every model's agent starts from
 	zone     string          // the device's time zone, e.g. "Asia/Kolkata"
 	dir      string          // the device's folder, where local models are kept
@@ -99,6 +98,8 @@ type device struct {
 	Model whoAnswers `json:"model"`
 	Tools []string   `json:"tools"` // what this app runs, from the tools folder
 	Hears []string   `json:"hears"` // the events this app tells plugins of, such as "notice"
+	// NoticeReply is whether this app's notices can show a reply box.
+	NoticeReply bool `json:"noticeReply"`
 }
 
 // New reads the app's settings, e.g.
@@ -127,7 +128,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
-	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Hears: d.Hears, Tell: x.send, Think: x.think, Self: x.deviceName, Call: x.callPeer}
+	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Hears: d.Hears, NoticeReply: d.NoticeReply, Tell: x.send, Tools: ownTools{x}, Think: x.think, Self: x.deviceName, Call: x.callPeer}
 	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send})
 	if err != nil {
 		cancel()
@@ -163,7 +164,6 @@ func New(settings string, host Host) (*Xenon, error) {
 		return nil, err
 	}
 	x.startWith(d.Model)
-	x.plugins.Tools = x.tools
 	go x.plugins.Run(ctx)
 	x.answered = make(chan struct{})
 	go func() {
@@ -296,7 +296,6 @@ func (x *Xenon) Start() error {
 		return nil
 	}
 	x.net, x.buddy, x.screen = node, buddy, screen
-	x.online = nil // a network joined again starts from how things are
 	x.controller = control.NewController(node, buddy, func(target string) { x.send("released", map[string]string{"target": target}) })
 	app := x.config.State // what the app set while joining, not the buddy's own fields
 	paused := x.plugins.Paused()
@@ -308,6 +307,7 @@ func (x *Xenon) Start() error {
 	x.mu.Unlock()
 
 	x.send("up", node)
+	var online map[string]bool // the devices online as the peers were last told, for presence
 	node.OnPeers(func(peers []network.Peer) {
 		own := node.StateOf(node.Name)
 		x.send("peers", peers)
@@ -315,7 +315,7 @@ func (x *Xenon) Start() error {
 		x.send("control", control.ViewOf(node.Name, own, peers))
 		x.send("status", x.status(peers))
 		x.followPause(peers)
-		x.hearPresence(peers)
+		online = x.hearPresence(online, peers)
 	})
 	node.OnRemoved(func() {
 		x.forget(node)

@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"tailscale.com/atomicfile"
-
-	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 const keptRuns = 50
@@ -77,10 +75,4 @@ func (p *Plugins) readRuns(name string) ([]Ran, error) {
 
 func (p *Plugins) runsFile(name string) string {
 	return filepath.Join(p.Dir, name, "runs.json")
-}
-
-// word is the Word key says with args, as JSON, which the app shows in the
-// person's language.
-func word(key string, args words.Args) string {
-	return (&words.Word{Key: key, Args: args}).Error()
 }
