@@ -34,8 +34,10 @@ names, without AI or with it:
   `remove_plugin`, `bluetooth_pair`, `bluetooth_forget`, `share_screen`,
   `run_command` or `run_shortcut`, since nobody watches a plugin run: it
   never pays, unlocks or changes a security setting. A run that a notice set
-  off may not use `use_device` at all, so what a notice said never leaves
-  the device. An event heard within 10 seconds of a plugin's tool call
+  off may not use `use_device` or `send_files`, and a thinking plugin that a
+  notice set off thinks only with this device's own model: if another
+  device's model answers this one's chats, the run fails and its problem
+  says why. So what a notice said never leaves the device. An event heard within 10 seconds of a plugin's tool call
   counts as set off by that plugin, and after 3 plugins in a row set each
   other off, the next one doesn't run.
 - **Runs while xenon runs.** On an iPhone, that means while xenon is open,

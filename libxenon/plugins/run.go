@@ -36,8 +36,8 @@ func (e Event) text(field string) string {
 	return text
 }
 
-// said is what a notice says, which its words are looked for in.
-func (e Event) said() string { return e.text("title") + "\n" + e.text("text") }
+// words is what a notice says, which a trigger's words are looked for in.
+func (e Event) words() string { return e.text("title") + "\n" + e.text("text") }
 
 // sender is who a notice is from, which is its title when the app doesn't say.
 func (e Event) sender() string { return cmp.Or(e.text("from"), e.text("title")) }
@@ -101,9 +101,9 @@ func (p *Plugins) Heard(ctx context.Context, e Event) error {
 		if !plugin.On {
 			continue
 		}
-		for _, e := range events {
-			if plugin.hears(e) && e.isFor(plugin.Name) {
-				p.start(ctx, plugin, trigger{Event: e, Hop: hop})
+		for _, heard := range events {
+			if plugin.hears(heard) && heard.isFor(plugin.Name) {
+				p.start(ctx, plugin, trigger{Event: heard, Hop: hop})
 			}
 		}
 	}
@@ -174,7 +174,7 @@ type heard struct {
 // the same, or, for a notice without a key, the same app, title and text
 // within keylessFor. A notice removed is forgotten.
 func (s *seen) again(e Event) bool {
-	said := e.text("app") + "\n" + e.text("title") + "\n" + e.text("text")
+	said := e.text("app") + "\n" + e.words()
 	key := e.text("key")
 	id := key
 	if key == "" {
@@ -310,9 +310,13 @@ func (p *Plugins) release(name string) (answer trigger, waited bool) {
 }
 
 // runOnce runs a plugin's code, or has the model think about its prompt.
+// What a notice said goes only to this device's own model.
 func (p *Plugins) runOnce(ctx context.Context, plugin Plugin, e Event, l limits) error {
 	if plugin.Prompt == "" {
 		return p.run(ctx, plugin, e, l)
+	}
+	if l.FromNotice && !p.thinksHere() {
+		return refusal("plugins.refused_notice_model", words.Args{"title": plugin.Title})
 	}
 	data, err := json.Marshal(e)
 	if err != nil {

@@ -15,7 +15,7 @@ func (p *Plugins) Routes(routes *http.ServeMux) {
 
 // serveNotice posts the notice of a plugin kept here whose model answered on
 // the calling device, so the answer comes back to the plugin here. Only a
-// plugin that lists notify posts one.
+// plugin that is on and lists notify posts one.
 func (p *Plugins) serveNotice(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	args := map[string]any{}
@@ -28,15 +28,24 @@ func (p *Plugins) serveNotice(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	if !slices.Contains(plugin.Tools, "notify") {
+	switch {
+	case !plugin.On:
+		http.Error(w, fmt.Sprintf("%s is off.", plugin.Title), http.StatusConflict)
+		return
+	case !slices.Contains(plugin.Tools, "notify"):
 		http.Error(w, fmt.Sprintf("notify isn't one of the tools %s may use.", plugin.Title), http.StatusForbidden)
 		return
 	}
 	posted, err := p.notifyFor(name, args)
-	answer(w, posted, err)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest) // a notice the model can fix
+		return
+	}
+	reply(w, posted, nil)
 }
 
-func answer(w http.ResponseWriter, v any, err error) {
+// reply writes v as JSON, or err as the call's failure.
+func reply(w http.ResponseWriter, v any, err error) {
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
