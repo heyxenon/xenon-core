@@ -151,8 +151,9 @@ skipped while all plugins are paused isn't kept.
 - `when` is the list above. An app watches the circle of each place
   plugin that is on.
 - `ran` is when it last ran, as RFC 3339.
-- `problem` is why its last run failed: a Word, as JSON, when xenon
-  stopped it, or the plain text its code threw.
+- `problem` is why its last run failed, a Word as JSON: xenon's own reason,
+  or `plugins.why_threw` with what its code threw as `why`, even when that
+  text looks like a Word.
 
 The event `plugins` carries the same list, once for each change: whenever
 it changes, including after each run, and after a change this device asked

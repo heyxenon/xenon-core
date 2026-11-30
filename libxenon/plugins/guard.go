@@ -3,7 +3,6 @@ package plugins
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/url"
 	"slices"
 	"strings"
@@ -74,8 +73,15 @@ func neverErr(title, tool string) error {
 
 // refusal is an error that says the Word key says with args.
 func refusal(key string, args words.Args) error {
-	return errors.New(word(key, args))
+	return wordError(word(key, args))
 }
+
+// wordError is xenon's own reason, a Word as JSON, which the app shows as
+// it is; any other error's text is someone else's, such as what a plugin's
+// code threw.
+type wordError string
+
+func (w wordError) Error() string { return string(w) }
 
 // The limits ride at the end of a thinking plugin's message, where JSON's
 // escaped < keeps anything the event said from closing them early.
