@@ -24,9 +24,8 @@ const (
 	offerWait  = 3 * time.Second  // a running broadcast's picture showing, or the sheet xenon offers sliding up
 )
 
-// startKeys start the broadcast on iOS's sheet, its Start Broadcast button
-// being the first in Full Keyboard Access's focus order.
-var startKeys = []string{"tab", "space"}
+// startKeys press the sheet's default button, Start Sharing, which Full Keyboard Access never focuses.
+var startKeys = []string{"enter"}
 
 // broadcastable says whether device is an iPhone or iPad that a Bluetooth
 // keyboard of the network can bring the screen of up. Its platform is in its
