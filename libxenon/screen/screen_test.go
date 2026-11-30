@@ -20,12 +20,18 @@ import (
 	"github.com/heyxenon/xenon/libxenon/network/networktest"
 )
 
+// TestMain makes a sharer stop encoding soon after its last watcher left,
+// before any test runs, so no watch still closing reads it as it is set.
+func TestMain(m *testing.M) {
+	idleShare = 100 * time.Millisecond
+	m.Run()
+}
+
 // One device shares its screen and another watches it over the network, on a
 // control server inside the test: the watcher gets the frames the sharer's
 // app encodes, the sharer's app hears who watches, and the sharer stops
 // encoding once nobody watches.
 func TestShareAndWatch(t *testing.T) {
-	idleShare = 100 * time.Millisecond
 	control := networktest.Control(t)
 	told := make(chan news, 10)
 	sharer, _ := start(t, control, "sharer", func(topic string, v any) { told <- news{topic, v} }, nil)
