@@ -38,9 +38,9 @@ type When struct {
 }
 
 // hears reports whether e sets w off: an event of its kind and state that
-// says all its words.
+// says all its words. A schedule hears no event, even one without a kind.
 func (w When) hears(e Event) bool {
-	return e.kind() == w.On && (w.State == "" || w.State == e.text("state")) &&
+	return w.On != "" && e.kind() == w.On && (w.State == "" || w.State == e.text("state")) &&
 		saysAll(e.said(), w.Words) && saysAll(e.text("name"), wordsOf(w.Name))
 }
 

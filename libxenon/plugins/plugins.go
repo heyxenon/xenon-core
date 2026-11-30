@@ -218,7 +218,7 @@ func check(t Text, now time.Time, hears []string) error {
 	}
 	for _, tool := range t.Tools {
 		if slices.Contains(never, tool) {
-			return fmt.Errorf("A plugin never pays, unlocks or changes security settings, so it can't use %s.", tool)
+			return neverErr(t.Title, tool)
 		}
 	}
 	return checkWhen(t.When, now, hears)
