@@ -407,6 +407,9 @@ func TestHistory(t *testing.T) {
 	if took, _ := p.SetPaused(Pause{On: false, At: now.Add(-time.Hour)}); took {
 		t.Error("an older switch took")
 	}
+	if list, _ := p.List(); len(list) != 1 {
+		t.Errorf("Pause all is listed as a plugin: %+v", list)
+	}
 	p.Heard(t.Context(), locked)
 	runs, err := p.Runs(text.Name)
 	if err != nil || len(runs) != 2 {
