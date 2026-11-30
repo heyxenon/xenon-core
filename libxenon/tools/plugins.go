@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -148,7 +147,7 @@ type deviceTriggers struct {
 	Online   bool     `json:"online"`
 	Triggers []string `json:"triggers"` // what sets plugins off there, besides at
 	Tools    []string `json:"tools,omitempty"`
-	Problem  string   `json:"problem,omitempty"`
+	Problem  string   `json:"problem,omitempty"` // a Word, as JSON
 }
 
 // listTriggers lists what sets plugins off on each device and the tools it
@@ -187,5 +186,5 @@ func (d Device) listTools(ctx context.Context, device *deviceTriggers) {
 			return
 		}
 	}
-	device.Problem = fmt.Sprintf("%s didn't list its tools; it may run another version of xenon.", device.Device)
+	device.Problem = (&words.Word{Key: "plugins.not_listed", Args: words.Args{"device": device.Device}}).Error()
 }
