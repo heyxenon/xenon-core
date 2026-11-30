@@ -129,7 +129,10 @@ signals only its own device, and the runs its signal sets off keep to that
 device too, so what the notice said stays there. `signal` isn't reached
 through `use_device`, since it takes a device itself. A plugin that thinks
 on another device's model signals its own device when it names none.
-`from` is the device that sent it, or what on this one did:
+A signal from another device carries its place in a chain, `hop`, and
+whether a notice set it off, `fromNotice`, as that device says: the
+person's own devices are trusted for both. `from` is the device that sent
+it, or what on this one did:
 - **iPhone and Mac:** the Shortcuts action Tell xenon, with a name and
   text, from `shortcut`.
 - **Android:** another app's broadcast `dev.xenon.SIGNAL` with the extras
