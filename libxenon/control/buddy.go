@@ -19,7 +19,7 @@ import (
 // Name, e.g. {"do":"send","name":"iPhone","reports":[{"id":1,"data":"AAAEAAAAAAA="}]}.
 // Do is pair (as Descriptor says), forget, link (connect as Descriptor says),
 // send, unlink, or ring: Bell to the iPhones subscribed to the doorbell,
-// returning once one writes Answer back.
+// returning once one writes Answer back, or after 10 s.
 type Op struct {
 	Do         string   `json:"do"`
 	Name       string   `json:"name,omitempty"`
@@ -27,6 +27,7 @@ type Op struct {
 	Reports    []Report `json:"reports"`
 	Bell       string   `json:"bell,omitempty"`
 	Answer     string   `json:"answer,omitempty"`
+	Device     string   `json:"device,omitempty"` // the iPhone rung, by its network name, for what the app says
 }
 
 // Buddy is this device as other devices' Bluetooth keyboard and mouse, and
@@ -38,9 +39,13 @@ type Buddy struct {
 	self  func(Input) error // presses on this device itself
 
 	pairing sync.Mutex // held while a Pair waits for its person
-	mu      sync.Mutex
-	keys    held // on the linked device
-	hand    hand // on the linked device
+	// learning is held while LearnBells runs; listedBy is which keyboards
+	// listed this device among their pairings when it last ran.
+	learning sync.Mutex
+	listedBy map[string]bool
+	mu       sync.Mutex
+	keys     held // on the linked device
+	hand     hand // on the linked device
 	// unlinks once nothing was pressed for idleLink
 	idle *time.Timer
 
@@ -64,10 +69,10 @@ func NewBuddy(node *network.Node, dir string, radio func(Op) error, self func(In
 	if err != nil {
 		return nil, err
 	}
-	if err := db.AutoMigrate(&pairing{}, &bell{}); err != nil {
+	if err := db.AutoMigrate(&pairing{}); err != nil {
 		return nil, err
 	}
-	b := &Buddy{node: node, db: db, radio: radio, self: self}
+	b := &Buddy{node: node, db: db, radio: radio, self: self, listedBy: map[string]bool{}}
 	return b, b.publish()
 }
 
@@ -231,7 +236,6 @@ func (b *Buddy) Forget(ctx context.Context, device, via string) error {
 	if via != "" && via != b.node.Name {
 		ctx, cancel := context.WithTimeout(ctx, pairWait)
 		defer cancel()
-		b.db.Delete(&bell{Keyboard: via}) // its doorbell no longer rings this device
 		return answered(via, b.node.Call(ctx, via, "POST", forgetPath+device, nil, nil))
 	}
 	b.mu.Lock()
@@ -287,7 +291,8 @@ func (b *Buddy) bluetoothOf(device string) (string, error) {
 
 // paired remembers that this device is paired with device.
 func (b *Buddy) paired(device, bluetooth string) error {
-	if err := b.db.Save(&pairing{Device: device, Name: bluetooth, Secret: newSecret()}).Error; err != nil {
+	// A pairing made again keeps its doorbell's secret, which the device has already.
+	if err := b.db.Where(pairing{Device: device}).Assign(pairing{Name: bluetooth}).FirstOrCreate(&pairing{}).Error; err != nil {
 		return err
 	}
 	return b.publish()

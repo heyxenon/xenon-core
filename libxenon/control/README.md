@@ -179,11 +179,13 @@ watch iphone, or hand it a chat
   (`Doorbell.kt`) once it is someone's keyboard, from its start and whenever Bluetooth turns on; its
   state says `doorbell`. xenon on the iPhone (`Doorbell.swift`) subscribes to every doorbell nearby,
   and iOS wakes it for every ring, even after ending it to free memory.
-- **Its trust is a secret per pairing** (`bell.go`): the keyboard makes one when it pairs, and the
-  iPhone's Go fetches it (`GET /bell/{target}`, served to that device only) and hands it to the app
-  (event `bells`). Each ring, `"<iphone> <number> <signature>"`, is signed with it, and so is the
-  iPhone's answer; the iPhone ignores any other ring, or one no later than the last, so a stranger's
-  doorbell can neither ring it nor keep its own keyboard's out.
+- **Its trust is a secret per pairing** (`bell.go`): the keyboard makes one the first time it is
+  needed and keeps it when the pairing is made again. The iPhone's Go fetches it once the keyboard
+  lists the iPhone among its pairings (`GET /bell/{target}`, served to that device only), drops it
+  once the keyboard no longer does, and keeps it in the keychain (`doorbells`), where the app checks
+  rings with it, even before Go is up. Each ring, `"<number> <signature>"`, is signed for the
+  iPhone, and so is its answer; the iPhone ignores any other ring, or one no later than the last, so
+  a stranger's doorbell can neither ring it nor keep its own keyboard's out. Neither names the iPhone.
 - **Ring** (`Buddy.Ring`, `POST /ring/{target}` on another keyboard) takes no control. It returns
   once the iPhone writes its signed answer back: its notification shows, "pixel-10 wants to use this
   iPhone", as iOS lets no app come to the front by itself.

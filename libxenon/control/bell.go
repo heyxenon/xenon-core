@@ -12,28 +12,26 @@ import (
 	"slices"
 	"time"
 
+	"github.com/heyxenon/xenon/libxenon/internal/secrets"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
 // An iPhone's keyboard rings its doorbell to wake xenon there. Anyone nearby
 // can ring a Bluetooth LE doorbell, so each ring is signed with a secret the
-// keyboard makes for each pairing, which the iPhone fetches from it over the
+// keyboard keeps for each pairing, which the iPhone fetches from it over the
 // network: the iPhone shows only a ring that verifies, and answers with a
-// signature of its own, which the keyboard checks.
+// signature of its own, which the keyboard checks. Neither names the iPhone.
 
-// bell is the secret of the doorbell of one of this device's keyboards, kept
-// on this device, the one the keyboard rings.
-type bell struct {
-	Keyboard string `gorm:"primaryKey"`
-	Secret   []byte
-}
+// doorbells is the app secret under which an iPhone keeps its keyboards'
+// doorbell secrets, for its app to check rings with before Go is up.
+const doorbells = "doorbells"
 
-// newSecret is a pairing's doorbell secret.
-func newSecret() []byte {
-	secret := make([]byte, 32)
-	rand.Read(secret)
-	return secret
+// Doorbells is what an iPhone keeps under doorbells, e.g.
+// {"device":"iphone","keyboards":{"pixel":"<secret, base64>"}}.
+type Doorbells struct {
+	Device    string            `json:"device"`    // this iPhone's name, which rings are signed for
+	Keyboards map[string][]byte `json:"keyboards"` // each keyboard's doorbell secret
 }
 
 // sign is what a ring or its answer carries to prove it knows secret: the
@@ -45,10 +43,10 @@ func sign(secret []byte, what, target string, number int64) string {
 }
 
 // Ring rings the doorbell a buddy serves beside its keyboard: this device's,
-// or via's when it names another. It says "<target> <number> <signature>",
-// and returns once target's xenon, woken, answers with its own signature
-// that its notification shows, or ctx ends. It takes no control: nothing is
-// pressed.
+// or via's when it names another. It says "<number> <signature>", and returns
+// once target's xenon, woken, answers with its own signature that its
+// notification shows; the app's radio gives up after 10 s. It takes no
+// control: nothing is pressed.
 func (b *Buddy) Ring(ctx context.Context, target, via string) error {
 	if via != "" && via != b.node.Name {
 		return answered(via, b.node.Call(ctx, via, "POST", ringPath+target, nil, nil))
@@ -58,60 +56,63 @@ func (b *Buddy) Ring(ctx context.Context, target, via string) error {
 		return err
 	}
 	number := time.Now().UnixMilli() // later than any ring before, which the iPhone requires
-	ring := Op{
+	return b.radio(Op{
 		Do:     "ring",
-		Bell:   fmt.Sprintf("%s %d %s", target, number, sign(secret, "ring", target, number)),
+		Device: target,
+		Bell:   fmt.Sprintf("%d %s", number, sign(secret, "ring", target, number)),
 		Answer: sign(secret, "answer", target, number),
-	}
-	rang := make(chan error, 1)
-	go func() { rang <- b.radio(ring) }()
-	select {
-	case err := <-rang:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	})
 }
 
-// secretOf is the doorbell secret of this device's pairing with target.
+// secretOf is the doorbell secret of this device's pairing with target,
+// made the first time it is asked for.
 func (b *Buddy) secretOf(target string) ([]byte, error) {
 	var p pairing
 	if b.db.Limit(1).Find(&p, "device = ?", target); p.Name == "" {
 		return nil, &words.Word{Key: "bluetooth.not_paired", Args: words.Args{"device": target}}
 	}
 	if len(p.Secret) == 0 {
-		return nil, &words.Word{Key: "bluetooth.forgotten", Args: words.Args{"device": target}} // paired before doorbells had secrets
+		p.Secret = make([]byte, 32)
+		rand.Read(p.Secret)
+		if err := b.db.Save(&p).Error; err != nil {
+			return nil, err
+		}
 	}
 	return p.Secret, nil
 }
 
-// Bells are the doorbell secrets of this device's keyboards, by keyboard.
-func (b *Buddy) Bells() map[string][]byte {
-	var kept []bell
-	b.db.Find(&kept)
-	bells := map[string][]byte{}
-	for _, k := range kept {
-		bells[k.Keyboard] = k.Secret
+// LearnBells keeps in keep, under doorbells, the doorbell secret of each of
+// this device's keyboards among peers: it fetches one when a keyboard comes
+// to list this device among its pairings, and drops one whose keyboard, online,
+// no longer does. A run while another runs does nothing.
+func (b *Buddy) LearnBells(ctx context.Context, peers []network.Peer, keep secrets.Store) error {
+	if !b.learning.TryLock() {
+		return nil
 	}
-	return bells
-}
-
-// LearnBells fetches the doorbell secret of each online keyboard of this
-// device among peers that it doesn't have yet, and says whether any came.
-func (b *Buddy) LearnBells(ctx context.Context, peers []network.Peer) bool {
-	known := b.Bells()
-	learnt := false
+	defer b.learning.Unlock()
+	kept, _ := keep.Secret(doorbells)
+	bells := Doorbells{Device: b.node.Name, Keyboards: map[string][]byte{}}
+	json.Unmarshal([]byte(kept), &bells)
+	bells.Device = b.node.Name
 	for _, p := range peers {
-		if !p.Online || !p.State.Doorbell || !slices.Contains(p.State.BuddyFor, b.node.Name) || known[p.Name] != nil {
-			continue
+		listed := p.Online && slices.Contains(p.State.BuddyFor, b.node.Name)
+		gained := listed && !b.listedBy[p.Name]
+		b.listedBy[p.Name] = listed
+		switch {
+		case gained && p.State.Doorbell:
+			var secret []byte
+			if b.node.Call(ctx, p.Name, "GET", bellPath+b.node.Name, nil, &secret) == nil && len(secret) > 0 {
+				bells.Keyboards[p.Name] = secret
+			}
+		case p.Online && !listed:
+			delete(bells.Keyboards, p.Name)
 		}
-		var secret []byte
-		if b.node.Call(ctx, p.Name, "GET", bellPath+b.node.Name, nil, &secret) != nil || len(secret) == 0 {
-			continue
-		}
-		learnt = b.db.Save(&bell{Keyboard: p.Name, Secret: secret}).Error == nil || learnt
 	}
-	return learnt
+	body, _ := json.Marshal(bells)
+	if string(body) == kept {
+		return nil
+	}
+	return keep.SetSecret(doorbells, string(body))
 }
 
 // serveBell is the peers' GET /bell/{target}: target, and only target,
@@ -119,7 +120,8 @@ func (b *Buddy) LearnBells(ctx context.Context, peers []network.Peer) bool {
 func (b *Buddy) serveBell(w http.ResponseWriter, r *http.Request) {
 	target := r.PathValue("target")
 	if network.Caller(r) != target {
-		http.Error(w, "Only the paired device gets its doorbell's secret.", http.StatusForbidden)
+		notYours := &words.Word{Key: "bluetooth.not_your_bell", Args: words.Args{"device": target}}
+		http.Error(w, notYours.Error(), http.StatusForbidden)
 		return
 	}
 	secret, err := b.secretOf(target)

@@ -384,8 +384,8 @@ func TestBell(t *testing.T) {
 	ring := <-radioed
 	var number int64
 	var signature string
-	fmt.Sscanf(ring.Bell, "phone %d %s", &number, &signature)
-	if signature != sign(secret, "ring", "phone", number) || ring.Answer != sign(secret, "answer", "phone", number) {
+	fmt.Sscanf(ring.Bell, "%d %s", &number, &signature)
+	if ring.Device != "phone" || signature != sign(secret, "ring", "phone", number) || ring.Answer != sign(secret, "answer", "phone", number) {
 		t.Fatalf("the ring %q, answering %q, isn't signed with the phone's secret", ring.Bell, ring.Answer)
 	}
 }

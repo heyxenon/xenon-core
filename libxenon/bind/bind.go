@@ -278,7 +278,6 @@ func (x *Xenon) Start() error {
 	x.mu.Unlock()
 
 	x.send("up", node)
-	x.send("bells", buddy.Bells())
 	node.OnPeers(func(peers []network.Peer) {
 		own := node.StateOf(node.Name)
 		x.send("peers", peers)
@@ -294,9 +293,8 @@ func (x *Xenon) Start() error {
 	return nil
 }
 
-// learnBells fetches the doorbell secrets of this device's keyboards among
-// peers that it lacks, and tells the app its keyboards' secrets when any
-// came: event "bells", e.g. {"pixel":"<secret, base64>"}.
+// learnBells keeps the doorbell secrets of this device's keyboards among
+// peers in the app's secrets, where its app checks their rings with them.
 func (x *Xenon) learnBells(peers []network.Peer) {
 	buddy, _, err := x.controlNow()
 	if err != nil {
@@ -304,9 +302,7 @@ func (x *Xenon) learnBells(peers []network.Peer) {
 	}
 	ctx, cancel := context.WithTimeout(x.ctx, bellWait)
 	defer cancel()
-	if buddy.LearnBells(ctx, peers) {
-		x.send("bells", buddy.Bells())
-	}
+	buddy.LearnBells(ctx, peers, x.host)
 }
 
 // bellWait is how long fetching a keyboard's doorbell secret may take.
