@@ -20,8 +20,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/heyxenon/xenon/libxenon"
+	"github.com/heyxenon/xenon/libxenon/chats"
 	"github.com/heyxenon/xenon/libxenon/control"
+	"github.com/heyxenon/xenon/libxenon/internal/secrets"
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/providers"
 	"github.com/heyxenon/xenon/libxenon/screen"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 	"github.com/heyxenon/xenon/libxenon/tools"
@@ -43,6 +47,10 @@ type Host interface {
 	// watches: H.264 in Annex B for the app to decode. It is called from one
 	// goroutine per watched device.
 	Frame(device string, frame []byte)
+	// OpenURL shows a sign-in page in a browser, which the app may close on
+	// the event "account".
+	OpenURL(url string) error
+	secrets.Store
 }
 
 // Xenon is the Go side of the app.
@@ -53,20 +61,28 @@ type Xenon struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	tools *mcp.Server
+	chats    *chats.Chats
+	answered chan struct{} // closed when chats.Run returns
+	accounts []*providers.Account
+	tools    *tools.Tools
+	thinking thinking.Config // xenon.json's, which every model's agent starts from
+	zone     string          // the device's time zone, e.g. "Asia/Kolkata"
+
+	joinWithCode bool // the device has no browser to sign in with
 
 	mu       sync.Mutex
-	net      *network.Node        // nil until Start joins
-	up       chan struct{}        // closed once Start joins
-	agent    *thinking.Agent      // nil until the model loads
-	local    *thinking.LocalModel // set when the model runs on this device
-	agentErr error                // why agent is nil
+	net      *network.Node   // nil until Start joins
+	agent    *thinking.Agent // nil when nothing answers
+	agentErr error           // why agent is nil
+	model    thinking.Model  // the model agent answers with, or the one that failed
+	answerer string          // the device that answers the chats this one would, or ""
 	buddy    *control.Buddy
 
 	controller *control.Controller
 	screen     *screen.Screen
-	cancelAsk  context.CancelFunc // nil when no ask is running
 	toolCalls  map[string]chan toolResult
+
+	toolControls map[string]*time.Timer // lets go of a device the tools took control of
 }
 
 // device is the part of the settings that differs per device.
@@ -74,15 +90,17 @@ type device struct {
 	Dir      string `json:"dir"`
 	Hostname string `json:"hostname"`
 	network.State
-	Zone  string         `json:"zone"`
-	Libs  string         `json:"libs"` // where the app ships llama.cpp, if it does
-	Model thinking.Model `json:"model"`
-	Tools []string       `json:"tools"` // what this app runs, from the tools folder
+	Zone  string     `json:"zone"`
+	Model whoAnswers `json:"model"`
+	Tools []string   `json:"tools"` // what this app runs, from the tools folder
+
+	JoinWithCode bool `json:"joinWithCode"` // e.g. a watch, which has no browser
 }
 
 // New reads the app's settings, e.g.
 // {"dir":"…","hostname":"mac","label":"My Mac","kind":"laptop","platform":"macos",
-// "zone":"Asia/Kolkata","model":{"provider":"anthropic","name":"claude-opus-5-5","key":"…"}}.
+// "zone":"Asia/Kolkata","model":{"provider":"anthropic","name":"claude-opus-5-5","key":"…"}};
+// "model" is what the call "model" takes.
 func New(settings string, host Host) (*Xenon, error) {
 	var d device
 	if err := json.Unmarshal([]byte(settings), &d); err != nil {
@@ -96,10 +114,20 @@ func New(settings string, host Host) (*Xenon, error) {
 		return nil, err
 	}
 	c.Network.Dir = d.Dir
+	c.Network.Secrets = host
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, up: make(chan struct{}), toolCalls: map[string]chan toolResult{}}
+	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, joinWithCode: d.JoinWithCode, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
+	x.accounts = providers.Open(c.Accounts, host, func(s providers.Status) {
+		x.send("account", s)
+		x.tellSources() // a sign-in or sign-out changes the accounts listed
+	})
+	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send})
+	if err != nil {
+		cancel()
+		return nil, err
+	}
 	x.tools, err = tools.Server(tools.Device{
 		Platform: d.Platform,
 		AppTools: d.Tools,
@@ -109,98 +137,45 @@ func New(settings string, host Host) (*Xenon, error) {
 		Reach:    func(device string) mcp.Transport { return toolsOn{x, device} },
 		Files:    x.files,
 		Skills:   filepath.Join(d.Dir, "skills"),
-		Send:     x.sendFile,
 		Allow:    x.allow,
+		Screens: tools.Screens{
+			StopShowing: x.stopShowing,
+			Watch:       x.watchScreen,
+			Unwatch:     x.unwatchScreen,
+		},
+		Bluetooth: tools.Bluetooth{
+			Pair:   x.pairKeyboard,
+			Forget: x.forgetKeyboard,
+			Press:  x.pressForTool,
+			State:  x.ownState,
+		},
 	})
 	if err != nil {
 		cancel()
+		x.chats.Close()
 		return nil, err
 	}
-	if d.Model.Name != "" {
-		// A local model can take minutes to download and load, and a bad model
-		// setting shouldn't block the network, so load it in the background.
-		x.agentErr = errors.New("model is still loading")
-		go x.load(c.Thinking, d)
-	}
+	x.startWith(d.Model)
+	x.answered = make(chan struct{})
+	go func() {
+		defer close(x.answered)
+		x.chats.Run(ctx)
+	}()
 	return x, nil
 }
 
-// load loads the model and sends "model", with "error" if it failed.
-func (x *Xenon) load(c thinking.Config, d device) {
-	agent, local, err := x.newAgent(c, d)
-	x.mu.Lock()
-	stopped := x.ctx.Err() != nil
-	if !stopped {
-		x.agent, x.local, x.agentErr = agent, local, err
-	}
-	x.mu.Unlock()
-	if stopped {
-		if local != nil {
-			local.Close()
-		}
-		return
-	}
-	state := map[string]string{}
+// newAgent is an agent that answers with m.
+func (x *Xenon) newAgent(m thinking.Model) (*thinking.Agent, error) {
+	zone, err := time.LoadLocation(x.zone)
 	if err != nil {
-		state["error"] = err.Error()
+		return nil, err
 	}
-	x.send("model", state)
-}
-
-func (x *Xenon) newAgent(c thinking.Config, d device) (*thinking.Agent, *thinking.LocalModel, error) {
-	zone, err := time.LoadLocation(d.Zone)
-	if err != nil {
-		return nil, nil, err
-	}
-	c.Dir, c.Zone, c.Model = d.Dir, zone, d.Model
+	c := x.thinking
+	c.Chats, c.Zone, c.Model, c.Accounts = x.chats.Service(), zone, m, x.thinkingAccounts()
 	c.Tools = ownTools{x}
 	c.EssentialTools = tools.Names(tools.Essential)
 	c.StandardTools = tools.Names(tools.Essential, tools.Standard)
-	if d.Model.Provider != thinking.Local {
-		agent, err := thinking.New(c)
-		return agent, nil, err
-	}
-	return x.newLocalAgent(c, d)
-}
-
-// newLocalAgent serves the local model on the network, so the other devices
-// can use it too; this device reaches it the same way, once it has joined.
-func (x *Xenon) newLocalAgent(c thinking.Config, d device) (*thinking.Agent, *thinking.LocalModel, error) {
-	local, err := thinking.LoadLocal(x.ctx, thinking.LocalSource{Dir: d.Dir, Libs: d.Libs, Model: d.Model.Name})
-	if err != nil {
-		return nil, nil, err
-	}
-	select {
-	case <-x.up:
-	case <-x.ctx.Done():
-		local.Close()
-		return nil, nil, x.ctx.Err()
-	}
-	x.mu.Lock()
-	node := x.net
-	x.mu.Unlock()
-	agent, err := thinking.NewLocal(c, thinking.Served{
-		Model:  local,
-		URL:    fmt.Sprintf("http://%s:%d/v1", node.Name, x.config.PeerPort),
-		Client: node.HTTPClient(),
-	})
-	if err != nil {
-		local.Close()
-		return nil, nil, err
-	}
-	return agent, local, nil
-}
-
-// serveModel answers other devices, and this one, with the local model.
-func (x *Xenon) serveModel(w http.ResponseWriter, r *http.Request) {
-	x.mu.Lock()
-	local := x.local
-	x.mu.Unlock()
-	if local == nil {
-		http.Error(w, "No model runs on this device.", http.StatusNotFound)
-		return
-	}
-	local.ServeHTTP(w, r)
+	return thinking.New(c)
 }
 
 // SetBuddy says whether this device can be another device's Bluetooth
@@ -228,21 +203,28 @@ func (x *Xenon) setState(change func(*network.State)) {
 }
 
 // Start joins the network and returns once the device is on it. A device
-// that has not signed in yet gets the event "link" to show; it can take
-// minutes, so the app calls Start off its UI thread.
+// that has not signed in yet gets the event "link" to show, or "code" when
+// it joins with a code; it can take minutes, so the app calls Start off its
+// UI thread.
 func (x *Xenon) Start() error {
 	x.mu.Lock()
 	config := x.config
 	x.mu.Unlock()
+	x.tellStatus()
 	node, err := network.Up(x.ctx, config)
-	// No internet or no server yet: Up gave up waiting, so try again.
-	for err != nil && !errors.Is(err, network.ErrSignIn) && x.ctx.Err() == nil {
+	if err != nil {
+		// Off the network, the device answers its chats on its own; on it,
+		// it first catches up with the others.
+		x.chats.Ready()
+	}
+	// No internet or no server yet: Up gave up waiting, so try again. Any
+	// other failure, such as keys that can't be read, wouldn't pass by itself.
+	for errors.Is(err, context.DeadlineExceeded) && x.ctx.Err() == nil {
 		time.Sleep(time.Second)
 		node, err = network.Up(x.ctx, config)
 	}
 	if errors.Is(err, network.ErrSignIn) {
-		shown := func(link string) { x.send("link", map[string]string{"link": link}) }
-		node, err = network.Ask(x.ctx, config, shown)
+		node, err = x.signIn(config)
 	}
 	if err != nil {
 		if x.ctx.Err() != nil {
@@ -261,13 +243,12 @@ func (x *Xenon) Start() error {
 		return err
 	}
 	routes := http.NewServeMux()
+	node.Routes(routes)
 	buddy.Routes(routes)
 	screen.Routes(routes)
-	// Stateless, so there are no sessions to keep or time out.
-	routes.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return x.tools },
-		&mcp.StreamableHTTPOptions{Stateless: true}))
-	routes.HandleFunc("PUT /files/{name}", x.receive)
-	routes.HandleFunc("POST /v1/chat/completions", x.serveModel)
+	x.chats.Routes(routes)
+	x.tools.Routes(routes)
+	x.chats.Join(x.ctx, node)
 	if err := node.Serve(routes); err != nil {
 		node.Close()
 		return err
@@ -281,9 +262,8 @@ func (x *Xenon) Start() error {
 	x.net, x.buddy, x.screen = node, buddy, screen
 	x.controller = control.NewController(node, buddy, func(target string) { x.send("released", map[string]string{"target": target}) })
 	app := x.config.State // what the app set while joining, not the buddy's own fields
-	node.SetState(func(s *network.State) { s.Buddy, s.Presses = app.Buddy, app.Presses })
+	node.SetState(func(s *network.State) { s.Buddy, s.Presses, s.Model = app.Buddy, app.Presses, app.Model })
 	x.mu.Unlock()
-	close(x.up)
 
 	x.send("up", node)
 	node.OnPeers(func(peers []network.Peer) {
@@ -291,9 +271,10 @@ func (x *Xenon) Start() error {
 		x.send("peers", peers)
 		x.send("state", own)
 		x.send("control", control.ViewOf(node.Name, own, peers))
+		x.send("status", x.status(peers))
 	})
 	node.OnRemoved(func() {
-		node.Forget(x.config)
+		x.forget(node)
 		x.send("removed", nil)
 	})
 	return nil
@@ -304,18 +285,29 @@ func (x *Xenon) Start() error {
 // stay for the next Start.
 func (x *Xenon) Stop() {
 	x.cancel()
+	<-x.answered // chats.db stays open until the running turn has ended
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if x.net == nil {
-		return
+	if x.net != nil {
+		x.controller.Close()
+		x.screen.Close()
+		x.net.Close()
+		x.buddy.Close()
 	}
+	x.chats.Close()
+}
+
+// forget ends a device that is off the network for good, signed out or
+// removed. Its chats go with it, it lets go of whatever it controls, watches
+// or shares, and its folder is deleted once the databases in it are closed.
+func (x *Xenon) forget(node *network.Node) error {
+	x.chats.Close()
+	x.mu.Lock()
 	x.controller.Close()
 	x.screen.Close()
-	x.net.Close()
 	x.buddy.Close()
-	if x.local != nil {
-		x.local.Close()
-	}
+	x.mu.Unlock()
+	return node.Forget(x.config)
 }
 
 // Call runs one named call with JSON in and JSON out.
@@ -324,34 +316,41 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	case "result":
 		return x.result(args)
 	case "models":
-		return reply(thinking.Models(), nil)
-	case "search_models": // {"query":"qwen"} gives GGUF repos on Hugging Face
-		var in struct{ Query string }
-		if err := json.Unmarshal([]byte(args), &in); err != nil {
+		return x.models()
+	case "model":
+		return x.setWhoAnswers(args)
+	case "sources":
+		return x.sources()
+	case "source.remove":
+		return x.removeSource(args)
+	case "accounts":
+		return x.accountList()
+	case "account.signIn": // {"provider":"chatgpt"}; can take minutes
+		a, err := x.account(args)
+		if err != nil {
 			return "", err
 		}
-		return reply(thinking.SearchModels(x.ctx, in.Query))
-	case "quants": // {"repo":"unsloth/Qwen3.5-0.8B-GGUF"} gives local model names, e.g. "unsloth/Qwen3.5-0.8B-GGUF:Q4_0"
-		var in struct{ Repo string }
-		if err := json.Unmarshal([]byte(args), &in); err != nil {
-			return "", err
-		}
-		return reply(thinking.Quants(x.ctx, in.Repo))
-	case "ask":
-		return x.ask(args)
-	case "stop":
-		x.mu.Lock()
-		defer x.mu.Unlock()
-		if x.cancelAsk != nil {
-			x.cancelAsk()
+		return reply(a.SignIn(x.ctx))
+	case "account.cancel": // ends every sign-in under way, as the app may not know which
+		for _, a := range x.accounts {
+			a.Cancel()
 		}
 		return "{}", nil
+	case "account.signOut": // {"provider":"chatgpt"}
+		a, err := x.account(args)
+		if err != nil {
+			return "", err
+		}
+		return "{}", a.SignOut()
+	}
+	if do := chatCall(x.ctx, name, x.chats); do != nil {
+		return do(args)
 	}
 	x.mu.Lock()
 	node, buddy, controller, screen := x.net, x.buddy, x.controller, x.screen
 	x.mu.Unlock()
 	if node == nil {
-		return "", errors.New("This device isn't on the network yet.")
+		return "", &words.Word{Key: "devices.not_joined"}
 	}
 	switch name {
 	case "set": // changes only the fields given, e.g. {"label":"My Mac"}
@@ -364,9 +363,11 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		})
 		return "{}", err
 	case "leave":
-		return "{}", node.Leave(x.ctx, x.config)
+		return "{}", x.leave(node, args)
+	case "devices.add": // {"code":"482913"} adds the device showing it to this network
+		return with(func(a struct{ Code string }) error { return node.Add(x.ctx, x.config.AddURL, a.Code) })(args)
 	case "devices.remove": // e.g. {"device":"old-phone"}
-		return with(func(a struct{ Device string }) error { return node.Remove(x.ctx, a.Device) })(args)
+		return with(func(a struct{ Device string }) error { return node.Remove(x.ctx, x.config.AddURL, a.Device) })(args)
 	}
 	if do := controlCall(x.ctx, name, buddy, controller); do != nil {
 		return do(args)
@@ -379,19 +380,25 @@ func (x *Xenon) Call(name, args string) (string, error) {
 
 // with is a call whose JSON args fill an A for do, answering {} or do's error.
 func with[A any](do func(A) error) func(args string) (string, error) {
+	return answering(func(a A) (struct{}, error) { return struct{}{}, do(a) })
+}
+
+// answering is a call whose JSON args fill an A for do, answering what do
+// gives as JSON.
+func answering[A, R any](do func(A) (R, error)) func(args string) (string, error) {
 	return func(args string) (string, error) {
 		var a A
 		if err := json.Unmarshal([]byte(args), &a); err != nil {
 			return "", err
 		}
-		return "{}", do(a)
+		return reply(do(a))
 	}
 }
 
 // ShareFrame sends one encoded frame of this device's screen to every
 // watcher: H.264 in Annex B, with SPS and PPS before each key frame. micros
-// is when it was captured. The app calls it from one thread, once "share" is
-// on and the event "encode" asked for frames.
+// is when it was captured. The app calls it from one thread, once the event
+// "encode" asked for frames.
 func (x *Xenon) ShareFrame(frame []byte, micros int64) {
 	x.mu.Lock()
 	screen := x.screen
@@ -404,7 +411,14 @@ func (x *Xenon) radio(op control.Op) error {
 	return x.host.Radio(string(body))
 }
 
+// press hands in to the app, once it said it can press on this device.
 func (x *Xenon) press(in control.Input) error {
+	x.mu.Lock()
+	can := x.config.State.Presses
+	x.mu.Unlock()
+	if !can {
+		return errors.New("xenon can't press on this device.")
+	}
 	body, _ := json.Marshal(in)
 	return x.host.Press(string(body))
 }

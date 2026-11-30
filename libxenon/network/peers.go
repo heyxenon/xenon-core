@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"tailscale.com/ipn"
+	"tailscale.com/ipn/ipnstate"
 )
 
 // Peer is another device on this network.
@@ -37,6 +38,9 @@ func (n *Node) Peers(ctx context.Context) ([]Peer, error) {
 		if len(p.TailscaleIPs) == 0 {
 			continue // the server hasn't given it an address yet
 		}
+		if !n.owns(p) {
+			continue
+		}
 		peer := Peer{
 			Name:     shortName(n.suffix, p.DNSName),
 			IP:       p.TailscaleIPs[0],
@@ -51,6 +55,11 @@ func (n *Node) Peers(ctx context.Context) ([]Peer, error) {
 	}
 	slices.SortFunc(peers, func(a, b Peer) int { return strings.Compare(a.Name, b.Name) })
 	return peers, nil
+}
+
+// owns says whether p is this person's device, not a tagged service like the join service.
+func (n *Node) owns(p *ipnstate.PeerStatus) bool {
+	return p.UserID == n.network && !p.IsTagged()
 }
 
 // OnPeers calls changed with the peers now and on every change, also when
@@ -103,7 +112,6 @@ func (n *Node) watchPeers(changed func([]Peer)) error {
 		if err != nil {
 			return err
 		}
-		n.dropGone(peers, now)
 		// A peer can change in ways Peer doesn't show, like its keys.
 		if self := n.StateOf(n.Name); !reflect.DeepEqual(now, peers) || !reflect.DeepEqual(self, own) {
 			peers, own = now, self
@@ -114,9 +122,9 @@ func (n *Node) watchPeers(changed func([]Peer)) error {
 
 // Remove takes another device off this network for good, e.g. a lost phone.
 // Only the server can do that, so cmd/xenon-devices does it for us.
-func (n *Node) Remove(ctx context.Context, device string) error {
+func (n *Node) Remove(ctx context.Context, url, device string) error {
 	body := strings.NewReader(`{"device":` + strconv.Quote(device) + `}`)
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, n.devicesURL+"/remove", body)
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, url+"/remove", body)
 	if err != nil {
 		return err
 	}

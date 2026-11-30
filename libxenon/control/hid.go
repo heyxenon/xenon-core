@@ -86,12 +86,19 @@ const (
 	shiftBit = 0x02 // left Shift in a keyboard report's modifier bits
 )
 
-// keyNumbers are the keys Key names that aren't a letter or a digit.
+// keyNumbers are the keyboard keys Key names that aren't a letter or a
+// digit.
 var keyNumbers = map[string]uint16{
 	"enter": 40, "escape": 41, "backspace": 42, "tab": 43, "space": 44,
+	"f1": 58, "f2": 59, "f3": 60, "f4": 61, "f5": 62, "f6": 63,
+	"f7": 64, "f8": 65, "f9": 66, "f10": 67, "f11": 68, "f12": 69,
 	"right": 79, "left": 80, "down": 81, "up": 82,
 	"ctrl": 0xe0, "shift": 0xe1, "alt": 0xe2, "cmd": 0xe3, // modifiers
-	"home": 0x223, "back": 0x224, // media keys
+}
+
+// mediaKeys are the keys Key names that go as a media key.
+var mediaKeys = map[string]uint16{
+	"home": 0x223, "back": 0x224, "volumeUp": 0xe9, "volumeDown": 0xea,
 }
 
 // cleared lets go of every key, mouse button and media key.
@@ -132,8 +139,14 @@ type held struct {
 }
 
 // key presses or lets go of k and answers the report that says what is held
-// now; home and back go as a media key instead.
+// now; a media key goes as one instead.
 func (h *held) key(k Key) ([]Report, error) {
+	if n, ok := mediaKeys[k.Name]; ok {
+		if !k.Down {
+			n = 0
+		}
+		return []Report{{mediaID, []byte{byte(n), byte(n >> 8)}}}, nil
+	}
 	n, ok := keyNumbers[k.Name]
 	if len(k.Name) == 1 {
 		if i := strings.Index(plain[:36], k.Name); i >= 0 { // a to z, then 1 to 9 and 0
@@ -143,11 +156,6 @@ func (h *held) key(k Key) ([]Report, error) {
 	switch {
 	case !ok:
 		return nil, fmt.Errorf("no key named %q", k.Name)
-	case n > 0xff: // media
-		if !k.Down {
-			n = 0
-		}
-		return []Report{{mediaID, []byte{byte(n), byte(n >> 8)}}}, nil
 	case n >= 0xe0 && k.Down:
 		h.mods |= 1 << (n - 0xe0)
 	case n >= 0xe0:

@@ -1,0 +1,15 @@
+// Runs in Go, in screens.go.
+{
+  "description": "Show a device's screen live on another device, such as the Mac's on the TV: device is the screen and on is where it shows, each this device by default. control takes control of it too; stop ends it.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "device": {"type": "string", "description": "The device whose screen to show, as devices lists it; this one by default."},
+      "on": {"type": "string", "description": "The device to show it on; this one by default."},
+      "control": {"type": "boolean", "description": "Take control of the shown device from the one showing it too."},
+      "stop": {"type": "boolean", "description": "Stop showing it; with neither device nor on, stop showing this screen anywhere."},
+    },
+    "additionalProperties": false,
+  },
+  "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux"],
+}

@@ -43,7 +43,7 @@ serve (far end) or local (this device)
 └─ serve only: not the target, nor paired with it ──► "This device isn't paired with iphone."
    └─ open: take ── busy ──► "Another device is pressing here now."
       └─ press(Input{}): links Bluetooth, or checks the Presser ── fails ──► refuses; the next try goes on
-         └─ each Input ──► press, until Release, the socket closes, 15 s without pongs, or 64 behind
+         └─ each Input ──► press, until Release, stopControl, the socket closes, 15 s without pongs, or 64 behind
             └─ letGo: every key and finger up, unlink, ControlledBy = ""
 ```
 
@@ -54,6 +54,17 @@ serve (far end) or local (this device)
 - **Idle link**: a buddy unlinks after 2 minutes without a press, so the target has its own keyboard back;
   the next press links again.
 - **Stop**: the app stopping releases every target, and the buddy unlinks and closes its pairings file.
+
+## The target
+
+Every device on the network is the same person's, so a controller takes control with no one asked.
+The target always shows who controls it, with Stop:
+
+| Event or call | Direction | What it is |
+|---|---|---|
+| `ControlledBy` in this device's state | Go → app | the device controlling this one now: show "Controlled by mac" with Stop |
+| `call("stopControl", {})` | app → Go | that Stop: ends the control |
+| `"released"` `{"target":"tv","why":"nothing can press on tv now"}` | Go → app, on the controller | control the tool `share_screen` asked for didn't start, and why; without `why`, control that had started ended |
 
 ## Pairing
 
@@ -88,6 +99,8 @@ The Bluetooth keyboard, mouse and touch part; treat it like vendor code. The des
 | | `"é"` | error `can't type “é”` |
 | `held.key(Key)` | `{ctrl down}` `{c down}` `{c up}` `{ctrl up}` | `[1 0 0 …]` `[1 0 6 …]` `[1 0 0 …]` `[0 0 0 …]`, which is Ctrl+C |
 | | `{home down}` | media id 3, `[0x23 0x02]` |
+| | `{volumeUp down}` | media id 3, `[0xe9 0x00]` |
+| | `{f5 down}` | `[0 0 0x3e …]`, F1 to F12 being keys 0x3a to 0x45 |
 | | `{f13 down}` | error `no key named "f13"` |
 | `handOn(touch, platform)` | `true, android` | finger on a touchscreen |
 | | `true, ios` | absolute pointer (AssistiveTouch) |
@@ -104,5 +117,28 @@ A keyboard report is 8 bytes: `[modifiers, 0, up to six keys]`.
 - Modifier bits: 1 is Ctrl, 2 Shift, 4 Alt, 8 Cmd.
 - Keys: a=4 … z=29, 1=30 … 0=39, enter=40.
 - Text is typed as a US keyboard would type it.
-- A finger or a pen is the left button held while it's down. One finger at a time.
+- A finger or a pen is the left button held while it's down. One finger at a time: Bluetooth touch
+  presses only finger 0, while a target that presses on itself takes several fingers at once.
 - A mouse can't tell where it is, so it goes back to the top-left corner on its first move and whenever a button goes down, then counts from there.
+
+## The Bluetooth tools
+
+For a device that can't run xenon, such as a TV or a tablet, the model pairs a device of the
+network as its Bluetooth keyboard, mouse and touchscreen, then presses on it, with Go tools
+(`tools/bluetooth.go`) on Android and Macs:
+
+| Tool | Takes | Does |
+|---|---|---|
+| `bluetooth_pair` | `device`, `bluetooth_name`, `via`? | `Buddy.Pair`, here or on `via`; the person accepts on both |
+| `bluetooth_status` | | each paired device: its keyboard, online, linked, controlled by |
+| `bluetooth_tap` | `device`, `x`, `y`, `seconds`? | a finger down and up, 0 to 1000 across and down |
+| `bluetooth_swipe` | `device`, `from_x`, `from_y`, `to_x`, `to_y` | a finger down, 8 moves, up |
+| `bluetooth_type` | `device`, `text` | `{"text"}` |
+| `bluetooth_key` | `device`, `key` | each modifier and the key down, then up in reverse, e.g. `ctrl+a` |
+| `bluetooth_forget` | `device`, `via`? | `Buddy.Forget`, here or on `via` |
+
+- Pressing asks no one: the device is the same person's, and the pairing was accepted on both.
+- None of them but `bluetooth_status` runs while the device the model runs on is locked.
+- Pressing takes control of the device through `Controller.Control`, as a person does, unless this
+  device controls it already, and lets go 2 minutes after the tools last pressed, so a few presses
+  in a row don't connect Bluetooth again each time.

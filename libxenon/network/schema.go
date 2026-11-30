@@ -17,7 +17,7 @@ type State struct {
 	LinkedTo string   `json:"linkedTo"` // the one it is connected to now, or ""
 	Touch    bool     `json:"touch"`    // it also poses as a touchscreen
 
-	Sharing bool `json:"sharing"` // its screen can be watched now
+	Model string `json:"model"` // the ID of the model it answers chats with, or "" when it has none
 }
 
 // Kind is the shape of a device: what it can be used for.

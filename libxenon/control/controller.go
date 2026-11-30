@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
@@ -48,12 +50,13 @@ func (c *Controller) Control(ctx context.Context, target string) error {
 	tries, by := route(me.Name, target, append(peers, me))
 	switch {
 	case by != "":
-		return fmt.Errorf("%s is pressing on %s now", by, target)
+		return &words.Word{Key: "control.someone_pressing", Args: words.Args{"controller": by, "device": target}}
 	case len(tries) == 0:
-		return fmt.Errorf("nothing can press on %s now", target)
+		return &words.Word{Key: "control.cant_press", Args: words.Args{"device": target}}
 	}
 	for _, to := range tries {
-		if err = c.start(ctx, target, to); err == nil {
+		err = c.start(ctx, target, to)
+		if err == nil {
 			return nil
 		}
 	}
@@ -105,6 +108,13 @@ func (c *Controller) Press(ctx context.Context, target string, in Input) error {
 		return fmt.Errorf("this device isn't controlling %s", target)
 	}
 	return wsjson.Write(ctx, conn, in)
+}
+
+// Controls reports whether this device presses on target now.
+func (c *Controller) Controls(target string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.conns[target] != nil || c.selfPresses[target] != nil
 }
 
 // Release stops pressing on target; the device pressing lets go of
@@ -194,4 +204,24 @@ func (c *Controller) local(target string) error {
 	c.selfPresses[target] = press
 	c.mu.Unlock()
 	return nil
+}
+
+// keepAlive pings c every pingEvery and closes it when an answer takes over pingWait,
+// until ctx ends. tsnet alone notices a device that dropped off only after
+// about two hours, and a buddy would hold its keys down that long.
+func keepAlive(ctx context.Context, c *websocket.Conn) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(pingEvery):
+		}
+		pinging, cancel := context.WithTimeout(ctx, pingWait)
+		err := c.Ping(pinging)
+		cancel()
+		if err != nil {
+			c.CloseNow()
+			return
+		}
+	}
 }

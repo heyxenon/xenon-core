@@ -5,8 +5,6 @@ import (
 	"context"
 	_ "embed"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -19,38 +17,39 @@ import (
 	"google.golang.org/adk/v2/runner"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/session/compaction"
-	"google.golang.org/adk/v2/session/database"
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/adk/v2/tool/mcptoolset"
 	"google.golang.org/genai"
 
-	"github.com/heyxenon/xenon/libxenon/internal/sqlite"
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
+// AppName and UserID are what ADK files the chats under, the app and the
+// one person whose network it is, and AppName also authors xenon's replies.
 const (
-	appName = "xenon"
-	userID  = "user"
+	AppName = "xenon"
+	UserID  = "user"
 )
 
-var (
-	//go:embed persona.md
-	persona string
-	//go:embed persona-small.md
-	personaSmall string // for local models
-)
+//go:embed persona.md
+var persona string
 
-var errIdle = errors.New("model stopped responding")
+var errIdle = &words.Word{Key: "chat.model_silent"}
 
-// Agent answers messages with one model and keeps chats in <dir>/chats.db.
+// ErrStopped is the cause to cancel a turn's context with when a person
+// stops it: unlike any other cause, it keeps the reply's text so far as a
+// stopped reply, and Answer returns it, wrapped if that text wasn't kept.
+var ErrStopped = errors.New("stopped")
+
+// Agent answers messages with one model and keeps the chats in Config.Chats.
 type Agent struct {
 	config Config
-	chats  session.Service
 	runner *runner.Runner
 }
 
-// New returns an Agent for c.Model; NewLocal is for local models.
+// New returns an Agent for c.Model.
 func New(c Config) (*Agent, error) {
-	p, m, err := find(c.Model)
+	p, m, err := find(c)
 	if err != nil {
 		return nil, err
 	}
@@ -58,14 +57,14 @@ func New(c Config) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newAgent(c, llm, gen, int(m.ContextWindow), persona)
+	return newAgent(c, llm, gen, int(m.ContextWindow))
 }
 
 // newAgent takes the model's context window, which sizes compaction and
 // picks the tools the model gets.
-func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window int, prompt string) (*Agent, error) {
+func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window int) (*Agent, error) {
 	kept := &pictures{}
-	client := mcp.NewClient(&mcp.Implementation{Name: appName}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: AppName}, nil)
 	client.AddSendingMiddleware(kept.keep)
 	tools, err := mcptoolset.New(mcptoolset.Config{Client: client, Transport: c.Tools})
 	if err != nil {
@@ -76,35 +75,21 @@ func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window 
 		tools = tool.FilterToolset(tools, tool.AllowedToolsPredicate(allowed))
 	}
 	xenon, err := llmagent.New(llmagent.Config{
-		Name:                  appName,
+		Name:                  AppName,
 		Model:                 llm,
 		GenerateContentConfig: gen,
 		Toolsets:              []tool.Toolset{tools},
 		BeforeModelCallbacks:  []llmagent.BeforeModelCallback{kept.show},
 		// Instruction would treat {braces} as template variables.
-		InstructionProvider: func(agent.ReadonlyContext) (string, error) { return prompt, nil },
+		InstructionProvider: func(agent.ReadonlyContext) (string, error) { return persona, nil },
 	})
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(c.Dir, 0o700); err != nil {
-		return nil, err
-	}
-	db, err := sqlite.Open(filepath.Join(c.Dir, "chats.db"))
-	if err != nil {
-		return nil, err
-	}
-	chats, err := database.NewSessionServiceFromDB(db)
-	if err != nil {
-		return nil, err
-	}
-	if err := database.AutoMigrate(chats); err != nil {
-		return nil, err
-	}
 	r, err := runner.New(runner.Config{
-		AppName:           appName,
+		AppName:           AppName,
 		Agent:             xenon,
-		SessionService:    chats,
+		SessionService:    c.Chats,
 		AutoCreateSession: true,
 		Compaction: &compaction.Config{
 			// Every request resends the chat, so compact early even with a large window.
@@ -115,71 +100,231 @@ func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window 
 	if err != nil {
 		return nil, err
 	}
-	return &Agent{config: c, chats: chats, runner: r}, nil
+	return &Agent{config: c, runner: r}, nil
 }
 
-// Ask sends text to chat and streams the reply parts to onParts. It returns
-// when the turn ends; cancel ctx to stop it. Calls must not overlap.
-func (a *Agent) Ask(ctx context.Context, chat, text string, onParts func([]*genai.Part)) error {
+// Message is something the person said, whose ID keeps it from being stored
+// twice when it is sent again.
+type Message struct {
+	ID   string
+	Text string
+}
+
+// messageIDKey names a message's ID in the metadata of the part that holds
+// the message.
+const messageIDKey = "messageID"
+
+// Answer runs a turn of chat that answers messages, storing only those the
+// chat doesn't hold, so a failed turn runs again and an answered one returns
+// at once, and streams each reply's text and thoughts to onParts; cancel ctx
+// to stop it, and don't overlap calls.
+func (a *Agent) Answer(ctx context.Context, chat string, messages []Message, onParts func([]*genai.Part)) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	timeout := time.Duration(a.config.SilenceSeconds) * time.Second
 	idle := time.AfterFunc(timeout, func() { cancel(errIdle) })
 	defer idle.Stop()
 
-	// Timestamp the message, not the system prompt, so the prompt stays cacheable.
-	msg := genai.NewContentFromText(stamp(time.Now().In(a.config.Zone))+text, genai.RoleUser)
-	if a.unanswered(ctx, chat, text) {
-		msg = nil // retry: the failed turn already stored it
+	events, err := a.events(ctx, chat)
+	if err != nil {
+		return err
+	}
+	fresh := unstored(events, messages)
+	if len(fresh) == 0 && answered(events) {
+		return nil
+	}
+	// With nothing new to store, the turn answers what the chat holds.
+	var said *genai.Content
+	if len(fresh) > 0 {
+		said = Content(time.Now().In(a.config.Zone), fresh)
 	}
 	run := agent.RunConfig{StreamingMode: agent.StreamingModeSSE, MaxLLMCalls: a.config.Steps}
-	streamed := false
-	for e, err := range a.runner.Run(ctx, userID, chat, msg, run) {
+	var writing strings.Builder // the text of the reply being written, until it is stored
+	invocation := ""
+	for e, err := range a.runner.Run(ctx, UserID, chat, said, run) {
 		idle.Reset(timeout)
 		if ctx.Err() != nil {
-			return context.Cause(ctx)
+			break
 		}
 		if err != nil {
 			return err
 		}
-		if e.ErrorCode != "" || e.ErrorMessage != "" {
+		if failed(e) {
 			return errors.New(strings.TrimSpace(e.ErrorCode + " " + e.ErrorMessage))
 		}
-		if e.Author != appName || e.Content == nil {
+		if e.Author != AppName || e.Content == nil {
 			continue
 		}
-		parts := e.Content.Parts
-		if streamed && !e.Partial {
-			// The final event repeats the streamed text; keep only new parts
-			// such as tool calls.
-			parts = slices.DeleteFunc(slices.Clone(parts), func(p *genai.Part) bool { return p.Text != "" || p.Thought })
+		invocation = e.InvocationID
+		if !e.Partial {
+			writing.Reset() // the reply is stored, whole
+			continue
 		}
-		streamed = e.Partial
-		if len(parts) > 0 {
-			onParts(parts)
+		pieces := textAndThoughts(e.Content.Parts)
+		if len(pieces) > 0 {
+			onParts(pieces)
 		}
+		for _, p := range pieces {
+			if !p.Thought {
+				writing.WriteString(p.Text)
+			}
+		}
+	}
+	if errors.Is(context.Cause(ctx), ErrStopped) {
+		return a.stopped(context.WithoutCancel(ctx), chat, invocation, writing.String())
 	}
 	return context.Cause(ctx) // nil unless cancelled
 }
 
-// unanswered reports whether the chat ends with text and no reply.
-func (a *Agent) unanswered(ctx context.Context, chat, text string) bool {
-	got, err := a.chats.Get(ctx, &session.GetRequest{AppName: appName, UserID: userID, SessionID: chat})
-	if err != nil {
-		return false
+// stopped ends a turn a person stopped, which was writing text: it returns
+// ErrStopped, or nil if the turn had answered anyway by the time the stop
+// came. The text is kept unless the chat stored it already, as when the
+// stop came as its reply was stored.
+func (a *Agent) stopped(ctx context.Context, chat, invocation, text string) error {
+	events, err := a.events(ctx, chat)
+	switch {
+	case err != nil:
+		return notKept(err)
+	case answered(events):
+		return nil
+	case strings.TrimSpace(text) == "" || wroteLast(events):
+		return ErrStopped
 	}
-	events := got.Session.Events()
-	if events.Len() == 0 {
-		return false
+	if err := a.keepStopped(ctx, chat, invocation, text); err != nil {
+		return notKept(err)
 	}
-	last := events.At(events.Len() - 1)
-	if last.Author != "user" || last.Content == nil || len(last.Content.Parts) != 1 {
-		return false
-	}
-	_, sent, _ := strings.Cut(last.Content.Parts[0].Text, "] ")
-	return sent == text
+	return ErrStopped
 }
 
+// stoppedNotKept is ErrStopped for a turn whose text so far couldn't be
+// kept, as a word for the app.
+type stoppedNotKept struct{ *words.Word }
+
+func (e stoppedNotKept) Unwrap() []error { return []error{ErrStopped, e.Word} }
+
+func notKept(why error) error {
+	return stoppedNotKept{&words.Word{Key: "chat.stopped_not_kept", Args: words.Args{"why": why.Error()}}}
+}
+
+// wroteLast reports whether the last of events is a reply xenon wrote
+// rather than a tool's result.
+func wroteLast(events []*session.Event) bool {
+	e := lastEvent(events)
+	return e != nil && e.Author == AppName && e.Content != nil &&
+		!slices.ContainsFunc(e.Content.Parts, func(p *genai.Part) bool { return p.FunctionResponse != nil })
+}
+
+// keepStopped stores text, what a reply had written when it was stopped,
+// as a reply of its own marked as stopped.
+func (a *Agent) keepStopped(ctx context.Context, chat, invocation, text string) error {
+	got, err := a.config.Chats.Get(ctx, &session.GetRequest{AppName: AppName, UserID: UserID, SessionID: chat})
+	if err != nil {
+		return err
+	}
+	e := session.NewEvent(ctx, invocation)
+	e.Author, e.Content = AppName, genai.NewContentFromText(text, genai.RoleModel)
+	MarkStopped(e)
+	return a.config.Chats.AppendEvent(ctx, got.Session, e)
+}
+
+// stoppedKey marks, in a stored reply's custom metadata, one that was
+// stopped.
+const stoppedKey = "stopped"
+
+// MarkStopped marks e as a reply that was stopped, which holds what it had
+// written by then.
+func MarkStopped(e *session.Event) {
+	if e.CustomMetadata == nil {
+		e.CustomMetadata = map[string]any{}
+	}
+	e.CustomMetadata[stoppedKey] = true
+}
+
+// Stopped reports whether e is a reply that was stopped.
+func Stopped(e *session.Event) bool {
+	stopped, _ := e.CustomMetadata[stoppedKey].(bool)
+	return stopped
+}
+
+// textAndThoughts keeps the parts of a reply that hold text or thoughts:
+// only they stream. A reply's tool calls are stored with it, once whole.
+func textAndThoughts(parts []*genai.Part) []*genai.Part {
+	return slices.DeleteFunc(slices.Clone(parts), func(p *genai.Part) bool { return p.Text == "" })
+}
+
+// events lists what chat holds; a chat not started yet holds nothing.
+func (a *Agent) events(ctx context.Context, chat string) ([]*session.Event, error) {
+	got, err := a.config.Chats.Get(ctx, &session.GetRequest{AppName: AppName, UserID: UserID, SessionID: chat})
+	if errors.Is(err, session.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return slices.Collect(got.Session.Events().All()), nil
+}
+
+// Content is what the person tells the model in one turn: the time, then
+// each message in a part of its own that carries the message's ID.
+func Content(now time.Time, messages []Message) *genai.Content {
+	// Timestamp the turn, not the system prompt, so the prompt stays cacheable.
+	parts := []*genai.Part{genai.NewPartFromText(stamp(now))}
+	for _, m := range messages {
+		parts = append(parts, &genai.Part{Text: m.Text, PartMetadata: map[string]any{messageIDKey: m.ID}})
+	}
+	return genai.NewContentFromParts(parts, genai.RoleUser)
+}
+
+// Said lists the messages a stored event holds: none unless the person
+// said them.
+func Said(e *session.Event) []Message {
+	if e.Author != "user" || e.Content == nil {
+		return nil
+	}
+	var messages []Message
+	for _, p := range e.Content.Parts {
+		if id, ok := p.PartMetadata[messageIDKey].(string); ok {
+			messages = append(messages, Message{ID: id, Text: p.Text})
+		}
+	}
+	return messages
+}
+
+// unstored keeps the messages that events don't hold yet.
+func unstored(events []*session.Event, messages []Message) []Message {
+	stored := map[string]bool{}
+	for _, e := range events {
+		for _, m := range Said(e) {
+			stored[m.ID] = true
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(messages), func(m Message) bool { return stored[m.ID] })
+}
+
+// answered reports whether xenon has replied to everything in events: the
+// last of them is its final reply, or nothing has been said.
+func answered(events []*session.Event) bool {
+	e := lastEvent(events)
+	return e == nil || e.Author == AppName && e.IsFinalResponse() && !failed(e)
+}
+
+// lastEvent is the last of events, leaving out compaction's bookkeeping, or nil.
+func lastEvent(events []*session.Event) *session.Event {
+	for _, e := range slices.Backward(events) {
+		if e.Actions.Compaction == nil {
+			return e
+		}
+	}
+	return nil
+}
+
+// failed reports whether e tells of an error, such as a model that refused.
+func failed(e *session.Event) bool {
+	return e.ErrorCode != "" || e.ErrorMessage != ""
+}
+
+// stamp is the person's time as a context note, which reads as xenon's
+// rather than as words of theirs to answer or repeat.
 func stamp(now time.Time) string {
-	return "[now " + now.Format("Monday 2006-01-02 15:04 MST") + "] "
+	return "<context>The person's local time is " + now.Format("Monday 2 January 2006, 15:04 MST") + ".</context>"
 }

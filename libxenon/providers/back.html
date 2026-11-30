@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer">
+<title>xenon</title>
+<style>body{max-width:400px;margin:15vh auto;padding:0 24px;font-family:system-ui,sans-serif;text-align:center}</style></head>
+<body>
+{{if .OK}}<h1>You’re in</h1><p>Go back to xenon.</p><p><a id="open" href="xenon://" hidden>Open xenon</a></p>
+<script>if(/Android|iPhone|iPad/.test(navigator.userAgent)||navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))document.getElementById("open").hidden=false</script>
+{{else if .Ended}}<h1>Something went wrong</h1><p>Go back to xenon and sign in again.</p>
+{{else}}<h1>Something went wrong</h1><p>Go back to xenon.</p>{{end}}
+</body></html>

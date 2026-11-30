@@ -26,7 +26,8 @@ type Op struct {
 	Reports    []Report `json:"reports"`
 }
 
-// Buddy is this device as other devices' Bluetooth keyboard and mouse.
+// Buddy is this device as other devices' Bluetooth keyboard and mouse, and
+// as the device others press on.
 type Buddy struct {
 	node  *network.Node
 	db    *gorm.DB // whom it is paired with, kept across restarts
@@ -38,6 +39,10 @@ type Buddy struct {
 	hand hand // on the linked device
 	// unlinks once nothing was pressed for idleLink
 	idle *time.Timer
+
+	// stopMu guards stopServing apart from mu, which a long press holds.
+	stopMu      sync.Mutex
+	stopServing context.CancelFunc // ends the control served now; nil when none is
 }
 
 // pairing is one device this device is the buddy of.
@@ -48,7 +53,7 @@ type pairing struct {
 
 // NewBuddy is node's buddy, remembering in <dir>/control.db whom it is paired
 // with. radio has the app's Bluetooth do an op and self has the app press on
-// this device; each returns when it is done.
+// this device, each returning when it is done.
 func NewBuddy(node *network.Node, dir string, radio func(Op) error, self func(Input) error) (*Buddy, error) {
 	db, err := sqlite.Open(filepath.Join(dir, "control.db"))
 	if err != nil {
@@ -184,7 +189,9 @@ func (b *Buddy) send(target string, s stroke) error {
 // once the person accepted on both.
 func (b *Buddy) Pair(ctx context.Context, device, bluetooth, via string) error {
 	if via != "" && via != b.node.Name {
-		return ask(ctx, b.node, via, pairPath+device, bluetooth)
+		ctx, cancel := context.WithTimeout(ctx, pairWait)
+		defer cancel()
+		return b.node.Call(ctx, via, "POST", pairPath+device, bluetooth, nil)
 	}
 	if strings.TrimSpace(bluetooth) == "" {
 		return fmt.Errorf("Enter the Bluetooth name of %s to pair with it.", device)
@@ -204,7 +211,9 @@ func (b *Buddy) Pair(ctx context.Context, device, bluetooth, via string) error {
 // Bluetooth won't let go, which the error then says.
 func (b *Buddy) Forget(ctx context.Context, device, via string) error {
 	if via != "" && via != b.node.Name {
-		return ask(ctx, b.node, via, forgetPath+device, "")
+		ctx, cancel := context.WithTimeout(ctx, pairWait)
+		defer cancel()
+		return b.node.Call(ctx, via, "POST", forgetPath+device, nil, nil)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()

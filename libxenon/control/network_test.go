@@ -20,15 +20,12 @@ func TestControl(t *testing.T) {
 	control := networktest.Control(t)
 	pressed := make(chan Input, 10)
 	target := networktest.Join(t, control, "target")
-	buddy, err := NewBuddy(target, t.TempDir(), nil, func(in Input) error {
+	buddy := pressingOn(t, target, func(in Input) error {
 		if in != (Input{}) { // an empty one only checks it can press
 			pressed <- in
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	serveOn(t, target, buddy)
 	target.SetState(func(s *network.State) { s.Presses = true })
 	ended := make(chan string, 1)
@@ -77,6 +74,33 @@ func TestControl(t *testing.T) {
 	}
 }
 
+// Another device takes control with no one asked, and the person at the
+// target can end it from there.
+func TestControlStartsAtOnceAndStopsFromTheTarget(t *testing.T) {
+	control := networktest.Control(t)
+	node := networktest.Join(t, control, "target")
+	target := pressingOn(t, node, func(Input) error { return nil })
+	serveOn(t, node, target)
+	node.SetState(func(s *network.State) { s.Presses = true })
+	ended := make(chan string, 1)
+	first := controller(t, networktest.Join(t, control, "first"), func(device string) { ended <- device })
+
+	if err := first.Control(context.Background(), "target"); err != nil {
+		t.Fatal(err)
+	}
+	target.StopControl()
+	select {
+	case <-ended:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the controller never heard control end")
+	}
+	for deadline := time.Now().Add(20 * time.Second); first.node.StateOf("target").ControlledBy != ""; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the controller still hears the target is controlled")
+		}
+	}
+}
+
 // A device presses on itself with no socket, as its own controller, and holds
 // itself against others while it does.
 func TestControlItself(t *testing.T) {
@@ -117,10 +141,7 @@ func TestControlItself(t *testing.T) {
 func TestControlFallsBackToBuddy(t *testing.T) {
 	control := networktest.Control(t)
 	target := networktest.Join(t, control, "target")
-	off, err := NewBuddy(target, t.TempDir(), nil, func(Input) error { return errors.New("off") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	off := pressingOn(t, target, func(Input) error { return errors.New("off") })
 	serveOn(t, target, off)
 	target.SetState(func(s *network.State) { s.Presses = true })
 	helper := networktest.Join(t, control, "helper")
@@ -164,15 +185,13 @@ func TestIdleUnlinks(t *testing.T) {
 	if err := mac.Control(context.Background(), "iphone"); err != nil {
 		t.Fatal(err)
 	}
-	for do := ""; do != "unlink"; {
-		select {
-		case do = <-radioed:
-		case <-time.After(20 * time.Second):
+	// The state, not the radio: it clears only after the radio's unlink returns.
+	for deadline := time.Now().Add(20 * time.Second); mac.node.StateOf("mac").LinkedTo != ""; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
 			t.Fatal("the buddy never unlinked")
 		}
 	}
-	if linked := mac.node.StateOf("mac").LinkedTo; linked != "" {
-		t.Fatalf("the buddy says it is linked to %q", linked)
+	for do := ""; do != "unlink"; do = <-radioed {
 	}
 	if by := mac.node.StateOf("mac").ControlledBy; by != "mac" {
 		t.Fatalf("the buddy says %q controls it", by)
@@ -180,8 +199,9 @@ func TestIdleUnlinks(t *testing.T) {
 	if err := mac.Press(context.Background(), "iphone", Input{Text: "hi"}); err != nil {
 		t.Fatal(err)
 	}
-	if linked := mac.node.StateOf("mac").LinkedTo; linked != "iphone" {
-		t.Fatalf("the buddy says it is linked to %q", linked)
+	// The radio, not the state: typing outlasts idleLink, so it may unlink again first.
+	if do := <-radioed; do != "link" {
+		t.Fatalf("the buddy's radio was asked to %s after unlinking", do)
 	}
 }
 
@@ -263,10 +283,10 @@ func TestAskBuddy(t *testing.T) {
 	serveOn(t, helper, buddy)
 	phone := networktest.Join(t, control, "phone")
 
-	if err := ask(context.Background(), phone, "helper", "/pair/phone", ""); err == nil {
+	if err := phone.Call(context.Background(), "helper", "POST", "/pair/phone", "", nil); err == nil {
 		t.Fatal("the buddy paired with no Bluetooth name")
 	}
-	if err := ask(context.Background(), phone, "helper", "/pair/phone", "Phone"); err != nil {
+	if err := phone.Call(context.Background(), "helper", "POST", "/pair/phone", "Phone", nil); err != nil {
 		t.Fatal(err)
 	}
 	if op := <-radioed; op.Do != "pair" || op.Name != "Phone" {
@@ -275,20 +295,22 @@ func TestAskBuddy(t *testing.T) {
 	if got := helper.StateOf("helper").BuddyFor; len(got) != 1 || got[0] != "phone" {
 		t.Fatalf("the buddy says it is the buddy of %v", got)
 	}
-	if err := ask(context.Background(), phone, "helper", "/forget/phone", ""); err != nil {
+	if err := phone.Call(context.Background(), "helper", "POST", "/forget/phone", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := helper.StateOf("helper").BuddyFor; got != nil {
 		t.Fatalf("the buddy still says it is the buddy of %v", got)
 	}
-	if err := ask(context.Background(), phone, "helper", "/forget/phone", ""); err == nil {
+	if err := phone.Call(context.Background(), "helper", "POST", "/forget/phone", nil, nil); err == nil {
 		t.Fatal("the buddy forgot a device it isn't paired with")
 	}
 }
 
 // controller is node's controller once it knows the target presses on itself.
 func controller(t *testing.T, node *network.Node, ended func(string)) *Controller {
-	if err := node.Serve(http.NotFoundHandler()); err != nil {
+	routes := http.NewServeMux()
+	node.Routes(routes)
+	if err := node.Serve(routes); err != nil {
 		t.Fatal(err)
 	}
 	for deadline := time.Now().Add(20 * time.Second); !node.StateOf("target").Presses; time.Sleep(50 * time.Millisecond) {
@@ -301,6 +323,15 @@ func controller(t *testing.T, node *network.Node, ended func(string)) *Controlle
 		t.Fatal(err)
 	}
 	return NewController(node, buddy, ended)
+}
+
+// pressingOn is node's buddy pressing on itself with self.
+func pressingOn(t *testing.T, node *network.Node, self func(Input) error) *Buddy {
+	b, err := NewBuddy(node, t.TempDir(), nil, self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 func take(t *testing.T, pressed chan Input, what string) Input {
@@ -316,6 +347,7 @@ func take(t *testing.T, pressed chan Input, what string) Input {
 // serveOn has node answer the other devices with b's routes.
 func serveOn(t *testing.T, node *network.Node, b *Buddy) {
 	routes := http.NewServeMux()
+	node.Routes(routes)
 	b.Routes(routes)
 	if err := node.Serve(routes); err != nil {
 		t.Fatal(err)

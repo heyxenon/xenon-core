@@ -2,10 +2,14 @@ package bind
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"tailscale.com/tstest/integration/testcontrol"
@@ -46,7 +50,7 @@ func TestToolsOnAnotherDevice(t *testing.T) {
 	for i, tl := range listed.Tools {
 		names[i] = tl.Name
 	}
-	if !slices.Equal(names, []string{"delete_skill", "device_state", "devices", "list_files", "list_skills", "read_skill", "screen", "send_files", "use_device", "write_skill"}) {
+	if !slices.Equal(names, []string{"bluetooth_forget", "bluetooth_key", "bluetooth_pair", "bluetooth_status", "bluetooth_swipe", "bluetooth_tap", "bluetooth_type", "delete_skill", "device_state", "devices", "list_files", "list_skills", "read_skill", "screen", "send_files", "share_screen", "use_device", "write_skill"}) {
 		t.Errorf("the phone lists %v", names)
 	}
 	if tl := listed.Tools[0]; tl.Description == "" || tl.InputSchema == nil {
@@ -90,6 +94,44 @@ func TestToolsOnAnotherDevice(t *testing.T) {
 	}
 }
 
+// A device that stops waiting for another device's app tool, as when its
+// turn is stopped, has that device's app cancel the call.
+func TestToolCancelOnAnotherDevice(t *testing.T) {
+	control := nettest.Control(t)
+	busy := &member{app: app{reply: func(string) string { <-t.Context().Done(); return `"result":{}` }}, control: control}
+	phone := joinAs(t, device{Hostname: "phone", State: network.State{Platform: network.Android}, Tools: []string{"device_state"}}, busy)
+	mac := join(t, control, device{Hostname: "mac", State: network.State{Platform: network.MacOS}})
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), ownTools{mac}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		heard(busy, "tool")
+		cancel()
+	}()
+	args := map[string]any{"device": phone.net.Name, "tool": "device_state"}
+	if _, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "use_device", Arguments: args}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v; want the cancel", err)
+	}
+	if !heard(busy, "cancel_tool") {
+		t.Fatal("the phone's app never heard cancel_tool")
+	}
+}
+
+// heard waits up to five seconds for m to be told topic.
+func heard(m *member, topic string) bool {
+	for range 100 {
+		if _, ok := m.told.Load(topic); ok {
+			return true
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return false
+}
+
 // phoneApp answers screen with a picture, allows every access the gate is
 // asked for, and answers every other tool with its battery. "/9j/" is base64
 // for FF D8 FF, the start of a JPEG.
@@ -108,9 +150,11 @@ func phoneApp(name string) string {
 type member struct {
 	app
 	control *testcontrol.Server
+	told    sync.Map // the last body of each topic it was told
 }
 
 func (m *member) Event(topic, body string) {
+	m.told.Store(topic, body)
 	if topic == "link" {
 		var shown struct{ Link string }
 		json.Unmarshal([]byte(body), &shown)
@@ -120,15 +164,19 @@ func (m *member) Event(topic, body string) {
 }
 
 func join(t *testing.T, control *testcontrol.Server, d device) *Xenon {
+	return joinAs(t, d, &member{app: app{reply: phoneApp}, control: control})
+}
+
+// joinAs is join with m as the device's app.
+func joinAs(t *testing.T, d device, m *member) *Xenon {
 	d.Dir = t.TempDir()
 	settings, _ := json.Marshal(d)
-	m := &member{app: app{reply: phoneApp}, control: control}
 	x, err := New(string(settings), m)
 	if err != nil {
 		t.Fatal(err)
 	}
 	m.x = x
-	x.config.ControlURL = control.HTTPTestServer.URL
+	x.config.ControlURL = m.control.HTTPTestServer.URL
 	t.Cleanup(x.Stop)
 	if err := x.Start(); err != nil {
 		t.Fatal(err)

@@ -6,13 +6,15 @@ import (
 	"encoding/json"
 
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/providers"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
 // Config is xenon.json, one section per feature.
 type Config struct {
-	Network  network.Config  `json:"network"`
-	Thinking thinking.Config `json:"thinking"`
+	Network  network.Config     `json:"network"`
+	Thinking thinking.Config    `json:"thinking"`
+	Accounts []providers.Config `json:"accounts"`
 }
 
 //go:embed xenon.json
