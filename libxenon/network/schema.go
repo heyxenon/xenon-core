@@ -16,6 +16,10 @@ type State struct {
 	BuddyFor []string `json:"buddyFor"` // the devices it is paired with, e.g. ["iphone"]
 	LinkedTo string   `json:"linkedTo"` // the one it is connected to now, or ""
 	Touch    bool     `json:"touch"`    // it also poses as a touchscreen
+	Doorbell bool     `json:"doorbell"` // it serves a doorbell an iPhone's paused xenon wakes to (Android)
+
+	// Offering: an iPhone shows the sheet that starts its broadcast now, for its keyboard to press Start Sharing.
+	Offering bool `json:"offering"`
 
 	Model string `json:"model"` // the ID of the model it answers chats with, or "" when it has none
 }

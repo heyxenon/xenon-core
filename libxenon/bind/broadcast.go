@@ -12,23 +12,18 @@ import (
 
 // An iPhone shows its screen only through a broadcast that someone starts
 // on it, and iOS pauses xenon there, taking it off the network, once it
-// isn't in front. A device that is its Bluetooth keyboard does both as its
-// person would: it rings the doorbell it serves, which wakes xenon to post a
-// notification, and opens that; xenon, asked for its screen, offers the
-// broadcast, which the keyboard starts.
+// isn't in front. A keyboard of the network brings both back as its person
+// would: it rings the doorbell it serves, which wakes xenon to show a
+// notification, and taps that; xenon, asked for its screen, offers the
+// broadcast's sheet, and the keyboard taps Start Sharing.
 
-// The waits of bringing an iPhone's screen up by its keyboard.
-const (
-	ringWait   = 2 * time.Second  // xenon waking and its notification showing
-	onlineWait = 15 * time.Second // xenon, opened, coming back on the network
-	offerWait  = 7 * time.Second  // past the sheet's 3-2-1 countdown, while Stop Sharing sits where Start Sharing was
-)
+// onlineWait is how long xenon, opened from its notification, takes to come
+// back on the network.
+const onlineWait = 15 * time.Second
 
-// Where the keyboard's pointer taps, as 0..1 of the iPhone's screen, the
-// same on iPhones with and without a notch: the banner xenon posts when its
-// doorbell rings, at the top, and the broadcast sheet's Start Sharing, just
-// below the middle. Full Keyboard Access focuses a different row of the
-// sheet each time, so no key starts it every time.
+// Where the keyboard's pointer taps, as 0..1 of the screen, on iPhones with
+// and without a notch: the banner of xenon's notification, at the top, and
+// the sheet's Start Sharing, just below the middle.
 var (
 	openNotification = tap(0.5, 0.08)
 	startSharing     = tap(0.5, 0.6)
@@ -56,6 +51,22 @@ func (x *Xenon) broadcastable(ctx context.Context, device string) bool {
 	return i >= 0 && peers[i].OS == "iOS"
 }
 
+// doorbellFor names the online keyboard of device that serves a doorbell,
+// this device included, or "" when none does.
+func (x *Xenon) doorbellFor(ctx context.Context, device string) string {
+	peers, err := x.peers(ctx)
+	if err != nil {
+		return ""
+	}
+	self, _ := x.selfName()
+	for _, p := range append(peers, network.Peer{Name: self, Online: true, State: x.ownState()}) {
+		if p.Online && p.State.Doorbell && slices.Contains(p.State.BuddyFor, device) {
+			return p.Name
+		}
+	}
+	return ""
+}
+
 // answers says whether xenon on device answers now, as it does on this
 // device. The network still lists an iPhone whose xenon iOS paused as online
 // for minutes, but the link to it closes within seconds.
@@ -78,44 +89,82 @@ func (x *Xenon) bringUp(ctx context.Context, device string) (start func(context.
 	return func(ctx context.Context) { x.startBroadcast(ctx, device) }, nil
 }
 
-// wake opens xenon on device by its keyboard when it is an iPhone that may
-// need it, so a chat it thinks for reaches it. It lets go of device after,
-// as the model there presses on it next, through the same keyboard.
-func (x *Xenon) wake(ctx context.Context, device string) error {
-	if !x.broadcastable(ctx, device) {
-		return nil
+// wake opens xenon on device through its keyboard's doorbell when it is an
+// iPhone that has one, so a chat it thinks for reaches it. One it can't wake
+// is left to the chat's own handing on.
+func (x *Xenon) wake(ctx context.Context, device string) {
+	if x.broadcastable(ctx, device) && x.doorbellFor(ctx, device) != "" {
+		x.openXenon(ctx, device)
 	}
-	defer x.letGoForTools(device)
-	return x.openXenon(ctx, device)
 }
 
-// openXenon opens xenon on device by its keyboard, unless it answers
-// already, and returns once it does.
+// openXenon opens xenon on device, unless it answers already, and returns
+// once it does: through the doorbell of its keyboard when one serves it,
+// else as its person opens it.
 func (x *Xenon) openXenon(ctx context.Context, device string) error {
 	if x.answers(device) {
 		return nil
 	}
-	if err := x.pressForTool(ctx, device, []control.Input{{Ring: true}}); err != nil {
-		return err
-	}
-	time.Sleep(ringWait)
-	if err := x.pressForTool(ctx, device, openNotification); err != nil {
-		return err
-	}
-	end := time.Now().Add(onlineWait)
-	for time.Now().Before(end) {
-		if x.answers(device) {
-			return nil
+	notOpened := &words.Word{Key: "watching.open_xenon", Args: words.Args{"device": device}}
+	if bell := x.doorbellFor(ctx, device); bell != "" {
+		if err := x.ring(ctx, device, bell); err != nil {
+			return err
 		}
-		time.Sleep(time.Second)
+		if err := x.pressOnce(ctx, device, openNotification); err != nil {
+			return err
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, onlineWait)
+		defer cancel()
+		notOpened = &words.Word{Key: "watching.locked", Args: words.Args{"device": device}}
 	}
-	return &words.Word{Key: "watching.locked", Args: words.Args{"device": device}}
+	if x.waitUntil(ctx, func() bool { return x.answers(device) }) != nil {
+		return notOpened
+	}
+	return nil
 }
 
-// startBroadcast starts the broadcast xenon offers on device once asked for
-// its screen. A tap that fails leaves the watch waiting for its person.
+// ring rings the doorbell bell serves for device, and returns once xenon
+// there, woken, shows its notification.
+func (x *Xenon) ring(ctx context.Context, device, bell string) error {
+	buddy, _, err := x.controlNow()
+	if err != nil {
+		return err
+	}
+	return buddy.Ring(ctx, device, bell)
+}
+
+// startBroadcast taps Start Sharing once device offers its broadcast's
+// sheet, until ctx ends. A tap that fails leaves the watch waiting for its
+// person.
 func (x *Xenon) startBroadcast(ctx context.Context, device string) {
-	x.pressForTool(ctx, device, startSharing)
+	node, err := x.node()
+	if err != nil {
+		return
+	}
+	if x.waitUntil(ctx, func() bool { return node.StateOf(device).Offering }) == nil {
+		x.pressForTool(ctx, device, startSharing)
+	}
+}
+
+// waitUntil returns nil once ok holds, checking again at each change of the
+// network, or ctx's error once it ends first.
+func (x *Xenon) waitUntil(ctx context.Context, ok func() bool) error {
+	node, err := x.node()
+	if err != nil {
+		return err
+	}
+	for {
+		changed := node.Changed()
+		if ok() {
+			return nil
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 // tap is a finger, or an iPhone's pointer, down and up at x, y.

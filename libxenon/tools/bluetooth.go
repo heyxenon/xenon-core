@@ -3,13 +3,13 @@ package tools
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/heyxenon/xenon/libxenon/control"
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
@@ -110,8 +110,12 @@ func (d Device) bluetoothTap(ctx context.Context, _ *mcp.CallToolRequest, in blu
 	if err := d.press(ctx, in.Device, down); err != nil {
 		return nil, nil, err
 	}
-	time.Sleep(time.Duration(in.Seconds * float64(time.Second)))
-	return d.pressed(ctx, in.Device, up)
+	held := pause(ctx, time.Duration(in.Seconds*float64(time.Second)))
+	result, out, err := d.pressed(context.WithoutCancel(ctx), in.Device, up)
+	if held != nil {
+		return nil, nil, held
+	}
+	return result, out, err
 }
 
 func (d Device) bluetoothSwipe(ctx context.Context, _ *mcp.CallToolRequest, in bluetoothSwipeArgs) (*mcp.CallToolResult, any, error) {
@@ -136,7 +140,9 @@ func (d Device) pressed(ctx context.Context, device string, inputs ...control.In
 	if err := d.press(ctx, device, inputs...); err != nil {
 		return nil, nil, err
 	}
-	time.Sleep(settle)
+	if err := pause(ctx, settle); err != nil {
+		return nil, nil, err
+	}
 	picture, why := d.look(ctx, device)
 	return pictured(bluetoothDone{Device: device, Screen: why}, picture)
 }
@@ -175,9 +181,9 @@ func (d Device) paired(ctx context.Context, device string) error {
 		offline = p.Keyboard
 	}
 	if offline != "" {
-		return fmt.Errorf("%s's Bluetooth keyboard, %s, is offline.", device, offline)
+		return &words.Word{Key: "bluetooth.keyboard_offline", Args: words.Args{"device": device, "keyboard": offline}}
 	}
-	return fmt.Errorf("No Bluetooth keyboard is paired with %s. Ask the person to pair one in xenon's Devices on it.", device)
+	return &words.Word{Key: "bluetooth.no_keyboard", Args: words.Args{"device": device}}
 }
 
 // pairings lists the devices paired with a keyboard of the network, from
@@ -203,6 +209,16 @@ func (d Device) pairings(ctx context.Context) ([]pairing, error) {
 		}
 	}
 	return list, nil
+}
+
+// pause waits for wait, or returns ctx's error once it ends first.
+func pause(ctx context.Context, wait time.Duration) error {
+	select {
+	case <-time.After(wait):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // place turns a place from 0 to 1000 into control's 0 to 1.

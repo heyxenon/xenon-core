@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
 	"slices"
 
@@ -20,6 +19,7 @@ const (
 	pressPath  = "/press/"
 	pairPath   = "/pair/"
 	forgetPath = "/forget/"
+	ringPath   = "/ring/"
 )
 
 // Routes adds to routes what the other devices call on this one for control.
@@ -27,6 +27,7 @@ func (b *Buddy) Routes(routes *http.ServeMux) {
 	routes.HandleFunc("GET "+pressPath+"{target}", b.serve)
 	routes.HandleFunc("POST "+pairPath+"{target}", b.pair)
 	routes.HandleFunc("POST "+forgetPath+"{target}", b.forget)
+	routes.HandleFunc("POST "+ringPath+"{target}", b.ring)
 }
 
 // pair is the peers' POST /pair/{target}: a device asks this one to become
@@ -38,9 +39,7 @@ func (b *Buddy) pair(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	log.Printf("control: %s asks to pair with %s", network.Caller(r), r.PathValue("target"))
 	if err := b.Pair(r.Context(), r.PathValue("target"), name, ""); err != nil {
-		log.Printf("control: pairing with %s: %v", r.PathValue("target"), err)
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 	}
 }
@@ -49,6 +48,14 @@ func (b *Buddy) pair(w http.ResponseWriter, r *http.Request) {
 // being target's buddy.
 func (b *Buddy) forget(w http.ResponseWriter, r *http.Request) {
 	if err := b.Forget(r.Context(), r.PathValue("target"), ""); err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+	}
+}
+
+// ring is the peers' POST /ring/{target}: a device asks this one to ring the
+// doorbell it serves for target.
+func (b *Buddy) ring(w http.ResponseWriter, r *http.Request) {
+	if err := b.Ring(r.Context(), r.PathValue("target"), ""); err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 	}
 }

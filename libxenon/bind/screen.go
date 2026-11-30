@@ -2,8 +2,8 @@ package bind
 
 import (
 	"context"
-	"time"
 
+	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/screen"
 )
 
@@ -54,14 +54,15 @@ func (x *Xenon) watchScreen(ctx context.Context, device string, takeControl bool
 	if device != self {
 		x.send("watchOpened", map[string]any{"device": device, "control": takeControl})
 	}
-	if start != nil { // only if no broadcast runs, as its picture would show first
-		offered := time.AfterFunc(offerWait, func() { start(context.WithoutCancel(ctx)) })
-		defer offered.Stop()
+	if start != nil {
+		starting, stop := context.WithCancel(ctx)
+		defer stop() // a broadcast already running, or one its person starts, shows first
+		go start(starting)
 	}
 	if err := s.WatchShown(ctx, device, 0); err != nil {
 		return err
 	}
-	if device == self && start != nil {
+	if device == self && x.ownState().Platform == network.IOS {
 		return x.pressForTool(ctx, device, keys("home"))
 	}
 	if !takeControl {

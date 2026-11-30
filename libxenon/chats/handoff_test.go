@@ -407,7 +407,7 @@ func TestSendSaysWhyNothingAnswersHere(t *testing.T) {
 		Dir:      t.TempDir(),
 		Device:   func() string { return "mac" },
 		Agent:    func() (Agent, error) { return nil, why },
-		Wake:     func(context.Context, string) error { return nil },
+		Wake:     func(context.Context, string) {},
 		Answerer: func() string { return "" },
 		Tell:     func(string, any) {},
 	})

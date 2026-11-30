@@ -168,23 +168,26 @@ every press do, or to think, when the iPhone answers for it.
 
 ```
 watch iphone, or hand it a chat
-├─ xenon there doesn't answer (no link) ──► ring the doorbell ──► 2 s ──► tap its banner ──► answers within 15 s, or "may be locked"
-└─ watch asks for frames ──► xenon offers iOS's broadcast sheet itself
-   └─ no picture within 7 s ──► tap Start Sharing ──► the picture
+├─ xenon there doesn't answer (no link)
+│  ├─ a keyboard serves a doorbell ──► Ring ──► xenon, woken, shows a notification and answers the bell ──► tap its banner
+│  ├─ none does ──► the person opens xenon
+│  └─ then waits for xenon's link, or says it may be locked
+└─ watch asks for frames ──► xenon offers iOS's broadcast sheet ──► state "offering" ──► tap Start Sharing ──► the picture
 ```
 
-- **The doorbell** is a small Bluetooth LE service the keyboard serves beside its keys (`Doorbell.kt`
-  on Android). xenon on the iPhone stays subscribed to its bell (`Doorbell.swift`), and iOS wakes it
-  for every ring, even after ending it to free memory. The ring says `"<iphone> <keyboard>"`. Only
-  Android serves one: with a Linux or Windows keyboard, the person opens xenon.
-- **Woken,** xenon posts a time-sensitive notification, "pixel-10 wants to use this iPhone", since iOS
-  lets no app come to the front by itself. Its banner shows at the top, where the keyboard's pointer
-  taps it; opening xenon from it rejoins the network.
+- **The doorbell** is a small Bluetooth LE service an Android keyboard serves beside its keys
+  (`Doorbell.kt`), once it is someone's keyboard; its state says `doorbell`. Its bell reads as the
+  keyboard's address on the network, and xenon on the iPhone (`Doorbell.swift`) subscribes only to
+  its own keyboards'. iOS wakes xenon for every ring, even after ending it to free memory.
+- **Ring** (`Buddy.Ring`, `POST /ring/{target}` on another keyboard) takes no control. It says
+  `"<iphone> <keyboard>"` and returns once that iPhone writes its name back: its notification shows,
+  "pixel-10 wants to use this iPhone", as iOS lets no app come to the front by itself.
+- **Taps** go where iOS puts things on every iPhone: the banner at the top, Start Sharing just below
+  the middle of the sheet. The pointer needs AssistiveTouch on.
+- **Waits** follow the network (`Node.Changed`): xenon's link, its `offering` state. None is a timer.
 - **An iPhone watching itself,** for its own model's tools, has its own broadcast's frames, with no
   connection. Its keyboard then goes Home, so typing lands in other apps, not in xenon's chat, and the
-  broadcast keeps xenon running behind them.
-- Opening apps by Spotlight is gone: iOS 27 drops letters typed into it. The model goes Home and taps
-  the app's icon, which needs AssistiveTouch on for the pointer.
+  broadcast keeps xenon running behind them. The model opens apps by tapping their icons there.
 - Pressing asks no one: the device is the same person's, and the pairing was accepted on both.
 - None of them but `bluetooth_status` runs while the device the model runs on is locked.
 - Pressing takes control of the device through `Controller.Control`, as a person does, unless this

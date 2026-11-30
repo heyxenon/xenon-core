@@ -19,7 +19,8 @@ import (
 // Op is one thing the app's Bluetooth does to the device with Bluetooth name
 // Name, e.g. {"do":"send","name":"iPhone","reports":[{"id":1,"data":"AAAEAAAAAAA="}]}.
 // Do is pair (as Descriptor says), forget, link (connect as Descriptor says),
-// send, unlink, or ring (notify the doorbell's subscribers of Bell).
+// send, unlink, serve (open the doorbell, as Name, when unopened) or ring
+// (notify the doorbell's subscribers of Bell, until target answers).
 type Op struct {
 	Do         string   `json:"do"`
 	Name       string   `json:"name"`
@@ -81,9 +82,6 @@ func (b *Buddy) Press(target string, in Input) error {
 			return nil
 		}
 		return b.unlink(linked)
-	}
-	if in.Ring {
-		return b.ring(target)
 	}
 	if linked != target {
 		if err := b.link(linked, target); err != nil {
@@ -174,17 +172,6 @@ func (b *Buddy) unlink(linked string) error {
 	return errors.Join(sent, b.radio(Op{Do: "unlink", Name: name}))
 }
 
-// ring rings the doorbell this device serves beside its keyboard, saying
-// "<target> <this device>": every iPhone subscribed to it hears, and only
-// target answers, by waking xenon and asking its person to open it.
-func (b *Buddy) ring(target string) error {
-	name, err := b.bluetoothOf(target)
-	if err != nil {
-		return err
-	}
-	return b.radio(Op{Do: "ring", Name: name, Bell: target + " " + b.node.Name})
-}
-
 // send sends s's reports to target one at a time with its waits.
 func (b *Buddy) send(target string, s stroke) error {
 	name, err := b.bluetoothOf(target)
@@ -233,6 +220,23 @@ func (b *Buddy) Pair(ctx context.Context, device, bluetooth, via string) error {
 		return err
 	}
 	return b.paired(device, bluetooth)
+}
+
+// Ring rings the doorbell a buddy serves beside its keyboard: this device's,
+// or via's when it names another. It says "<target> <buddy>", and returns
+// once target's xenon, woken, answers that its notification shows. It takes
+// no control: nothing is pressed.
+func (b *Buddy) Ring(ctx context.Context, target, via string) error {
+	if via != "" && via != b.node.Name {
+		return answered(via, b.node.Call(ctx, via, "POST", ringPath+target, nil, nil))
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	name, err := b.bluetoothOf(target)
+	if err != nil {
+		return err
+	}
+	return b.radio(Op{Do: "ring", Name: name, Bell: target + " " + b.node.Name})
 }
 
 // Forget removes a buddy's pairing with device on the buddy's side: this
@@ -313,7 +317,8 @@ func (b *Buddy) unpaired(device string) error {
 }
 
 // publish tells the other devices whom this device is paired with, sorted
-// and nil when none.
+// and nil when none, and opens its doorbell, named by its address on the
+// network, for those that are iPhones to subscribe to.
 func (b *Buddy) publish() error {
 	var buddyFor []string
 	if err := b.db.Model(&pairing{}).Order("device").Pluck("device", &buddyFor).Error; err != nil {
@@ -323,5 +328,9 @@ func (b *Buddy) publish() error {
 		buddyFor = nil
 	}
 	b.node.SetState(func(s *network.State) { s.BuddyFor = buddyFor })
+	if buddyFor != nil && b.node.StateOf(b.node.Name).Doorbell {
+		// One that can't open now, as with Bluetooth off, makes the ring say why.
+		b.radio(Op{Do: "serve", Name: b.node.IP.String()})
+	}
 	return nil
 }

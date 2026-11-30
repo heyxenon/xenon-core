@@ -82,21 +82,35 @@ func (x *Xenon) keepToolControl(device string, tookIt bool) {
 	if !tookIt {
 		return
 	}
-	x.toolControls[device] = time.AfterFunc(toolIdle, func() { x.letGoForTools(device) })
+	x.toolControls[device] = time.AfterFunc(toolIdle, func() {
+		x.mu.Lock()
+		delete(x.toolControls, device)
+		controller := x.controller
+		x.mu.Unlock()
+		controller.Release(device)
+	})
 }
 
-// letGoForTools lets go of device now, when the tools took control of it.
-func (x *Xenon) letGoForTools(device string) {
-	x.mu.Lock()
-	idle := x.toolControls[device]
-	delete(x.toolControls, device)
-	controller := x.controller
-	x.mu.Unlock()
-	if idle == nil {
-		return
+// pressOnce presses inputs on device and lets go after, unless this device
+// controlled it already: whoever presses next takes control, as the model
+// on an iPhone it just woke does, through the same keyboard.
+func (x *Xenon) pressOnce(ctx context.Context, device string, inputs []control.Input) error {
+	_, controller, err := x.controlNow()
+	if err != nil {
+		return err
 	}
-	idle.Stop()
-	controller.Release(device)
+	if !controller.Controls(device) {
+		if err := controller.Control(ctx, device); err != nil {
+			return err
+		}
+		defer controller.Release(device)
+	}
+	for _, in := range inputs {
+		if err := controller.Press(ctx, device, in); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // controlNow is this device's buddy and controller, once it has joined the

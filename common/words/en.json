@@ -195,6 +195,7 @@
     "hover": "Hover",
     "keyboard": "Keyboard",
     "locked": "{device} didn't open xenon from its keyboard. It may be locked: ask the person to unlock it.",
+    "open_xenon": "Open xenon on {device}: none of its keyboards can wake it.",
     "needs_plugins": "Seeing screens needs GStreamer's H.264 plugins: gstreamer1.0-plugins-ugly and gstreamer1.0-libav.",
     "not_answering": "{device} isn't answering.",
     "not_shared": "{device} couldn't share its screen: {why}",
@@ -205,11 +206,18 @@
     "taking_control": "Taking control of {device}…"
   },
   "bluetooth": {
-    "cant_be_keyboard": "This computer can't be a Bluetooth keyboard.",
+    "allow_nearby": "Allow Nearby devices for xenon on this phone.",
+    "cant_be_keyboard": "This device can't be a Bluetooth keyboard.",
     "didnt_answer": "{device} didn't answer over Bluetooth.",
     "didnt_pair": "{device} didn't pair. On it, tap {computer} in Bluetooth settings.",
-    "forgotten": "{device} has forgotten this computer. Pair it again.",
-    "off": "Bluetooth is off."
+    "forgotten": "{device} has forgotten this device. Pair it again.",
+    "keyboard_offline": "{device}'s Bluetooth keyboard, {keyboard}, is offline.",
+    "no_answer": "xenon on {device} didn't answer its doorbell. It may be off, or out of reach.",
+    "no_keyboard": "No Bluetooth keyboard is paired with {device}. Ask the person to pair one in xenon's Devices on it.",
+    "not_listening": "xenon on {device} isn't listening for its doorbell. Open xenon there once.",
+    "off": "Bluetooth is off.",
+    "out_of_reach": "{device} is out of reach.",
+    "unpair_here": "Unpair {device} in this phone's Bluetooth settings."
   },
   "pair": {
     "how": "On {device}, tap this phone in Settings › Bluetooth, then Pair.",
