@@ -236,9 +236,9 @@ func (p *Plugins) Answer(ctx context.Context, a Answer) error {
 
 // trigger is what sets one run of a plugin off.
 type trigger struct {
-	Event   Event
-	Hop     int      // how many plugins in a row set it off
-	Asked   bool     // the person asked for this run
+	Event      Event
+	Hop        int  // how many plugins in a row set it off
+	Asked      bool // the person asked for this run
 	FromNotice bool // a signal from a run that a notice set off set it off
 }
 
