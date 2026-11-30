@@ -243,7 +243,8 @@ func (x *Xenon) Start() error {
 		}
 		return err
 	}
-	buddy, err := control.NewBuddy(node, pairingsDir(x.config.Dir), x.radio, x.press)
+	// Beside the network folder, not in it: a bond outlives leaving the network, which deletes that folder.
+	buddy, err := control.NewBuddy(node, filepath.Dir(x.config.Dir), x.radio, x.press)
 	if err != nil {
 		node.Close()
 		return err
