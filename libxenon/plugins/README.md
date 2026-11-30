@@ -1,14 +1,10 @@
 # Plugins
 
-Plugins listen to triggers and do something, either with AI or without AI.
-Each has its triggers, `when`; an action, code without AI or a prompt with
-AI; and the tools that action may use.
-
 A plugin is a small program that xenon writes for the person and keeps on one
-device. Something sets it off: a time, a notice from another app, the power,
-the screen locking, a place, Bluetooth, the person's Run, or the person
-answering the plugin's own notice. Then it does its
-work in one of two ways:
+device. It has triggers, `when`: a time, a notice from another app, the
+power, the screen locking, a place, Bluetooth, the person's Run, or the
+person answering the plugin's own notice. Then it acts through the tools it
+names, without AI or with it:
 
 - **Code**: JavaScript that acts only through the tools it names.
   ```js
@@ -32,8 +28,7 @@ work in one of two ways:
 - **Limits.** A schedule runs at most every 15 minutes. A thinking plugin
   runs at most once every 5 minutes, and anything that sets it off sooner is
   skipped. Each plugin runs one at a time. Code that runs 5 seconds without
-  calling a tool, or holds 16 MB more, stops, and a whole run stops after two
-  minutes.
+  calling a tool stops, and a whole run stops after two minutes.
 - **Guarded.** Either kind uses only the tools it lists. None may use
   `write_plugin`, `remove_plugin`, `bluetooth_pair`, `bluetooth_forget`,
   `share_screen`, `run_command` or `run_shortcut`, here or through
@@ -132,9 +127,11 @@ its buttons and reply box, and calls `plugin.answer` with its `plugin` and
 
 `Event` is `{"kind", …}`, with the fields in the table above, as the app
 hears them:
-- A notice also has its `key`, if the system gives one, so that an update to
-  the same notice doesn't set plugins off again, until it is removed.
+- A notice also has its `key`, if the system gives one. Go drops a notice it
+  heard already, so an update to it doesn't set plugins off again until it
+  is removed: the same key saying the same, or, without a key, the same app,
+  title and text.
 - A place event names the `plugin` whose circle the device crossed.
-- For power, the app sends `{"kind":"power","plugged","percent"}` whenever
-  either one changes, and Go works out the state.
+- For power, the app sends `{"kind":"power","plugged","percent"}` each time
+  it hears the power, repeats included, and Go works out what changed.
 - An app skips its own notices.

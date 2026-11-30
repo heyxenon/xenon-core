@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"runtime/metrics"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/adhocore/gronx"
@@ -19,7 +19,6 @@ import (
 const (
 	runMost      = 2 * time.Minute // how long a run of code may take, with the tools it calls
 	codeMost     = 5 * time.Second // how long its own code may run between those calls
-	heapMost     = 16 << 20        // how much more memory its code may hold
 	thinkSoonest = 5 * time.Minute // how often a plugin that thinks may run at most, since each run is a model's turn
 	low          = 15              // the battery's percent that counts as low
 )
@@ -65,7 +64,7 @@ func (p *Plugins) runDue(ctx context.Context, since, now time.Time) {
 	}
 	for _, plugin := range list {
 		if plugin.On && slices.ContainsFunc(plugin.When, func(t Trigger) bool { return t.At != "" && due(t.At, since.In(p.Zone), now) }) {
-			p.start(ctx, plugin, Event{"kind": "time"}, 0, false)
+			p.start(ctx, plugin, trigger{Event: Event{"kind": "time"}})
 		}
 	}
 }
@@ -83,7 +82,7 @@ func (p *Plugins) Heard(ctx context.Context, e Event) error {
 	case "power":
 		events = p.powerChanges(e)
 	case "notice", "notice_removed":
-		if p.again(e) {
+		if p.notices.again(e) {
 			return nil
 		}
 	}
@@ -91,11 +90,11 @@ func (p *Plugins) Heard(ctx context.Context, e Event) error {
 	if err != nil {
 		return err
 	}
-	hop := p.hopNow()
+	hop := p.chain.hopNow()
 	for _, plugin := range list {
 		for _, e := range events {
 			if target := e.text("plugin"); plugin.On && plugin.hears(e) && (target == "" || target == plugin.Name) {
-				p.start(ctx, plugin, e, hop, false)
+				p.start(ctx, plugin, trigger{Event: e, Hop: hop})
 			}
 		}
 	}
@@ -123,7 +122,11 @@ func (p *Plugins) powerChanges(e Event) []Event {
 	}
 	var events []Event
 	if was.plugged != now.plugged {
-		events = append(events, Event{"kind": "power", "state": map[bool]string{true: "plugged", false: "unplugged"}[now.plugged], "percent": now.percent})
+		state := "unplugged"
+		if now.plugged {
+			state = "plugged"
+		}
+		events = append(events, Event{"kind": "power", "state": state, "percent": now.percent})
 	}
 	if was.percent > low && now.percent <= low {
 		events = append(events, Event{"kind": "power", "state": "low", "percent": now.percent})
@@ -131,25 +134,32 @@ func (p *Plugins) powerChanges(e Event) []Event {
 	return events
 }
 
-// again reports whether e is a notice heard already, which Android tells
-// again as the notice is updated; once it is removed, it is new again.
-func (p *Plugins) again(e Event) bool {
+// seen remembers the notices heard, since a system may tell a notice again
+// as it updates; once it is removed, it is new again.
+type seen struct {
+	mu   sync.Mutex
+	said map[string]string // what each notice said, by its key
+}
+
+// again reports whether e is a notice heard already: the same key saying
+// the same, or, for a notice without a key, the same app, title and text.
+func (s *seen) again(e Event) bool {
+	text := e.text("app") + "\n" + e.text("title") + "\n" + e.text("text")
 	key := e.text("key")
 	if key == "" {
-		return false
+		key = text
 	}
-	text := e.said()
-	p.live.Lock()
-	defer p.live.Unlock()
-	if p.notices == nil || len(p.notices) > 500 {
-		p.notices = map[string]string{}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.said == nil || len(s.said) > 500 {
+		s.said = map[string]string{}
 	}
 	if e.kind() == "notice_removed" {
-		delete(p.notices, key)
+		delete(s.said, key)
 		return false
 	}
-	was, had := p.notices[key]
-	p.notices[key] = text
+	was, had := s.said[key]
+	s.said[key] = text
 	return had && was == text
 }
 
@@ -159,7 +169,7 @@ func (p *Plugins) RunNow(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	p.start(ctx, plugin, Event{"kind": "run"}, 0, true)
+	p.start(ctx, plugin, trigger{Event: Event{"kind": "run"}, Asked: true})
 	return nil
 }
 
@@ -178,43 +188,67 @@ func (p *Plugins) Answer(ctx context.Context, a Answer) error {
 		e["text"] = a.Text
 	}
 	if plugin.On && plugin.hears(e) {
-		p.start(ctx, plugin, e, 0, true)
+		p.start(ctx, plugin, trigger{Event: e, Asked: true})
 	}
 	return nil
 }
 
-// start runs plugin for e, which hop plugins in a row set off, unless it is
-// running already, or it thinks and ran less than thinkSoonest ago and the
-// person didn't ask. Past mostHop, it looks like a loop and doesn't run.
-func (p *Plugins) start(ctx context.Context, plugin Plugin, e Event, hop int, asked bool) {
-	if plugin.Prompt != "" && !asked && time.Since(plugin.Ran) < thinkSoonest {
+// trigger is what sets one run of a plugin off.
+type trigger struct {
+	Event Event
+	Hop   int  // how many plugins in a row set it off
+	Asked bool // the person asked for this run
+}
+
+// start runs plugin for t, if it may run and isn't running already.
+func (p *Plugins) start(ctx context.Context, plugin Plugin, t trigger) {
+	if !p.mayRun(plugin, t) || !p.claim(plugin.Name) {
 		return
 	}
-	if hop > mostHop {
-		why := fmt.Sprintf("Other plugins set it off %d times in a row, which looks like a loop.", hop)
-		p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = time.Now(), why })
-		return
-	}
-	p.live.Lock()
-	if p.running == nil {
-		p.running = map[string]bool{}
-	}
-	if p.running[plugin.Name] {
-		p.live.Unlock()
-		return
-	}
-	p.running[plugin.Name] = true
-	p.live.Unlock()
 	go func() {
+		defer p.release(plugin.Name)
 		problem := ""
-		if err := p.runOnce(ctx, plugin, e, limitsOf(plugin, e, hop)); err != nil {
+		if err := p.runOnce(ctx, plugin, t.Event, limitsOf(plugin, t.Event, t.Hop)); err != nil {
 			problem = err.Error()
 		}
 		p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = time.Now(), problem })
-		p.live.Lock()
-		delete(p.running, plugin.Name)
-		p.live.Unlock()
 	}()
+}
+
+// mayRun reports whether plugin may run for t. A plugin that thinks runs
+// at most every thinkSoonest unless the person asks, and past mostHop
+// plugins in a row a run looks like a loop and doesn't happen.
+func (p *Plugins) mayRun(plugin Plugin, t trigger) bool {
+	if plugin.Prompt != "" && !t.Asked && time.Since(plugin.Ran) < thinkSoonest {
+		return false
+	}
+	if t.Hop > mostHop {
+		why := fmt.Sprintf("Other plugins set it off %d times in a row, which looks like a loop.", t.Hop)
+		p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = time.Now(), why })
+		return false
+	}
+	return true
+}
+
+// claim marks a plugin as running, and reports false if it already was.
+func (p *Plugins) claim(name string) bool {
+	p.live.Lock()
+	defer p.live.Unlock()
+	if p.running == nil {
+		p.running = map[string]bool{}
+	}
+	if p.running[name] {
+		return false
+	}
+	p.running[name] = true
+	return true
+}
+
+// release marks a plugin as no longer running.
+func (p *Plugins) release(name string) {
+	p.live.Lock()
+	delete(p.running, name)
+	p.live.Unlock()
 }
 
 // runOnce runs a plugin's code, or has the model think about its prompt.
@@ -254,7 +288,6 @@ func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) err
 	defer stop()
 	slow := time.AfterFunc(codeMost, func() { vm.Interrupt("Its code ran 5 seconds without a break, so it stopped.") })
 	defer slow.Stop()
-	defer watchHeap(vm)()
 	call := func(tool string, args map[string]any) any {
 		slow.Stop()
 		defer slow.Reset(codeMost)
@@ -280,7 +313,7 @@ func (p *Plugins) callFor(ctx context.Context, session *mcp.ClientSession, l lim
 	if err := l.check(tool, args); err != nil {
 		return nil, err
 	}
-	p.acted(l.Hop)
+	p.chain.acted(l.Hop)
 	if tool == "notify" {
 		return p.notifyFor(l.Plugin, args)
 	}
@@ -306,39 +339,6 @@ func callTool(ctx context.Context, session *mcp.ClientSession, tool string, args
 		return result.StructuredContent, nil
 	}
 	return strings.Join(text, "\n"), nil
-}
-
-// watchHeap stops vm once the process holds heapMost more than when it
-// started, until the returned func is called.
-// ponytail: Go measures the whole process, so a busy device can stop a
-// plugin early; a heap per run needs an engine that counts its own.
-func watchHeap(vm *goja.Runtime) (stop func()) {
-	from, done := liveHeap(), make(chan struct{})
-	go func() {
-		tick := time.NewTicker(100 * time.Millisecond)
-		defer tick.Stop()
-		for {
-			select {
-			case <-done:
-				return
-			case <-tick.C:
-				if now := liveHeap(); now > from && now-from > heapMost {
-					vm.Interrupt("Its code used more than 16 MB, so it stopped.")
-					return
-				}
-			}
-		}
-	}()
-	return func() { close(done) }
-}
-
-func liveHeap() uint64 {
-	sample := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
-	metrics.Read(sample)
-	if sample[0].Value.Kind() != metrics.KindUint64 {
-		return 0
-	}
-	return sample[0].Value.Uint64()
 }
 
 // plainError is what went wrong in a run, without goja's stack.

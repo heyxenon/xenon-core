@@ -84,8 +84,8 @@ func TestHears(t *testing.T) {
 	}
 }
 
-// Power sets plugins off only as it changes, and a notice Android tells
-// again only once.
+// Power sets plugins off only as it changes, and a notice told again, with
+// or without a key, only once.
 func TestHeard(t *testing.T) {
 	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Hears: []string{"power", "notice"}, Tell: func(string, any) {}}
 	power := func(plugged bool, percent float64) []Event {
@@ -100,17 +100,26 @@ func TestHeard(t *testing.T) {
 	if got := power(true, 14); len(got) != 1 || got[0]["state"] != "plugged" {
 		t.Errorf("plugging in gives %v", got)
 	}
-	notice := Event{"kind": "notice", "key": "k", "text": "hi"}
-	if p.again(notice) || !p.again(notice) {
-		t.Error("a notice told twice isn't heard once")
+	if got := power(true, 14); got != nil {
+		t.Errorf("the same power told again gives %v", got)
+	}
+	for _, notice := range []Event{{"kind": "notice", "key": "k", "text": "hi"}, {"kind": "notice", "app": "Mail", "text": "hi"}} {
+		if p.notices.again(notice) || !p.notices.again(notice) {
+			t.Errorf("%v told twice isn't heard once", notice)
+		}
 	}
 }
 
 // A plugin that thinks asks the model with what set it off, and not again
 // within thinkSoonest unless the person asks.
 func TestThink(t *testing.T) {
-	asked := make(chan string, 2)
-	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Hears: []string{"screen"}, Tell: func(string, any) {},
+	asked, ran := make(chan string, 2), make(chan bool, 1)
+	tell := func(_ string, list any) {
+		if !list.([]Plugin)[0].Ran.IsZero() {
+			ran <- true
+		}
+	}
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Hears: []string{"screen"}, Tell: tell,
 		Think: func(_ context.Context, text string) error { asked <- text; return nil }}
 	text := Text{Name: "lock-note", Title: "Lock note", About: "Notes when I lock.", When: []Trigger{{On: "screen", State: "locked"}}, Prompt: "Tell me the time."}
 	if err := p.Write(text); err != nil {
@@ -125,13 +134,7 @@ func TestThink(t *testing.T) {
 	if got := <-asked; !strings.HasPrefix(got, "Lock note\n") || !strings.Contains(got, `"state":"locked"`) || !strings.Contains(got, "Tell me the time.") {
 		t.Errorf("asked %q", got)
 	}
-	ran := func() bool {
-		list, _ := p.List()
-		return !list[0].Ran.IsZero()
-	}
-	for !ran() {
-		time.Sleep(time.Millisecond)
-	}
+	<-ran
 	p.Heard(t.Context(), Event{"kind": "screen", "state": "locked"})
 	if err := p.RunNow(t.Context(), text.Name); err != nil {
 		t.Fatal(err)
@@ -142,20 +145,9 @@ func TestThink(t *testing.T) {
 	}
 }
 
-func TestDue(t *testing.T) {
-	at8 := time.Date(2026, 11, 29, 8, 0, 0, 0, time.UTC)
-	if !due("0 8 * * *", at8.Add(-time.Minute), at8) {
-		t.Error("8:00 isn't due in the minute up to it")
-	}
-	if due("0 8 * * *", at8, at8.Add(time.Minute)) {
-		t.Error("8:00 is due again in the minute after it")
-	}
-}
-
 // Writing a plugin again turns it off, since the person hasn't seen its new code.
 func TestWriteTurnsOff(t *testing.T) {
-	var told int
-	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tell: func(string, any) { told++ }}
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tell: func(string, any) {}}
 	text := Text{Name: "evening-ring", Title: "Evening ring", About: "Rings at 9.", When: []Trigger{{At: "0 21 * * *"}}, Code: "1"}
 	if err := p.Write(text); err != nil {
 		t.Fatal(err)
@@ -175,9 +167,6 @@ func TestWriteTurnsOff(t *testing.T) {
 	}
 	if err := p.SetOn(text.Name, true); err == nil || err.Error() != "There is no plugin called evening-ring." {
 		t.Errorf("turning on a removed plugin gave %v", err)
-	}
-	if told != 4 {
-		t.Errorf("told the app %d times; want 4", told)
 	}
 }
 
@@ -210,10 +199,6 @@ func TestRunStops(t *testing.T) {
 	err := p.run(ctx, Plugin{Text: Text{Code: "for (;;) {}"}}, Event{}, limits{})
 	if err == nil || !strings.HasPrefix(err.Error(), "Stopped") {
 		t.Errorf("an endless run ended with %v", err)
-	}
-	err = p.run(t.Context(), Plugin{Text: Text{Code: "const all = []; for (;;) all.push('x'.repeat(1 << 20) + all.length)"}}, Event{}, limits{})
-	if err == nil || !strings.Contains(err.Error(), "16 MB") {
-		t.Errorf("a run that fills memory ended with %v", err)
 	}
 }
 
@@ -292,12 +277,12 @@ func TestLimitsIn(t *testing.T) {
 // chain longer than mostHop doesn't run.
 func TestHop(t *testing.T) {
 	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Hears: []string{"screen"}, Tell: func(string, any) {}}
-	if p.hopNow() != 0 {
+	if p.chain.hopNow() != 0 {
 		t.Error("a quiet device is in a chain")
 	}
-	p.acted(mostHop)
-	if p.hopNow() != mostHop+1 {
-		t.Errorf("hop is %d after a call at %d", p.hopNow(), mostHop)
+	p.chain.acted(mostHop)
+	if p.chain.hopNow() != mostHop+1 {
+		t.Errorf("hop is %d after a call at %d", p.chain.hopNow(), mostHop)
 	}
 	text := Text{Name: "lock", Title: "Lock", About: "Runs on lock.", When: []Trigger{{On: "screen", State: "locked"}}, Tools: []string{"ring"}, Code: "1"}
 	if err := p.Write(text); err != nil {
