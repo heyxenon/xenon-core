@@ -122,18 +122,19 @@ The tool `signal` sends `{name, device?, text?}` to a device's plugins, this
 one's when `device` is left out; code has `xenon.signal(name, {device?,
 text?})` for the same, and lists `signal` among its tools. A signal from a
 plugin counts as one more in its chain, on whichever device hears it, so
-plugins that signal each other stop after 3. A signal from a run that a
-notice set off keeps that notice's words private, so the plugins it sets off
-can't send them to another device either. A plugin that thinks on another
-device's model signals its own device when it names none. `from` is the
-device that sent it, or what on this one did, which the app says as a Word,
-as JSON, when it has no name of its own:
-- **iPhone and Mac:** the Shortcuts action Tell xenon, with a name and text.
+plugins that signal each other stop after 3. A run that a notice set off
+signals only its own device, and the runs its signal sets off keep to that
+device too, so what the notice said stays there. `signal` isn't reached
+through `use_device`, since it takes a device itself. A plugin that thinks
+on another device's model signals its own device when it names none.
+`from` is the device that sent it, or what on this one did:
+- **iPhone and Mac:** the Shortcuts action Tell xenon, with a name and
+  text, from `shortcut`.
 - **Android:** another app's broadcast `dev.xenon.SIGNAL` with the extras
-  `name` and `text`, from `plugins.another_app` when Android doesn't name
-  the sender.
+  `name` and `text`, from that app's package when Android names it, or
+  else `app`.
 - **Linux and Windows:** `Xenon.Desktop signal <name> [text]`, from
-  `plugins.command_line`.
+  `command_line`.
 
 `list_triggers` lists, for each of the person's devices, its `triggers`
 (`at` aside) and its tools, so the model can plan a plugin across devices.
@@ -151,7 +152,7 @@ Each device tells its `hears` in its state.
 | `plugins.everywhere` | `{}` | `{"paused","devices":[{"device","online","plugins","problem"?}],"problem"?}`, this device first; an away device lists none, a device's `problem`, a Word, says why one online listed none, and the outer `problem`, a Word, says the other devices couldn't be known |
 | `plugins.pause` | `{"on"}` | `{}`; Pause all, on every device. Only the person's Run now runs while it is on |
 | `plugin.runs` | `{"device"?,"name"}` | `[Ran]`, newest first |
-| `plugin.signal` | `{"name","text"?,"from"}` | `{}`; a signal from a Shortcut, another app or the command line on this device; `from` is its name, or a Word as JSON |
+| `plugin.signal` | `{"name","text"?,"from"}` | `{}`; a signal from a Shortcut, another app or the command line on this device, `from` as above |
 | `plugin.answer` | `{"plugin","button"?,"text"?}` | `{}`; the person's answer to a notice, which waits if the plugin is running |
 
 The app also answers the call `ask`, a "tool" event that isn't a tool, as

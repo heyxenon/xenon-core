@@ -53,8 +53,8 @@ func (x *Xenon) pluginCall(name string) func(args string) (string, error) {
 		})
 	case "plugin.answer": // e.g. {"plugin":"drink-water","button":"Done"}
 		return with(func(a plugins.Answer) error { return p.Answer(ctx, a) })
-	case "plugin.signal": // e.g. {"name":"leaving-home","text":"…","from":"{\"word\":\"plugins.command_line\"}"}, from this device
-		return with(func(s plugins.Signal) error { s.Hop = 0; return p.Hear(ctx, s) })
+	case "plugin.signal": // e.g. {"name":"leaving-home","text":"…","from":"shortcut"}, from this device
+		return with(func(a signalArgs) error { return p.Hear(ctx, plugins.Signal{Name: a.Name, Text: a.Text, From: a.From}) })
 	case "plugin.event": // e.g. {"kind":"screen","state":"locked"}
 		return with(func(e plugins.Event) error { return p.Heard(ctx, e) })
 	}
@@ -65,6 +65,12 @@ type pluginArgs struct {
 	Device string // "" or this device's name for this one
 	Name   string
 	On     bool
+}
+
+// signalArgs is a signal from something on this device: shortcut, app, an
+// app's package or command_line, as From says.
+type signalArgs struct {
+	Name, Text, From string
 }
 
 func (a pluginArgs) path(rest string) string { return "/plugins/" + url.PathEscape(a.Name) + rest }

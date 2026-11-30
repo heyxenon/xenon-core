@@ -51,6 +51,8 @@ func (l limits) check(tool string, args map[string]any) error {
 		return fmt.Errorf("%s isn't one of the tools %s may use.", tool, l.Title)
 	case tool != "use_device":
 		return nil
+	case inner == "signal":
+		return fmt.Errorf("signal takes a device itself, so %s calls it directly.", l.Title)
 	case l.FromNotice:
 		return fmt.Errorf("%s was set off by a notice, so it doesn't use another device, and what the notice said stays on this one.", l.Title)
 	case slices.Contains(never, inner):
