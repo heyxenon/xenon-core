@@ -191,7 +191,9 @@ The event `plugins` carries the same list whenever it changes, including
 after each run. The event `notify` is a notice to show:
 `{"id","plugin"?,"title","text","buttons"?,"reply"?}`. The app shows it with
 its buttons and reply box, and calls `plugin.answer` with its `plugin` and
-`id` once the person answers.
+`id` once the person answers, even with no `plugin`: a drafted reply's
+notice has none, and its Send still goes to Go. Labels and text may be
+Words, as JSON, such as that Send.
 
 `Event` is `{"kind", …}`, with the fields in the table above, as the app
 hears them:

@@ -209,8 +209,8 @@ func (p *Plugins) RunNow(ctx context.Context, name string) error {
 // Answer sets off the reply trigger of the plugin whose notice the person
 // answered, even within thinkSoonest, since the person asked.
 func (p *Plugins) Answer(ctx context.Context, a Answer) error {
-	if drafted, err := p.sendDraft(ctx, a); drafted {
-		return err
+	if drafted, err := p.sendDraft(ctx, a); drafted || a.Plugin == "" {
+		return err // a notice from a chat is nobody's to hear
 	}
 	plugin, err := p.Get(a.Plugin)
 	if err != nil {
