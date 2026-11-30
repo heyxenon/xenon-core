@@ -22,7 +22,7 @@ type Config struct {
 	StandardWindow  int     `json:"standardWindow"`  // and one up to this window, only StandardTools
 	// LocalModels are the models xenon offers to run on the device, from a
 	// small phone up to a computer with a graphics card.
-	LocalModels []catwalk.Model `json:"localModels"`
+	LocalModels []LocalModel `json:"localModels"`
 
 	Chats          session.Service    `json:"-"` // where the chats are kept
 	Zone           *time.Location     `json:"-"` // Go's local zone is UTC on mobile
@@ -43,6 +43,14 @@ func (c Config) toolsFor(window int) []string {
 		return c.StandardTools
 	}
 	return nil
+}
+
+// LocalModel is a model xenon offers to run on the device, with what the
+// Model page says of it.
+type LocalModel struct {
+	catwalk.Model
+	Size  int64  `json:"size"`  // the bytes it downloads
+	About string `json:"about"` // what it's good for, e.g. "Fastest, text only"
 }
 
 // Model is a catwalk provider and model, e.g. anthropic and claude-opus-5-5,

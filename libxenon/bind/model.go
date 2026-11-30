@@ -5,8 +5,6 @@ import (
 	"errors"
 	"slices"
 
-	"charm.land/catwalk/v3/pkg/catwalk"
-
 	"github.com/heyxenon/xenon/libxenon/chats"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
@@ -28,8 +26,19 @@ func (x *Xenon) models() (string, error) {
 		}
 		providers = append(providers, thinking.AccountProvider(a.Provider, offered))
 	}
-	providers = append(providers, catwalk.Provider{ID: local.Provider, Models: x.thinking.LocalModels})
-	return reply(providers, nil)
+	list := make([]any, 0, len(providers)+1)
+	for _, p := range providers {
+		list = append(list, p)
+	}
+	return reply(append(list, offeredHere{ID: local.Provider, Models: x.thinking.LocalModels}), nil)
+}
+
+// offeredHere lists the models xenon offers to run on this device as a
+// provider, with the size and use catwalk's Model has no room for.
+type offeredHere struct {
+	ID     string                `json:"id"`
+	Name   string                `json:"name"`
+	Models []thinking.LocalModel `json:"models"`
 }
 
 // whoAnswers is who answers the chats this device would answer itself: the

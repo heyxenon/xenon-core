@@ -30,6 +30,9 @@ type source struct {
 	InUse    bool   `json:"inUse"`
 
 	Downloaded int `json:"downloaded,omitempty"` // the percent of a local model downloaded, while it starts
+	// NotDownloaded is a model xenon offers, in use but not downloaded yet,
+	// which the page shows with the models to download.
+	NotDownloaded bool `json:"notDownloaded,omitempty"`
 }
 
 // have is what this device has to answer with.
@@ -76,10 +79,11 @@ func sourcesOf(h have, use using) []source {
 	if use.model.Provider == local.Provider {
 		kind = "local"
 	}
+	offered := kind == "local" && slices.ContainsFunc(h.local, func(m catwalk.Model) bool { return m.ID == use.model.Name })
 	return append(list, source{
 		ID: kind + ":" + use.model.Name, Kind: kind, Provider: use.model.Provider,
 		Name: modelName(use.model.Provider, use.model.Name, h.local), Model: use.model.Name,
-		State: use.state, Why: use.why, InUse: true, Downloaded: use.downloaded,
+		State: use.state, Why: use.why, InUse: true, Downloaded: use.downloaded, NotDownloaded: offered,
 	})
 }
 
@@ -132,7 +136,9 @@ func (x *Xenon) have() have {
 			h.keyed = append(h.keyed, p)
 		}
 	}
-	h.local = x.thinking.LocalModels
+	for _, m := range x.thinking.LocalModels {
+		h.local = append(h.local, m.Model)
+	}
 	for _, m := range h.local {
 		if _, err := os.Stat(local.Folder(x.dir, m.ID)); err == nil {
 			h.downloaded = append(h.downloaded, m)

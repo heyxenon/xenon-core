@@ -50,7 +50,7 @@ func TestSourcesOf(t *testing.T) {
 	}, {
 		name: "a model on this device, downloading",
 		use:  using{model: thinking.Model{Provider: "local", Name: "stand-in:Q4_0"}, state: "starting", downloaded: 37},
-		want: []source{chatgpt, anthropic, {ID: "local:stand-in:Q4_0", Kind: "local", Provider: "local", Name: "Stand-in", Model: "stand-in:Q4_0", State: "starting", InUse: true, Downloaded: 37}},
+		want: []source{chatgpt, anthropic, {ID: "local:stand-in:Q4_0", Kind: "local", Provider: "local", Name: "Stand-in", Model: "stand-in:Q4_0", State: "starting", InUse: true, Downloaded: 37, NotDownloaded: true}},
 	}} {
 		if c.have == nil {
 			c.have = &h

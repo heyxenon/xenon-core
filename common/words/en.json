@@ -22,7 +22,6 @@
     "leave": "Leave",
     "not_now": "Not now",
     "on": "On",
-    "or": "or",
     "open_settings": "Open settings",
     "quit": "Quit",
     "save": "Save",
@@ -50,7 +49,6 @@
   },
   "account": {
     "cancelled": "{provider} sign-in was cancelled.",
-    "continue_with": "Continue with {provider}",
     "couldnt_keep": "xenon couldn't keep the {provider} sign-in on this device: {why}",
     "didnt_finish": "{provider} didn't finish signing in: {why}",
     "models_failed": "Couldn't get your {provider} models.",
@@ -70,7 +68,8 @@
     "unknown": "There is no account provider named {provider}.",
     "use": "Use {provider}",
     "use_plan": "Use your {provider} plan. No API key needed.",
-    "waiting_for": "Waiting for {provider}…"
+    "waiting_for": "Waiting for {provider}…",
+    "sign_in_with": "Sign in with {provider}"
   },
   "start": {
     "cloud_line": "A cloud service sees what you ask and what xenon reads.",
@@ -309,7 +308,6 @@
     "who_answers": "Who answers",
     "runs_on": "Runs on",
     "answers": "{device} answers",
-    "add": "Add",
     "add_model": "Add a model",
     "another_device": "Another device",
     "closed_for_memory": "The system closed the model to free memory. If it happens again, pick a smaller model.",
@@ -330,7 +328,15 @@
     "didnt_start": "The model didn't start: {why}",
     "on_this_computer": "On this computer",
     "download": "Download a model",
-    "local_about": "Runs here, so nothing leaves your devices. Downloads once."
+    "local_about": "Runs here, so nothing leaves your devices. Downloads once.",
+    "your_models": "Your models",
+    "none_yet": "No models yet. Add one below.",
+    "use_key": "Use an API key",
+    "account_of": "{provider} account",
+    "key_of": "{provider} key",
+    "with_size": "{what} · {size}",
+    "downloading_short": "Downloading… {percent}%",
+    "download_named": "Download {model}"
   },
   "chat": {
     "actions": "Rename or delete",

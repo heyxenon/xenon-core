@@ -45,7 +45,6 @@
         "waiting": "Esperando al navegador…"
     },
     "account": {
-        "continue_with": "Continuar con {provider}",
         "not_web_address": "Eso no es una dirección web.",
         "sign_in_failed": "No se completó el inicio de sesión con {provider}.",
         "sign_in_on_phone": "Inicia sesión en tu celular.",
@@ -53,7 +52,8 @@
         "signed_in": "Sesión iniciada en {provider} como {email}",
         "use": "Usar {provider}",
         "use_plan": "Usa tu plan de {provider}. No necesitas una clave de API.",
-        "waiting_for": "Esperando a {provider}…"
+        "waiting_for": "Esperando a {provider}…",
+        "sign_in_with": "Iniciar sesión con {provider}"
     },
     "start": {
         "cloud_line": "xenon piensa con un servicio en la nube o con un modelo en tus dispositivos. Un servicio en la nube recibe lo que pides y lo que xenon lee para responder.",
@@ -283,7 +283,15 @@
         "didnt_start": "El modelo no arrancó: {why}",
         "on_this_computer": "En esta computadora",
         "download": "Descargar un modelo",
-        "local_about": "Se ejecuta aquí, así que nada sale de tus dispositivos. Se descarga una vez."
+        "local_about": "Se ejecuta aquí, así que nada sale de tus dispositivos. Se descarga una vez.",
+        "your_models": "Tus modelos",
+        "none_yet": "Todavía no hay modelos. Agrega uno abajo.",
+        "use_key": "Usar una clave de API",
+        "account_of": "Cuenta de {provider}",
+        "key_of": "Clave de {provider}",
+        "with_size": "{what} · {size}",
+        "downloading_short": "Descargando… {percent} %",
+        "download_named": "Descargar {model}"
     },
     "chat": {
         "actions": "Cambiar nombre o eliminar",

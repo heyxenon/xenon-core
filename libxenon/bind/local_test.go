@@ -340,7 +340,7 @@ func TestChoosingModels(t *testing.T) {
 // folder, are refused or left alone.
 func TestRemovingALocalModel(t *testing.T) {
 	x, _, dir := onThisDevice(t)
-	x.thinking.LocalModels = []catwalk.Model{{ID: "stand-in:Q4_0", Name: "Stand-in"}, {ID: "stand-in:Q8_0", Name: "Stand-in 8"}}
+	x.thinking.LocalModels = []thinking.LocalModel{{Model: catwalk.Model{ID: "stand-in:Q4_0", Name: "Stand-in"}}, {Model: catwalk.Model{ID: "stand-in:Q8_0", Name: "Stand-in 8"}}}
 	listed := func() (ids []string) {
 		for _, s := range x.sourceList() {
 			ids = append(ids, s.ID)
