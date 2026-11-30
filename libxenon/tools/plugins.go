@@ -45,8 +45,8 @@ func (d Device) timeKeeper(ctx context.Context) string {
 	}
 	keeper, best := "", 0
 	for _, p := range peers {
-		if p.Online && keepsTime(p.State.Platform) > best {
-			keeper, best = p.Name, keepsTime(p.State.Platform)
+		if rank := keepsTime(p.State.Platform); p.Online && rank > best {
+			keeper, best = p.Name, rank
 		}
 	}
 	return keeper

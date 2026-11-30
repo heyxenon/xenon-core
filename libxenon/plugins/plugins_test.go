@@ -23,6 +23,9 @@ import (
 var morning = time.Date(2026, 11, 29, 7, 30, 0, 0, time.UTC)
 
 func TestCheck(t *testing.T) {
+	if (Text{}).OnlySchedules() || !(Text{When: []Trigger{{At: "0 8 * * *"}}}).OnlySchedules() {
+		t.Error("a plugin with no schedule keeps only schedules, or one with only a schedule doesn't")
+	}
 	ok := Text{Name: "evening-ring", Title: "Evening ring", About: "Rings at 9.", When: []Trigger{{At: "0 21 * * *"}}, Code: "1"}
 	if err := check(ok, morning, nil); err != nil {
 		t.Fatal(err)

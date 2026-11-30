@@ -196,10 +196,11 @@ The event `plugins.next` is `{"at"}`, when the next schedule of a plugin
 that is on comes, as RFC 3339, or `null` when none does. It comes when Go
 starts, so an alarm left from before is dropped, and whenever it changes.
 
-`Plugin` is `{"name","title","about","when","tools"?,"code"?,"prompt"?,"on","ran"?,"problem"?}`.
+`Plugin` is `{"name","title","about","when","tools"?,"code"?,"prompt"?,"on","onSince"?,"ran"?,"problem"?}`.
 - `when` is the list above. An app watches the circle of each place
   plugin that is on.
-- `ran` is when it last ran, as RFC 3339.
+- `onSince` is when it was last turned on, and `ran` when it last ran, as
+  RFC 3339.
 - `problem` is why its last run failed: a Word, as JSON, when xenon
   stopped it, or the plain text its code threw.
 

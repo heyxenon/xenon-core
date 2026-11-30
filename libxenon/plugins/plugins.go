@@ -41,7 +41,7 @@ type Text struct {
 // OnlySchedules reports whether t is set off only by schedules, so it can
 // run on any device that keeps time.
 func (t Text) OnlySchedules() bool {
-	return !slices.ContainsFunc(t.When, func(trigger Trigger) bool { return trigger.At == "" })
+	return len(t.When) > 0 && !slices.ContainsFunc(t.When, func(trigger Trigger) bool { return trigger.At == "" })
 }
 
 // hears reports whether e sets plugin off.
@@ -53,6 +53,7 @@ func (plugin Plugin) hears(e Event) bool {
 type Plugin struct {
 	Text
 	On      bool      `json:"on"`
+	OnSince time.Time `json:"onSince,omitzero"` // when it was last turned on
 	Ran     time.Time `json:"ran,omitzero"`
 	Problem string    `json:"problem,omitempty"` // why its last run failed
 }
@@ -145,7 +146,12 @@ func (p *Plugins) Get(name string) (Plugin, error) {
 
 // SetOn turns a plugin on or off.
 func (p *Plugins) SetOn(name string, on bool) error {
-	return p.change(name, func(plugin *Plugin) { plugin.On = on })
+	return p.change(name, func(plugin *Plugin) {
+		if on && !plugin.On {
+			plugin.OnSince = time.Now()
+		}
+		plugin.On = on
+	})
 }
 
 // Remove removes a plugin, with what it stored and its runs.

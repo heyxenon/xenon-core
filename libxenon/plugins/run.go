@@ -65,7 +65,8 @@ func (p *Plugins) Run(ctx context.Context) {
 
 // Due starts each plugin that is on and came due since Due last looked,
 // or, right after Go starts, since the plugin last ran, so a schedule Go
-// slept through still runs, late, and none runs twice. It tells the app
+// slept through still runs, late, and none runs twice. Nothing it missed
+// while it was off runs. It tells the app
 // when the next is due.
 func (p *Plugins) Due(ctx context.Context) {
 	now := time.Now().In(p.Zone)
@@ -78,10 +79,7 @@ func (p *Plugins) Due(ctx context.Context) {
 	p.looked = now
 	p.live.Unlock()
 	for _, plugin := range list {
-		since := looked
-		if plugin.Ran.After(since) {
-			since = plugin.Ran
-		}
+		since := latest(looked, plugin.Ran, plugin.OnSince)
 		if since.IsZero() {
 			continue // never ran, and Go just started: nothing was missed
 		}
@@ -90,6 +88,17 @@ func (p *Plugins) Due(ctx context.Context) {
 		}
 	}
 	p.tellNext(list, now)
+}
+
+// latest is the latest of times.
+func latest(times ...time.Time) time.Time {
+	var last time.Time
+	for _, t := range times {
+		if t.After(last) {
+			last = t
+		}
+	}
+	return last
 }
 
 // nextTick is the first time after from that one of plugin's schedules
