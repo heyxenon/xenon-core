@@ -28,7 +28,6 @@ type limits struct {
 	Tools   []string `json:"tools"`
 	Private []string `json:"private,omitempty"` // what the notice that set it off said, which never leaves this device
 	Hop     int      `json:"hop"`               // how many plugins in a row set this run off
-	Draft   string   `json:"draft,omitempty"`   // the notice whose reply its notify drafts, for xenon.ask
 }
 
 func limitsOf(plugin Plugin, e Event, hop int) limits {
@@ -119,11 +118,7 @@ func (p *Plugins) Guard(said, tool string, args map[string]any) (map[string]any,
 func (p *Plugins) callOwn(ctx context.Context, l limits, tool string, args map[string]any) (answer map[string]any, ok bool, err error) {
 	switch tool {
 	case "notify":
-		if l.Draft != "" {
-			answer, err = p.draftFor(l, args)
-		} else {
-			answer, err = p.notifyFor(l.Plugin, args)
-		}
+		answer, err = p.notifyFor(l.Plugin, args)
 		return answer, true, err
 	case "signal":
 		return nil, true, p.signalFor(ctx, l, args)

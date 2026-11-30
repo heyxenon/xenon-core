@@ -121,16 +121,6 @@ written in it, since another app's notice is anyone's words. Its message
 ends with its limits, inside `<plugin-limits>`, and each tool call of the
 turn is checked against them, on whichever device's model answers it.
 
-## Asking the model from code
-
-Code can have the model think with `xenon.ask(text, {see?: "notice", then?:
-"reply"})`, which answers `{"asked": true}` at once. The model answers in a
-turn of its own that may use only `notify`, so its answer comes as one
-notice. With `see: "notice"` it also sees the notice that set the plugin off;
-with `then: "reply"` it drafts a reply to that notice, which xenon shows as a
-notice with Send and sends with `act_on_notice` only when the person taps
-it. The plugin lists `notify`, and `act_on_notice` to reply.
-
 ## Signals
 
 The tool `signal` sends `{name, device?, text?}` to a device's plugins, this
@@ -191,9 +181,8 @@ The event `plugins` carries the same list whenever it changes, including
 after each run. The event `notify` is a notice to show:
 `{"id","plugin"?,"title","text","buttons"?,"reply"?}`. The app shows it with
 its buttons and reply box, and calls `plugin.answer` with its `plugin` and
-`id` once the person answers, even with no `plugin`: a drafted reply's
-notice has none, and its Send still goes to Go. Labels and text may be
-Words, as JSON, such as that Send.
+`id` once the person answers; Go takes an answer with no `plugin`, to a
+chat's notice, quietly.
 
 `Event` is `{"kind", …}`, with the fields in the table above, as the app
 hears them:
