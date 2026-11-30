@@ -26,6 +26,7 @@ func (x *Xenon) models() (string, error) {
 		}
 		providers = append(providers, thinking.AccountProvider(a.Provider, offered))
 	}
+	// []any, as the models offered here carry more than catwalk's providers do.
 	list := []any{}
 	for _, p := range providers {
 		list = append(list, p)

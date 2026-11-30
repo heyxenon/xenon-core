@@ -176,11 +176,11 @@ func (x *Xenon) removeSource(args string) (string, error) {
 	list := x.sourceList()
 	i := slices.IndexFunc(list, func(s source) bool { return s.ID == in.ID })
 	if i < 0 {
-		return "", errors.New("There is no source " + in.ID + ".")
+		return "", &words.Word{Key: "model.no_source"}
 	}
 	s := list[i]
 	if s.InUse {
-		return "", errors.New("That model is in use. Choose another one first.")
+		return "", &words.Word{Key: "model.in_use"}
 	}
 	var err error
 	switch s.Kind {
