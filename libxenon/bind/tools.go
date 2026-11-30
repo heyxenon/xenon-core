@@ -31,16 +31,13 @@ func (t toolsOn) Connect(ctx context.Context) (mcp.Connection, error) {
 	}).Connect(ctx)
 }
 
-// ownTools reaches this device's own tools. The device's name is known only
-// once Start has joined.
+// ownTools reaches this device's own tools in this process, so the model has
+// them before the device joins the network; the tools that need the network
+// say so until it has.
 type ownTools struct{ x *Xenon }
 
 func (t ownTools) Connect(ctx context.Context) (mcp.Connection, error) {
-	node, err := t.x.node()
-	if err != nil {
-		return nil, err
-	}
-	return toolsOn{t.x, node.Name}.Connect(ctx)
+	return t.x.tools.Connect(ctx)
 }
 
 func (x *Xenon) selfName() (string, error) {
