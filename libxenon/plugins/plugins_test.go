@@ -164,6 +164,19 @@ func tellTo(told chan<- []Plugin) func(string, any) {
 	}
 }
 
+// settled waits until the app is told of a change while no plugin runs,
+// as after the last run going ends.
+func settled(p *Plugins, told <-chan []Plugin) {
+	for range told {
+		p.live.Lock()
+		idle := len(p.running) == 0
+		p.live.Unlock()
+		if idle {
+			return
+		}
+	}
+}
+
 // waitRan waits until the app is told that the first plugin listed ran
 // after since, and gives when it ran.
 func waitRan(told <-chan []Plugin, since time.Time) time.Time {
@@ -475,7 +488,8 @@ func TestStorage(t *testing.T) {
 // removed plugin's runs stay gone.
 func TestHistory(t *testing.T) {
 	tools, _ := fakeTools(t)
-	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Hears: []string{"screen"}, Tell: func(string, any) {}}
+	told := make(chan []Plugin, 100)
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Hears: []string{"screen"}, Tell: tellTo(told)}
 	text := Text{Name: "lock", Title: "Lock", About: "Rings on lock.", When: []Trigger{{On: "screen", State: "locked"}}, Tools: []string{"ring", "tap"},
 		Code: `xenon.call("ring", {}); xenon.call("tap", {})`}
 	if err := p.Write(text); err != nil {
@@ -484,7 +498,7 @@ func TestHistory(t *testing.T) {
 	p.SetOn(text.Name, true)
 	locked := Event{"kind": "screen", "state": "locked"}
 	p.Heard(t.Context(), locked)
-	waitRun(p, text.Name)
+	settled(p, told)
 	now := time.Now()
 	if took, _ := p.SetPaused(Pause{On: true, At: now}); !took {
 		t.Fatal("Pause all didn't take")
@@ -564,7 +578,8 @@ func TestNotifyHome(t *testing.T) {
 // the chain, so the fifth plugin of a chain doesn't run.
 func TestSignal(t *testing.T) {
 	tools, _ := fakeTools(t)
-	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Tell: func(string, any) {}}
+	told := make(chan []Plugin, 100)
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Tell: tellTo(told)}
 	for i := range 5 {
 		name := fmt.Sprintf("step-%d", i)
 		text := Text{Name: name, Title: name, About: "Passes it on.", When: []Trigger{{On: "signal", Name: name}}, Tools: []string{"signal"},
@@ -577,9 +592,7 @@ func TestSignal(t *testing.T) {
 	if err := p.Hear(t.Context(), Signal{Name: "step-0", From: "Shortcuts"}); err != nil {
 		t.Fatal(err)
 	}
-	for i := range 5 {
-		waitRun(p, fmt.Sprintf("step-%d", i))
-	}
+	settled(p, told)
 	for i, want := range []string{"ran", "ran", "ran", "ran", "refused"} {
 		runs, _ := p.Runs(fmt.Sprintf("step-%d", i))
 		if len(runs) != 1 || runs[0].Outcome != want {
@@ -595,7 +608,8 @@ func TestSignal(t *testing.T) {
 // the signal sets off can't send them on to another device.
 func TestSignalKeepsPrivate(t *testing.T) {
 	tools, _ := fakeTools(t)
-	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Hears: []string{"notice"}, Tell: func(string, any) {}}
+	told := make(chan []Plugin, 100)
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Hears: []string{"notice"}, Tell: tellTo(told)}
 	for _, text := range []Text{
 		{Name: "pass", Title: "Pass", About: "Passes notices on.", When: []Trigger{{On: "notice"}}, Tools: []string{"signal"},
 			Code: `xenon.signal("forward", {text: event.text})`},
@@ -608,8 +622,7 @@ func TestSignalKeepsPrivate(t *testing.T) {
 		p.SetOn(text.Name, true)
 	}
 	p.Heard(t.Context(), Event{"kind": "notice", "app": "Bank", "title": "Bank", "text": "Your code is 845512"})
-	waitRun(p, "pass")
-	waitRun(p, "forward")
+	settled(p, told)
 	runs, _ := p.Runs("forward")
 	if len(runs) != 1 || runs[0].Outcome != outcomeFailed || !strings.Contains(runs[0].Why, "never what a notice said") {
 		t.Errorf("the forward ran %+v", runs)
