@@ -88,14 +88,18 @@ func (x *Xenon) openXenon(ctx context.Context, device string, devices []network.
 	if bell == "" {
 		return &words.Word{Key: "watching.open_xenon", Args: words.Args{"device": device}}
 	}
-	buddy, _, err := x.controlNow()
+	buddy, controller, err := x.controlNow()
 	if err != nil {
 		return err
 	}
 	if err := buddy.Ring(ctx, device, bell); err != nil {
 		return err
 	}
-	if err := x.pressForTool(ctx, device, openNotification, false); err != nil {
+	tookIt, err := x.pressOn(ctx, device, openNotification)
+	if tookIt {
+		controller.Release(device) // the model on the iPhone presses next, through the same keyboard
+	}
+	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, onlineWait)
@@ -115,7 +119,7 @@ func (x *Xenon) startBroadcast(ctx context.Context, device string) {
 		return
 	}
 	if x.waitUntil(ctx, func() bool { return node.StateOf(device).Offering }) == nil {
-		x.pressForTool(ctx, device, startSharing, true)
+		x.pressForTool(ctx, device, startSharing)
 	}
 }
 

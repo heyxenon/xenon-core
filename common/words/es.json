@@ -172,11 +172,13 @@
         "didnt_pair": "{device} no se vinculó. Allí, toca {computer} en la configuración de Bluetooth.",
         "forgotten": "{device} olvidó este dispositivo. Vincúlalo de nuevo.",
         "keyboard_offline": "El teclado Bluetooth de {device}, {keyboard}, está sin conexión.",
+        "no_answer": "xenon en {device} no respondió al timbre. Puede estar apagado o fuera de alcance.",
         "no_keyboard": "Ningún teclado Bluetooth está vinculado con {device}. Pide a la persona que vincule uno en Dispositivos de xenon allí.",
-        "not_paired": "Este dispositivo no está vinculado con {device}.",
         "not_listening": "xenon en {device} no escucha su timbre. Abre xenon allí una vez.",
+        "not_paired": "Este dispositivo no está vinculado con {device}.",
         "off": "El Bluetooth está desactivado.",
         "out_of_reach": "{device} está fuera de alcance.",
+        "pairing_waits": "El enlace con {device} ya está esperando: toca este dispositivo en su configuración de Bluetooth.",
         "unpair_here": "Desvincula {device} en la configuración de Bluetooth de este teléfono."
     },
     "pair": {

@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -349,5 +350,42 @@ func serveOn(t *testing.T, node *network.Node, b *Buddy) {
 	b.Routes(routes)
 	if err := node.Serve(routes); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A keyboard signs each ring with its pairing's secret, which the paired
+// device, and no other, fetches from it.
+func TestBell(t *testing.T) {
+	control := networktest.Control(t)
+	helper := networktest.Join(t, control, "helper")
+	radioed := make(chan Op, 10)
+	buddy, err := NewBuddy(helper, t.TempDir(), func(op Op) error { radioed <- op; return nil }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serveOn(t, helper, buddy)
+	phone := networktest.Join(t, control, "phone")
+	stranger := networktest.Join(t, control, "stranger")
+	if err := phone.Call(context.Background(), "helper", "POST", "/pair/phone", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	<-radioed // the pairing
+
+	var secret []byte
+	if err := phone.Call(context.Background(), "helper", "GET", "/bell/phone", nil, &secret); err != nil || len(secret) != 32 {
+		t.Fatalf("the phone got secret %x, %v", secret, err)
+	}
+	if err := stranger.Call(context.Background(), "helper", "GET", "/bell/phone", nil, &secret); err == nil {
+		t.Fatal("another device got the phone's doorbell secret")
+	}
+	if err := buddy.Ring(context.Background(), "phone", ""); err != nil {
+		t.Fatal(err)
+	}
+	ring := <-radioed
+	var number int64
+	var signature string
+	fmt.Sscanf(ring.Bell, "phone %d %s", &number, &signature)
+	if signature != sign(secret, "ring", "phone", number) || ring.Answer != sign(secret, "answer", "phone", number) {
+		t.Fatalf("the ring %q, answering %q, isn't signed with the phone's secret", ring.Bell, ring.Answer)
 	}
 }

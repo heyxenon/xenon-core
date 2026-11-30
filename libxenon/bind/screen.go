@@ -62,7 +62,7 @@ func (x *Xenon) watchScreen(ctx context.Context, device string, takeControl bool
 		return err
 	}
 	if device == self && start != nil { // an iPhone with a keyboard
-		return x.pressForTool(ctx, device, keys("home"), true)
+		return x.pressForTool(ctx, device, keys("home"))
 	}
 	if !takeControl {
 		return nil

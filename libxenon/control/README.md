@@ -177,14 +177,16 @@ watch iphone, or hand it a chat
 
 - **The doorbell** is a small Bluetooth LE service an Android keyboard serves beside its keys
   (`Doorbell.kt`) once it is someone's keyboard, from its start and whenever Bluetooth turns on; its
-  state says `doorbell`. Its "whose" reads as the keyboard's address on the network, so xenon on the
-  iPhone (`Doorbell.swift`) finds its own keyboards' doorbells without pairing with a stranger's. Its
-  bell takes only an encrypted link from a bonded device, which the keyboard and the iPhone are.
-  iOS wakes xenon for every ring, even after ending it to free memory.
-- **Ring** (`Buddy.Ring`, `POST /ring/{target}` on another keyboard) takes no control. It says
-  `"<iphone> <keyboard>"`, the keyboard adds the ring's number, and it returns once that iPhone
-  writes the very ring back: its notification shows, "pixel-10 wants to use this iPhone", as iOS lets
-  no app come to the front by itself.
+  state says `doorbell`. xenon on the iPhone (`Doorbell.swift`) subscribes to every doorbell nearby,
+  and iOS wakes it for every ring, even after ending it to free memory.
+- **Its trust is a secret per pairing** (`bell.go`): the keyboard makes one when it pairs, and the
+  iPhone's Go fetches it (`GET /bell/{target}`, served to that device only) and hands it to the app
+  (event `bells`). Each ring, `"<iphone> <number> <signature>"`, is signed with it, and so is the
+  iPhone's answer; the iPhone ignores any other ring, or one no later than the last, so a stranger's
+  doorbell can neither ring it nor keep its own keyboard's out.
+- **Ring** (`Buddy.Ring`, `POST /ring/{target}` on another keyboard) takes no control. It returns
+  once the iPhone writes its signed answer back: its notification shows, "pixel-10 wants to use this
+  iPhone", as iOS lets no app come to the front by itself.
 - **Taps** go where iOS puts things on every iPhone: the banner at the top, Start Sharing just below
   the middle of the sheet. The pointer needs AssistiveTouch on. The banner's tap lets go after it, so
   the model on the iPhone, which presses next, can take control.

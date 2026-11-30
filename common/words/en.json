@@ -212,11 +212,13 @@
     "didnt_pair": "{device} didn't pair. On it, tap {computer} in Bluetooth settings.",
     "forgotten": "{device} has forgotten this device. Pair it again.",
     "keyboard_offline": "{device}'s Bluetooth keyboard, {keyboard}, is offline.",
+    "no_answer": "xenon on {device} didn't answer its doorbell. It may be off, or out of reach.",
     "no_keyboard": "No Bluetooth keyboard is paired with {device}. Ask the person to pair one in xenon's Devices on it.",
-    "not_paired": "This device isn't paired with {device}.",
     "not_listening": "xenon on {device} isn't listening for its doorbell. Open xenon there once.",
+    "not_paired": "This device isn't paired with {device}.",
     "off": "Bluetooth is off.",
     "out_of_reach": "{device} is out of reach.",
+    "pairing_waits": "Pairing with {device} is waiting already: tap this device in its Bluetooth settings.",
     "unpair_here": "Unpair {device} in this phone's Bluetooth settings."
   },
   "pair": {

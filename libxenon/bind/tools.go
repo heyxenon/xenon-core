@@ -58,11 +58,11 @@ func (x *Xenon) peers(ctx context.Context) ([]network.Peer, error) {
 
 // everyone is the devices of the network, this one included, as online.
 func (x *Xenon) everyone(ctx context.Context) ([]network.Peer, error) {
-	node, err := x.node()
+	peers, err := x.peers(ctx)
 	if err != nil {
 		return nil, err
 	}
-	peers, err := node.Peers(ctx)
+	node, err := x.node()
 	if err != nil {
 		return nil, err
 	}

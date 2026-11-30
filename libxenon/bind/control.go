@@ -47,34 +47,34 @@ func (x *Xenon) forgetKeyboard(ctx context.Context, device, via string) error {
 	return buddy.Forget(ctx, device, via)
 }
 
-// pressForTool presses inputs on device, taking control of it first when
-// this device doesn't have it. With keep, control it took lasts toolIdle after
-// the last press, so the tools' presses in a row don't connect Bluetooth again
-// each time; without, it ends with these presses, as for a tap on an iPhone it
-// wakes, whose own model presses next through the same keyboard.
-func (x *Xenon) pressForTool(ctx context.Context, device string, inputs []control.Input, keep bool) error {
+// pressForTool presses inputs on device for the bluetooth tools. Control it
+// takes lasts toolIdle after the last press, so presses in a row don't
+// connect Bluetooth again each time.
+func (x *Xenon) pressForTool(ctx context.Context, device string, inputs []control.Input) error {
+	tookIt, err := x.pressOn(ctx, device, inputs)
+	x.keepToolControl(device, tookIt)
+	return err
+}
+
+// pressOn presses inputs on device, taking control of it first when this
+// device doesn't have it, and says whether it took it.
+func (x *Xenon) pressOn(ctx context.Context, device string, inputs []control.Input) (tookIt bool, err error) {
 	_, controller, err := x.controlNow()
 	if err != nil {
-		return err
+		return false, err
 	}
-	tookIt := false
 	if !controller.Controls(device) {
 		if err := controller.Control(ctx, device); err != nil {
-			return err
+			return false, err
 		}
 		tookIt = true
 	}
-	if keep {
-		x.keepToolControl(device, tookIt)
-	} else if tookIt {
-		defer controller.Release(device)
-	}
 	for _, in := range inputs {
 		if err := controller.Press(ctx, device, in); err != nil {
-			return err
+			return tookIt, err
 		}
 	}
-	return nil
+	return tookIt, nil
 }
 
 // keepToolControl lets go of device toolIdle after the tools last pressed on

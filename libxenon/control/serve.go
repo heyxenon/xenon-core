@@ -21,6 +21,7 @@ const (
 	pairPath   = "/pair/"
 	forgetPath = "/forget/"
 	ringPath   = "/ring/"
+	bellPath   = "/bell/"
 )
 
 // Routes adds to routes what the other devices call on this one for control.
@@ -29,6 +30,7 @@ func (b *Buddy) Routes(routes *http.ServeMux) {
 	routes.HandleFunc("POST "+pairPath+"{target}", b.pair)
 	routes.HandleFunc("POST "+forgetPath+"{target}", b.forget)
 	routes.HandleFunc("POST "+ringPath+"{target}", b.ring)
+	routes.HandleFunc("GET "+bellPath+"{target}", b.serveBell)
 }
 
 // pair is the peers' POST /pair/{target}: a device asks this one to become

@@ -3,7 +3,6 @@ package control
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -19,14 +18,15 @@ import (
 // Op is one thing the app's Bluetooth does to the device with Bluetooth name
 // Name, e.g. {"do":"send","name":"iPhone","reports":[{"id":1,"data":"AAAEAAAAAAA="}]}.
 // Do is pair (as Descriptor says), forget, link (connect as Descriptor says),
-// send, unlink, or ring: Bell, "<iphone> <this device>", to the iPhones
-// subscribed to the doorbell, returning once iphone answers.
+// send, unlink, or ring: Bell to the iPhones subscribed to the doorbell,
+// returning once one writes Answer back.
 type Op struct {
 	Do         string   `json:"do"`
 	Name       string   `json:"name,omitempty"`
 	Descriptor []byte   `json:"descriptor"`
 	Reports    []Report `json:"reports"`
 	Bell       string   `json:"bell,omitempty"`
+	Answer     string   `json:"answer,omitempty"`
 }
 
 // Buddy is this device as other devices' Bluetooth keyboard and mouse, and
@@ -53,6 +53,7 @@ type Buddy struct {
 type pairing struct {
 	Device string `gorm:"primaryKey"`
 	Name   string // its Bluetooth name, which an iPhone can't tell itself
+	Secret []byte // what its doorbell's rings are signed with (bell.go)
 }
 
 // NewBuddy is node's buddy, remembering in <dir>/control.db whom it is paired
@@ -63,7 +64,7 @@ func NewBuddy(node *network.Node, dir string, radio func(Op) error, self func(In
 	if err != nil {
 		return nil, err
 	}
-	if err := db.AutoMigrate(&pairing{}); err != nil {
+	if err := db.AutoMigrate(&pairing{}, &bell{}); err != nil {
 		return nil, err
 	}
 	b := &Buddy{node: node, db: db, radio: radio, self: self}
@@ -205,7 +206,7 @@ func (b *Buddy) Pair(ctx context.Context, device, bluetooth, via string) error {
 	// A second tap on Pair would wait behind the first and start over once
 	// it ends, so it is told the first still waits instead.
 	if !b.pairing.TryLock() {
-		return fmt.Errorf("Pairing with %s is waiting already: tap this device in its Bluetooth settings.", device)
+		return &words.Word{Key: "bluetooth.pairing_waits", Args: words.Args{"device": device}}
 	}
 	defer b.pairing.Unlock()
 	// A device not heard from yet is tried: it may be one this device can be
@@ -222,27 +223,6 @@ func (b *Buddy) Pair(ctx context.Context, device, bluetooth, via string) error {
 	return b.paired(device, bluetooth)
 }
 
-// Ring rings the doorbell a buddy serves beside its keyboard: this device's,
-// or via's when it names another. It says "<target> <buddy>", and returns
-// once target's xenon, woken, answers that its notification shows, or ctx
-// ends. It takes no control: nothing is pressed.
-func (b *Buddy) Ring(ctx context.Context, target, via string) error {
-	if via != "" && via != b.node.Name {
-		return answered(via, b.node.Call(ctx, via, "POST", ringPath+target, nil, nil))
-	}
-	if _, err := b.bluetoothOf(target); err != nil {
-		return err
-	}
-	rang := make(chan error, 1)
-	go func() { rang <- b.radio(Op{Do: "ring", Bell: target + " " + b.node.Name}) }()
-	select {
-	case err := <-rang:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
 // Forget removes a buddy's pairing with device on the buddy's side: this
 // device, or via when it names another; its person forgets the buddy in their
 // own Bluetooth settings. The buddy stops being its buddy even when its
@@ -251,6 +231,7 @@ func (b *Buddy) Forget(ctx context.Context, device, via string) error {
 	if via != "" && via != b.node.Name {
 		ctx, cancel := context.WithTimeout(ctx, pairWait)
 		defer cancel()
+		b.db.Delete(&bell{Keyboard: via}) // its doorbell no longer rings this device
 		return answered(via, b.node.Call(ctx, via, "POST", forgetPath+device, nil, nil))
 	}
 	b.mu.Lock()
@@ -271,7 +252,7 @@ func (b *Buddy) Forget(ctx context.Context, device, via string) error {
 // answered is err from asking via, in words when via never answered.
 func answered(via string, err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf("%s didn't answer.", via)
+		return &words.Word{Key: "control.no_answer", Args: words.Args{"device": via}}
 	}
 	return err
 }
@@ -306,7 +287,7 @@ func (b *Buddy) bluetoothOf(device string) (string, error) {
 
 // paired remembers that this device is paired with device.
 func (b *Buddy) paired(device, bluetooth string) error {
-	if err := b.db.Save(&pairing{device, bluetooth}).Error; err != nil {
+	if err := b.db.Save(&pairing{Device: device, Name: bluetooth, Secret: newSecret()}).Error; err != nil {
 		return err
 	}
 	return b.publish()

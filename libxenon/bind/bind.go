@@ -147,10 +147,8 @@ func New(settings string, host Host) (*Xenon, error) {
 		},
 		Bluetooth: tools.Bluetooth{
 			Forget: x.forgetKeyboard,
-			Press: func(ctx context.Context, device string, inputs []control.Input) error {
-				return x.pressForTool(ctx, device, inputs, true)
-			},
-			State: x.ownState,
+			Press:  x.pressForTool,
+			State:  x.ownState,
 		},
 	})
 	if err != nil {
@@ -280,12 +278,14 @@ func (x *Xenon) Start() error {
 	x.mu.Unlock()
 
 	x.send("up", node)
+	x.send("bells", buddy.Bells())
 	node.OnPeers(func(peers []network.Peer) {
 		own := node.StateOf(node.Name)
 		x.send("peers", peers)
 		x.send("state", own)
 		x.send("control", control.ViewOf(node.Name, own, peers))
 		x.send("status", x.status(peers))
+		go x.learnBells(peers)
 	})
 	node.OnRemoved(func() {
 		x.forget(node)
@@ -293,6 +293,24 @@ func (x *Xenon) Start() error {
 	})
 	return nil
 }
+
+// learnBells fetches the doorbell secrets of this device's keyboards among
+// peers that it lacks, and tells the app its keyboards' secrets when any
+// came: event "bells", e.g. {"pixel":"<secret, base64>"}.
+func (x *Xenon) learnBells(peers []network.Peer) {
+	buddy, _, err := x.controlNow()
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(x.ctx, bellWait)
+	defer cancel()
+	if buddy.LearnBells(ctx, peers) {
+		x.send("bells", buddy.Bells())
+	}
+}
+
+// bellWait is how long fetching a keyboard's doorbell secret may take.
+const bellWait = 10 * time.Second
 
 // Stop takes the device off the network, also while Start is still
 // joining, and lets go of whatever it controls, watches or shares. Its keys
