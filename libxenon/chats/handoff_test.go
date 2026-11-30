@@ -398,3 +398,22 @@ func TestSplitOffKeepsWhatCameAfter(t *testing.T) {
 		t.Errorf("the split-off chat holds %q, want %q", got, want)
 	}
 }
+
+// A message sent to a device whose own model can't answer gets why.
+func TestSendSaysWhyNothingAnswersHere(t *testing.T) {
+	why := &words.Word{Key: "model.key_missing"}
+	c, err := Open(Config{
+		Dir:      t.TempDir(),
+		Device:   func() string { return "mac" },
+		Agent:    func() (Agent, error) { return nil, why },
+		Answerer: func() string { return "" },
+		Tell:     func(string, any) {},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	if _, err := c.Send(t.Context(), "", "hi", ""); err != why {
+		t.Fatalf("sending got %v, want %v", err, why)
+	}
+}
