@@ -409,6 +409,9 @@ func TestStorage(t *testing.T) {
 			t.Errorf("%s failed with %q; want %q", c.code, got, c.want)
 		}
 	}
+	if kept, err := storageOf([]byte("null")); err != nil || kept == nil {
+		t.Errorf("a null storage file gave %v, %v", kept, err)
+	}
 	if err := os.WriteFile(p.storageFile(plugin.Name), []byte("{"), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -360,7 +360,7 @@ func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) err
 	if err != nil {
 		return err
 	}
-	kept, lost := storageOf(data)
+	kept, resetErr := storageOf(data)
 	storage := map[string]any{"get": kept.get, "set": kept.set, "remove": kept.remove}
 	if err := vm.Set("xenon", map[string]any{"call": call, "storage": storage}); err != nil {
 		return err
@@ -371,10 +371,10 @@ func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) err
 	if _, err := vm.RunString(plugin.Code); err != nil {
 		return plainError(err)
 	}
-	if err := p.saveStorage(plugin.Name, kept); err != nil {
+	if err := p.saveStorage(plugin.Name, kept, data); err != nil {
 		return err
 	}
-	return lost
+	return resetErr
 }
 
 // callFor runs a tool for a plugin's code, unless intercept answers it.
