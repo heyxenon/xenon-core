@@ -2,9 +2,11 @@ package plugins
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -27,6 +29,7 @@ type limits struct {
 	Tools   []string `json:"tools"`
 	Private []string `json:"private,omitempty"` // what the notice that set it off said, which never leaves this device
 	Hop     int      `json:"hop"`               // how many plugins in a row set this run off
+	Device  string   `json:"device,omitempty"`  // where the plugin lives, which a model on another device answers for
 }
 
 func limitsOf(plugin Plugin, e Event, hop int) limits {
@@ -94,8 +97,8 @@ func limitsIn(said string) (limits, bool) {
 
 // Guard checks a tool call in a chat whose latest message is said: a turn a
 // plugin started may make only the calls its plugin may. Its notices are
-// posted here, with the answer that stands in for the tool's, so their
-// answers come back to the plugin.
+// posted on the plugin's own device, with the answer that stands in for the
+// tool's, so their answers come back to the plugin.
 func (p *Plugins) Guard(said, tool string, args map[string]any) (map[string]any, error) {
 	l, ok := limitsIn(said)
 	if !ok {
@@ -106,9 +109,20 @@ func (p *Plugins) Guard(said, tool string, args map[string]any) (map[string]any,
 	}
 	p.acted(l.Hop)
 	if tool == "notify" {
-		return p.notifyFor(l.Plugin, args)
+		return p.notifyHome(l, args)
 	}
 	return nil, nil
+}
+
+// notifyHome posts a thinking plugin's notice on the device it lives on,
+// which may not be the one whose model answers it.
+func (p *Plugins) notifyHome(l limits, args map[string]any) (map[string]any, error) {
+	if l.Device == "" || l.Device == p.here() {
+		return p.notifyFor(l.Plugin, args)
+	}
+	var posted map[string]any
+	err := p.Call(context.Background(), l.Device, "POST", "/plugins/"+url.PathEscape(l.Plugin)+"/notices", args, &posted)
+	return posted, err
 }
 
 // acted notes that a run hop plugins down a chain just used a tool, so an

@@ -97,8 +97,9 @@ reply?}`, with up to 3 buttons and a reply box whose hint is `reply`, and
 answers `{"notice": its ID}`. Posted by a plugin, the person's answer sets
 off that plugin's `reply` trigger with the button they pressed or the text
 they typed. Posted from a chat, through `use_device` too, it gets no answer
-back. A plugin that thinks posts its notice on the device whose model
-answers it.
+back. A plugin's notice shows on the device the plugin lives on, even when
+another device's model answers a plugin that thinks: that device posts it
+here through `POST /plugins/{name}/notices`.
 
 `write_plugin` refuses a trigger this device can't hear, and names the ones
 it can. Code gets what set it off as the global `event`. A thinking plugin
