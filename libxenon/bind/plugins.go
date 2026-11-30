@@ -151,3 +151,24 @@ func (x *Xenon) sendSignal(ctx context.Context, device string, s plugins.Signal)
 	}
 	return node.Call(ctx, device, "POST", "/plugins/signal", s, nil)
 }
+
+// hearPresence tells the plugins which of the person's devices came or
+// went since the peers were last told; the first list is how things are,
+// not a change.
+func (x *Xenon) hearPresence(peers []network.Peer) {
+	online := map[string]bool{}
+	for _, peer := range peers {
+		online[peer.Name] = peer.Online
+	}
+	was := x.online
+	x.online = online
+	if was == nil {
+		return
+	}
+	for device, on := range online {
+		if on != was[device] {
+			state := map[bool]string{true: "came", false: "went"}[on]
+			x.plugins.Heard(x.ctx, plugins.Event{"kind": "presence", "state": state, "name": device})
+		}
+	}
+}

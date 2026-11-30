@@ -72,7 +72,9 @@ what the plugin is `{"on"}`:
 | `{"on":"signal","name":"leaving-home"}` | a signal whose name has those words, from a plugin or the model on any device, a Shortcut or another app | `{"kind":"signal","name","text"?,"from"}` |
 | `{"on":"notice","words":["parcel","out for delivery"],"app":"amazon","from":"mom"}` | a notice from another app whose title or text has all these words and phrases, from an app and a sender whose names have those words; none of them means every notice | `{"kind":"notice","app","from"?,"category"?,"title","text"}` |
 | `{"on":"notice_removed", …}` | the same, as the notice goes away | the same, with `"kind":"notice_removed"` |
-| `{"on":"power","state":"low"}`, `plugged`, `unplugged` | the battery falling to 15%, power plugged in or unplugged | `{"kind":"power","state","percent"}` |
+| `{"on":"presence","state":"came","name":"mac"}`, `went` | one of the person's devices coming online or going away; `name` is words its name has | `{"kind":"presence","state","name"}` |
+| `{"on":"power","state":"low"}`, `okay`, `plugged`, `unplugged` | the battery falling to 15% or climbing back past it, power plugged in or unplugged | `{"kind":"power","state","percent"}` |
+| `{"on":"motion"}` | the device starting to move after lying still | `{"kind":"motion"}` |
 | `{"on":"screen","state":"locked"}`, `unlocked` | the screen locking or unlocking | `{"kind":"screen","state"}` |
 | `{"on":"place","state":"enter","lat":12.97,"lon":77.59,"metres":200}`, `exit` | the device entering or leaving 100 to 10000 metres around a point; one place per plugin | `{"kind":"place","state"}` |
 | `{"on":"bluetooth","state":"connected","name":"car"}`, `gone` | a Bluetooth device connecting or going away; `name` is words its name has | `{"kind":"bluetooth","state","name"}` |
@@ -84,16 +86,16 @@ doesn't say. `category` is one of `message`, `call`, `missed`, `email`,
 `event`, `alarm`, `reminder` or `other`; it isn't `kind`, which every event
 has for what it is.
 
-Every plugin can use `at`, `run`, `reply` or `signal`. The app hears the other
+Every plugin can use `at`, `run`, `reply`, `signal` or `presence`. The app hears the other
 events, and each app says in its settings, under `hears`, which ones it can:
 
-| | notice | notice_removed | power | screen | place | bluetooth | focus |
-|---|---|---|---|---|---|---|---|
-| Android | ✓ Notification access, with `from` and `category` | ✓ | ✓ | ✓ | ✓ Location all the time | ✓ Nearby devices | ✓ Notification access |
-| iPhone | ✗ iOS shows no app another's notices | ✗ | ✓ while open | ✗ iOS doesn't tell a suspended app | ✓ Location Always | ✗ | ✗ |
-| Mac | ✗ macOS shows no app another's notices | ✗ | ✓ | ✓ | ✓ Location Always | ✗ | ✗ |
-| Linux | ✓ the session bus, with `category` | ✗ the bus doesn't say | ✓ UPower | ✓ logind | ✗ no location | ✗ | ✗ |
-| Windows | ✗ only packaged apps may read notices | ✗ | ✓ | ✓ | ✗ no location | ✗ | ✗ |
+| | notice | notice_removed | power | screen | place | bluetooth | focus | motion |
+|---|---|---|---|---|---|---|---|---|
+| Android | ✓ Notification access, with `from` and `category` | ✓ | ✓ | ✓ | ✓ Location all the time | ✓ Nearby devices | ✓ Notification access | ✓ the significant-motion sensor |
+| iPhone | ✗ iOS shows no app another's notices | ✗ | ✓ while open | ✗ iOS doesn't tell a suspended app | ✓ Location Always | ✗ | ✗ | ✗ |
+| Mac | ✗ macOS shows no app another's notices | ✗ | ✓ | ✓ | ✓ Location Always | ✗ | ✗ | ✗ |
+| Linux | ✓ the session bus, with `category` | ✗ the bus doesn't say | ✓ UPower | ✓ logind | ✗ no location | ✗ | ✗ | ✗ |
+| Windows | ✗ only packaged apps may read notices | ✗ | ✓ | ✓ | ✗ no location | ✗ | ✗ | ✗ |
 
 ## Notices
 

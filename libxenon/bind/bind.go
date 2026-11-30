@@ -67,6 +67,7 @@ type Xenon struct {
 	accounts []*providers.Account
 	tools    *tools.Tools
 	plugins  *plugins.Plugins
+	online   map[string]bool // by peer, whether it was online when the peers were last told; only OnPeers' goroutine uses it
 	thinking thinking.Config // xenon.json's, which every model's agent starts from
 	zone     string          // the device's time zone, e.g. "Asia/Kolkata"
 	dir      string          // the device's folder, where local models are kept
@@ -313,6 +314,7 @@ func (x *Xenon) Start() error {
 		x.send("control", control.ViewOf(node.Name, own, peers))
 		x.send("status", x.status(peers))
 		x.followPause(peers)
+		x.hearPresence(peers)
 	})
 	node.OnRemoved(func() {
 		x.forget(node)

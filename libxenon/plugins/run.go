@@ -114,7 +114,7 @@ type charge struct {
 }
 
 // powerChanges are the power events that what the app told makes: plugged
-// or unplugged, and low as the battery falls to low.
+// or unplugged, low as the battery falls to low, and okay as it climbs back.
 func (p *Plugins) powerChanges(e Event) []Event {
 	now := charge{}
 	now.plugged, _ = e["plugged"].(bool)
@@ -132,6 +132,9 @@ func (p *Plugins) powerChanges(e Event) []Event {
 	}
 	if was.percent > low && now.percent <= low {
 		events = append(events, Event{"kind": "power", "state": "low", "percent": now.percent})
+	}
+	if was.percent <= low && now.percent > low {
+		events = append(events, Event{"kind": "power", "state": "okay", "percent": now.percent})
 	}
 	return events
 }

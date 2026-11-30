@@ -99,6 +99,9 @@ func TestHeard(t *testing.T) {
 	if got := power(true, 14); len(got) != 1 || got[0]["state"] != "plugged" {
 		t.Errorf("plugging in gives %v", got)
 	}
+	if got := power(true, 16); len(got) != 1 || got[0]["state"] != "okay" {
+		t.Errorf("climbing past 15%% gives %v", got)
+	}
 	notice := Event{"kind": "notice", "key": "k", "text": "hi"}
 	if p.again(notice) || !p.again(notice) {
 		t.Error("a notice told twice isn't heard once")
