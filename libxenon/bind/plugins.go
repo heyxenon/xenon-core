@@ -115,7 +115,8 @@ func (d *devicePlugins) list(ctx context.Context, node *network.Node) {
 	ctx, cancel := context.WithTimeout(ctx, listWait)
 	defer cancel()
 	if err := node.Call(ctx, d.Device, "GET", "/plugins", nil, &d.Plugins); err != nil {
-		d.Problem = err.Error()
+		// A list half read, as from a device on another version, isn't shown.
+		d.Plugins, d.Problem = []plugins.Plugin{}, err.Error()
 	}
 }
 
