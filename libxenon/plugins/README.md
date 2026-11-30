@@ -201,8 +201,9 @@ starts, so an alarm left from before is dropped, and whenever it changes.
   plugin that is on.
 - `onSince` is when it was last turned on, and `ran` when it last ran, as
   RFC 3339.
-- `problem` is why its last run failed: a Word, as JSON, when xenon
-  stopped it, or the plain text its code threw.
+- `problem` is why its last run failed, a Word as JSON: xenon's own reason,
+  or `plugins.why_threw` with what its code threw as `why`, even when that
+  text looks like a Word.
 
 The event `plugins` carries the same list, once for each change: whenever
 it changes, including after each run, and after a change this device asked
