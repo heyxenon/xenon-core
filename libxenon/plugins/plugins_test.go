@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -385,7 +386,8 @@ func TestStorage(t *testing.T) {
 }
 
 // Each run is kept with how it went and the tools it used, and Pause all
-// skips every run but the person's own, following the newest switch.
+// skips every run but the person's own, following the newest switch. A
+// removed plugin's runs stay gone.
 func TestHistory(t *testing.T) {
 	tools, _ := fakeTools(t)
 	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Hears: []string{"screen"}, Tell: func(string, any) {}}
@@ -413,8 +415,16 @@ func TestHistory(t *testing.T) {
 	if err != nil || len(runs) != 2 {
 		t.Fatalf("runs %+v, %v", runs, err)
 	}
-	if runs[0].Outcome != "skipped" || runs[1].Outcome != "failed" || !slices.Equal(runs[1].Tools, []string{"ring", "tap"}) || runs[1].Trigger != "screen" {
+	if runs[0].Outcome != outcomeSkipped || runs[0].Why != word("plugins.why_paused", nil) ||
+		runs[1].Outcome != outcomeFailed || !slices.Equal(runs[1].Tools, []string{"ring", "tap"}) || runs[1].Trigger != "screen" {
 		t.Errorf("runs %+v", runs)
+	}
+	if err := p.Remove(text.Name); err != nil {
+		t.Fatal(err)
+	}
+	p.record(text.Name, Ran{At: now, Outcome: outcomeRan})
+	if _, err := os.Stat(filepath.Join(p.Dir, text.Name)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a removed plugin's runs came back: %v", err)
 	}
 }
 

@@ -13,13 +13,13 @@ import (
 
 const storageMost = 1 << 20 // how much a plugin may keep, as JSON
 
-// storage is what one plugin keeps between its runs, by key, as
-// plugins/storage/<name>.json. A run changes it in memory, and it is saved
+// storage is what one plugin keeps between its runs, by key, in its
+// folder. A run changes it in memory, and it is saved
 // once the run succeeds.
 type storage map[string]any
 
 func (p *Plugins) storageFile(name string) string {
-	return filepath.Join(p.Dir, "storage", name+".json")
+	return filepath.Join(p.Dir, name, "storage.json")
 }
 
 // openStorage is what the plugin called name keeps. Storage that can't be
@@ -57,9 +57,6 @@ func (p *Plugins) saveStorage(name string, kept storage) error {
 	defer p.mu.Unlock()
 	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
 		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(p.storageFile(name)), 0o755); err != nil {
-		return err
 	}
 	return atomicfile.WriteFile(p.storageFile(name), data, 0o644)
 }

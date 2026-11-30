@@ -14,6 +14,8 @@ import (
 	"github.com/adhocore/gronx"
 	"github.com/dop251/goja"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 const (
@@ -210,24 +212,35 @@ type trigger struct {
 func (p *Plugins) start(ctx context.Context, plugin Plugin, t trigger) {
 	r := Ran{At: time.Now(), Trigger: t.Event.kind()}
 	r.Outcome, r.Why = p.mayRun(plugin, t)
-	if r.Outcome == "ran" && !p.claim(plugin.Name, t) {
-		r.Outcome, r.Why = "skipped", "It was still running."
-	}
-	p.record(plugin.Name, r)
-	if r.Outcome != "ran" {
+	if r.Outcome != outcomeRan {
+		p.record(plugin.Name, r)
 		return
 	}
-	go func() {
-		problem := ""
-		if err := p.runOnce(ctx, plugin, t.Event, limitsOf(plugin, t.Event, t.Hop)); err != nil {
-			problem = err.Error()
-			p.failed(plugin.Name, err)
-		}
-		p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = time.Now(), problem })
-		if next := p.release(plugin.Name); next != nil {
-			p.startNext(ctx, plugin.Name, *next)
-		}
-	}()
+	run := p.claim(plugin.Name, t)
+	if run == nil {
+		r.Outcome, r.Why = outcomeSkipped, word("plugins.why_running", nil)
+		p.record(plugin.Name, r)
+		return
+	}
+	go p.runToEnd(ctx, plugin, t, r, run)
+}
+
+// runToEnd runs plugin for t, records the run r with the tools it used,
+// then starts the answer that waited for it.
+func (p *Plugins) runToEnd(ctx context.Context, plugin Plugin, t trigger, r Ran, run *running) {
+	err := p.runOnce(ctx, plugin, t.Event, limitsOf(plugin, t.Event, t.Hop))
+	problem := ""
+	if err != nil {
+		problem = err.Error()
+		r.Outcome, r.Why = outcomeFailed, problem
+	}
+	r.Tools = p.toolsOf(run)
+	p.record(plugin.Name, r)
+	p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = time.Now(), problem })
+	p.release(plugin.Name)
+	if run.next != nil {
+		p.startNext(ctx, plugin.Name, *run.next)
+	}
 }
 
 // startNext runs the answer that waited for a plugin's run to end, if the
@@ -239,34 +252,35 @@ func (p *Plugins) startNext(ctx context.Context, name string, t trigger) {
 	}
 }
 
-// mayRun is whether plugin may run for t, as the outcome "ran", and why
-// not. Unless the person asked, no plugin runs while all are paused, and a
+// mayRun is whether plugin may run for t, as the outcome outcomeRan, and
+// why not. Unless the person asked, no plugin runs while all are paused, and a
 // plugin that thinks runs at most every thinkSoonest. Past mostHop plugins
 // in a row, a run looks like a loop and is refused.
 func (p *Plugins) mayRun(plugin Plugin, t trigger) (outcome, why string) {
 	switch {
 	case p.Paused().On && !t.Asked:
-		return "skipped", "All plugins are paused."
+		return outcomeSkipped, word("plugins.why_paused", nil)
 	case plugin.Prompt != "" && !t.Asked && time.Since(plugin.Ran) < thinkSoonest:
-		return "skipped", "It thought less than 5 minutes ago."
+		return outcomeSkipped, word("plugins.why_thought", words.Args{"minutes": int(thinkSoonest.Minutes())})
 	case t.Hop > mostHop:
-		why := fmt.Sprintf("Other plugins set it off %d times in a row, which looks like a loop.", t.Hop)
+		why := word("plugins.why_loop", words.Args{"times": t.Hop})
 		p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = time.Now(), why })
-		return "refused", why
+		return outcomeRefused, why
 	}
-	return "ran", ""
+	return outcomeRan, ""
 }
 
 // running is a plugin's run under way.
 type running struct {
-	done chan struct{} // closed when it ends
-	next *trigger      // the person's latest answer heard meanwhile, which runs next
+	done  chan struct{} // closed when it ends
+	next  *trigger      // the person's latest answer heard meanwhile, which runs next
+	tools []string      // the tools it used, in the order it first used them
 }
 
-// claim marks a plugin as running for t, and reports false if it already
-// was. The person's answer to a running plugin's notice waits for its run
-// to end, so it isn't lost; anything else is skipped.
-func (p *Plugins) claim(name string, t trigger) bool {
+// claim marks a plugin as running for t, or gives nil if it already was.
+// The person's answer to a running plugin's notice waits for its run to
+// end, so it isn't lost; anything else is skipped.
+func (p *Plugins) claim(name string, t trigger) *running {
 	p.live.Lock()
 	defer p.live.Unlock()
 	if p.running == nil {
@@ -276,21 +290,36 @@ func (p *Plugins) claim(name string, t trigger) bool {
 		if t.Event.kind() == "reply" {
 			run.next = &t
 		}
-		return false
+		return nil
 	}
-	p.running[name] = &running{done: make(chan struct{})}
-	return true
+	run := &running{done: make(chan struct{})}
+	p.running[name] = run
+	return run
 }
 
-// release marks a plugin as no longer running, and gives the answer that
-// waited for it, if any.
-func (p *Plugins) release(name string) *trigger {
+// used notes that the run of plugin name under way used tool. A plugin
+// that thinks on another device has no run here, so nothing is noted.
+func (p *Plugins) used(name, tool string) {
 	p.live.Lock()
 	defer p.live.Unlock()
-	run := p.running[name]
+	if run := p.running[name]; run != nil && !slices.Contains(run.tools, tool) {
+		run.tools = append(run.tools, tool)
+	}
+}
+
+// toolsOf is the tools run used so far.
+func (p *Plugins) toolsOf(run *running) []string {
+	p.live.Lock()
+	defer p.live.Unlock()
+	return slices.Clone(run.tools)
+}
+
+// release marks a plugin as no longer running.
+func (p *Plugins) release(name string) {
+	p.live.Lock()
+	defer p.live.Unlock()
+	close(p.running[name].done)
 	delete(p.running, name)
-	close(run.done)
-	return run.next
 }
 
 // runOnce runs a plugin's code, or has the model think about its prompt.

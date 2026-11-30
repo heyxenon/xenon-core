@@ -66,7 +66,6 @@ type Plugins struct {
 	Call func(ctx context.Context, device, method, path string, in, out any) error
 
 	mu      sync.Mutex          // one change to the files at a time
-	history sync.Mutex          // one change to the runs at a time
 	live    sync.Mutex          // guards what follows
 	running map[string]*running // by name, the plugins running now
 	power   *charge             // the power as the app last told it
@@ -77,7 +76,7 @@ type Plugins struct {
 
 // List lists the plugins by title.
 func (p *Plugins) List() ([]Plugin, error) {
-	files, err := filepath.Glob(filepath.Join(p.Dir, "*.json"))
+	files, err := filepath.Glob(filepath.Join(p.Dir, "*", "plugin.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +108,7 @@ func (p *Plugins) Write(t Text) error {
 	if err != nil {
 		return err
 	}
-	p.changed()
+	p.Changed()
 	return nil
 }
 
@@ -131,20 +130,16 @@ func (p *Plugins) SetOn(name string, on bool) error {
 	return p.change(name, func(plugin *Plugin) { plugin.On = on })
 }
 
-// Remove removes a plugin, and what it keeps.
+// Remove removes a plugin, with what it stored and its runs.
 func (p *Plugins) Remove(name string) error {
 	file, err := p.file(name)
 	if err != nil {
 		return err
 	}
 	p.mu.Lock()
-	err = os.Remove(file)
+	_, err = os.Stat(file)
 	if err == nil {
-		err = os.Remove(p.storageFile(name))
-		if errors.Is(err, os.ErrNotExist) {
-			err = nil // it never kept anything
-		}
-		err = errors.Join(err, os.RemoveAll(p.runsFile(name)))
+		err = os.RemoveAll(filepath.Dir(file))
 	}
 	p.mu.Unlock()
 	if errors.Is(err, os.ErrNotExist) {
@@ -153,7 +148,7 @@ func (p *Plugins) Remove(name string) error {
 	if err != nil {
 		return err
 	}
-	p.changed()
+	p.Changed()
 	return nil
 }
 
@@ -176,12 +171,13 @@ func (p *Plugins) change(name string, edit func(*Plugin)) error {
 	if err != nil {
 		return err
 	}
-	p.changed()
+	p.Changed()
 	return nil
 }
 
-// changed tells the app the plugins now.
-func (p *Plugins) changed() {
+// Changed tells the app the plugins now, as after each change here, or one
+// on another device that this one asked for.
+func (p *Plugins) Changed() {
 	list, err := p.List()
 	if err == nil {
 		p.Tell("plugins", list)
@@ -196,13 +192,14 @@ func (p *Plugins) here() string {
 	return p.Self()
 }
 
-// file is where the plugin called name is kept. A name that breaks
-// nameRule names no plugin, so it never reaches outside Dir.
+// file is where the plugin called name is kept, in a folder of its own with
+// what it stores and its runs. A name that breaks nameRule names no plugin,
+// so it never reaches outside Dir.
 func (p *Plugins) file(name string) (string, error) {
 	if !nameRule.MatchString(name) {
 		return "", noPlugin(name)
 	}
-	return filepath.Join(p.Dir, name+".json"), nil
+	return filepath.Join(p.Dir, name, "plugin.json"), nil
 }
 
 func read(file string) (Plugin, error) {

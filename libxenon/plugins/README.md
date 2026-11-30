@@ -22,10 +22,11 @@ names, without AI or with it:
 - **Off until the person turns it on.** Each app's Plugins page lists the
   plugins of every device, each under its device, with a Pause all switch
   that stops every plugin on every device; a device away hears of it once
-  it is back, and the latest change wins. Opening a row shows its last 50
-  runs, each ran, skipped, failed or refused, with the tools it used. Each row shows whether the plugin thinks or runs code, what sets it
-  off, its prompt or its tools, when it last ran, and why its last run failed.
-  Each row has a switch, Run now and Remove. A plugin whose trigger needs a
+  it is back, and the latest change wins. Each row shows whether the plugin
+  thinks or runs code, what sets it off, its prompt or its tools, when it
+  last ran, and why its last run failed. Each row has a switch, Run now and
+  Remove, and opening it shows its last 50 runs, each ran, skipped, failed
+  or refused, with the tools it used. A plugin whose trigger needs a
   permission that is off says so and opens the Permissions page. Writing a
   plugin again turns it off, since what it does changed.
 - **Limits.** A schedule runs at most every 15 minutes. A thinking plugin
@@ -48,9 +49,9 @@ names, without AI or with it:
   plugin keeps up to 1 MB, which only it reads and which goes when it is
   removed; writing it again keeps it. If what it kept can't be read, it
   starts again empty, and that run's problem says so.
-- **Kept as files:** `plugins/<name>.json` in the device's folder, what
-  it keeps in `plugins/storage/<name>.json`, its runs in
-  `plugins/runs/<name>.json`, and Pause all in `plugins/all/paused.json`.
+- **Kept as files** in the device's folder: each plugin in
+  `plugins/<name>/plugin.json`, with what it stores in `storage.json` and
+  its runs in `runs.json` beside it, and Pause all in `plugins/paused.json`.
 
 The JS engine is [goja](https://github.com/dop251/goja) and the schedule is a
 cron line read by [gronx](https://github.com/adhocore/gronx).
@@ -134,7 +135,8 @@ A call with `device` acts on that device's plugins, through its routes:
 `pluginsPaused` and `pluginsPausedAt`.
 
 `Ran` is `{"at","trigger","outcome","tools"?,"why"?}`: `trigger` is the
-event's kind, and `why` says why it was skipped, failed or refused.
+event's kind, and `why` says why it was skipped, failed or refused, as a
+Word, or as what its code threw.
 
 `Plugin` is `{"name","title","about","when","tools"?,"code"?,"prompt"?,"on","ran"?,"problem"?}`.
 - `when` is the list above. An app watches the circle of each place
@@ -142,8 +144,10 @@ event's kind, and `why` says why it was skipped, failed or refused.
 - `ran` is when it last ran, as RFC 3339.
 - `problem` is why its last run failed, either as a Word or as plain text.
 
-The event `plugins` carries the same list whenever it changes, including
-after each run. The event `notify` is a notice to show:
+The event `plugins` carries the same list, once for each change: whenever
+it changes, including after each run, and after a change this device asked
+of another one, when the list may be the same. The app loads
+`plugins.everywhere` again each time it hears it. The event `notify` is a notice to show:
 `{"id","plugin"?,"title","text","buttons"?,"reply"?}`. The app shows it with
 its buttons and reply box, and calls `plugin.answer` with its `plugin`
 once the person answers.
