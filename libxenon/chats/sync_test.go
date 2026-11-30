@@ -118,6 +118,7 @@ func openDevice(t *testing.T, name string, p *parrot, answerer string) *device {
 		},
 		Answerer: func() string { return d.answerer.Load().(string) },
 		Tell:     d.app.tell,
+		Wake:     func(context.Context, string) error { return nil },
 	})
 	if err != nil {
 		t.Fatal(err)

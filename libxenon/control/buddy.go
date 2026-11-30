@@ -19,12 +19,13 @@ import (
 // Op is one thing the app's Bluetooth does to the device with Bluetooth name
 // Name, e.g. {"do":"send","name":"iPhone","reports":[{"id":1,"data":"AAAEAAAAAAA="}]}.
 // Do is pair (as Descriptor says), forget, link (connect as Descriptor says),
-// send, or unlink.
+// send, unlink, or ring (notify the doorbell's subscribers of Bell).
 type Op struct {
 	Do         string   `json:"do"`
 	Name       string   `json:"name"`
 	Descriptor []byte   `json:"descriptor"`
 	Reports    []Report `json:"reports"`
+	Bell       string   `json:"bell,omitempty"`
 }
 
 // Buddy is this device as other devices' Bluetooth keyboard and mouse, and
@@ -80,6 +81,9 @@ func (b *Buddy) Press(target string, in Input) error {
 			return nil
 		}
 		return b.unlink(linked)
+	}
+	if in.Ring {
+		return b.ring(target)
 	}
 	if linked != target {
 		if err := b.link(linked, target); err != nil {
@@ -168,6 +172,17 @@ func (b *Buddy) unlink(linked string) error {
 	}
 	sent := b.radio(Op{Do: "send", Name: name, Reports: b.hand.released()})
 	return errors.Join(sent, b.radio(Op{Do: "unlink", Name: name}))
+}
+
+// ring rings the doorbell this device serves beside its keyboard, saying
+// "<target> <this device>": every iPhone subscribed to it hears, and only
+// target answers, by waking xenon and asking its person to open it.
+func (b *Buddy) ring(target string) error {
+	name, err := b.bluetoothOf(target)
+	if err != nil {
+		return err
+	}
+	return b.radio(Op{Do: "ring", Name: name, Bell: target + " " + b.node.Name})
 }
 
 // send sends s's reports to target one at a time with its waits.

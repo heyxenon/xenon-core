@@ -82,13 +82,21 @@ func (x *Xenon) keepToolControl(device string, tookIt bool) {
 	if !tookIt {
 		return
 	}
-	x.toolControls[device] = time.AfterFunc(toolIdle, func() {
-		x.mu.Lock()
-		delete(x.toolControls, device)
-		controller := x.controller
-		x.mu.Unlock()
-		controller.Release(device)
-	})
+	x.toolControls[device] = time.AfterFunc(toolIdle, func() { x.letGoForTools(device) })
+}
+
+// letGoForTools lets go of device now, when the tools took control of it.
+func (x *Xenon) letGoForTools(device string) {
+	x.mu.Lock()
+	idle := x.toolControls[device]
+	delete(x.toolControls, device)
+	controller := x.controller
+	x.mu.Unlock()
+	if idle == nil {
+		return
+	}
+	idle.Stop()
+	controller.Release(device)
 }
 
 // controlNow is this device's buddy and controller, once it has joined the

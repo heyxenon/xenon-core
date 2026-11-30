@@ -123,7 +123,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
-	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send})
+	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send, Wake: x.wake})
 	if err != nil {
 		cancel()
 		return nil, err

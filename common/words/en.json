@@ -213,8 +213,12 @@
   },
   "pair": {
     "how": "On {device}, tap this phone in Settings › Bluetooth, then Pair.",
-    "how_iphone": "Tap {device} in Settings › Bluetooth here, then Pair.",
+    "how_iphone": "Tap {device} in Settings › Bluetooth here, then Pair, and turn on AssistiveTouch and Full Keyboard Access in Settings › Accessibility.",
     "title": "Be {device}'s keyboard"
+  },
+  "doorbell": {
+    "body": "Open xenon to show it this screen.",
+    "title": "{device} wants to use this iPhone"
   },
   "presser": {
     "about": "Let your devices control this phone.",

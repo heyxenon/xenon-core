@@ -18,6 +18,7 @@ type Input struct {
 	Mouse   *Mouse `json:"mouse,omitempty"`
 	Touch   *Touch `json:"touch,omitempty"`
 	Release bool   `json:"release,omitempty"` // let go of everything: control ended
+	Ring    bool   `json:"ring,omitempty"`    // ring the target's doorbell, which wakes xenon on an iPhone
 }
 
 // Key is one key pressed or let go, e.g. {"name":"enter","down":true}.

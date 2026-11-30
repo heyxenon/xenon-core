@@ -27,6 +27,7 @@ func openIn(t *testing.T, dir string) (*Chats, *[]string) {
 		Dir:      dir,
 		Device:   func() string { return "mac" },
 		Agent:    func() (Agent, error) { return nil, errors.New("no model") },
+		Wake:     func(context.Context, string) error { return nil },
 		Answerer: func() string { return "" },
 		Tell: func(topic string, _ any) {
 			mu.Lock()
