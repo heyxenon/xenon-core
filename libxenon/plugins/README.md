@@ -53,7 +53,7 @@ work in one of two ways:
   goes when it is removed; writing it again keeps it.
 - **Kept as files:** `plugins/<name>.json` in the device's folder, what
   it keeps in `plugins/storage/<name>.json`, its runs in
-  `plugins/runs/<name>.json`, and Pause all in `plugins/paused.json`.
+  `plugins/runs/<name>.json`, and Pause all in `plugins/all/paused.json`.
 
 The JS engine is [goja](https://github.com/dop251/goja) and the schedule is a
 cron line read by [gronx](https://github.com/adhocore/gronx).
