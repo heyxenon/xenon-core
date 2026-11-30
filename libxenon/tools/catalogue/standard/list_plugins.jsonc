@@ -1,0 +1,6 @@
+// Runs in Go, in plugins.go.
+{
+  "description": "List this device's plugins with their code, whether each is on, and why its last run failed.",
+  "whileLocked": true,
+  "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux"],
+}
