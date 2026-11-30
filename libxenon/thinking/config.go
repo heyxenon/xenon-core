@@ -3,6 +3,7 @@ package thinking
 import (
 	"time"
 
+	"charm.land/catwalk/v3/pkg/catwalk"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/adk/v2/session"
 )
@@ -19,6 +20,9 @@ type Config struct {
 	SilenceSeconds  int     `json:"silenceSeconds"`  // idle timeout while a turn runs
 	EssentialWindow int     `json:"essentialWindow"` // a model with a context window this small gets only EssentialTools
 	StandardWindow  int     `json:"standardWindow"`  // and one up to this window, only StandardTools
+	// LocalModels are the models xenon offers to run on the device, from a
+	// small phone up to a computer with a graphics card.
+	LocalModels []catwalk.Model `json:"localModels"`
 
 	Chats          session.Service    `json:"-"` // where the chats are kept
 	Zone           *time.Location     `json:"-"` // Go's local zone is UTC on mobile
@@ -47,4 +51,5 @@ type Model struct {
 	Provider string
 	Name     string
 	Key      string
+	Think    bool // a local model thinks before it answers
 }
