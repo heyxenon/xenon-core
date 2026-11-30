@@ -251,19 +251,29 @@ func TestRunStops(t *testing.T) {
 	}
 }
 
-// fakeTools serves the tool ring, which answers {"rang": true} and tells
-// rang, and the tool tap, which fails.
-func fakeTools(t *testing.T) (tools mcp.Transport, rang <-chan bool) {
+// called tells what fakeTools' tools were asked.
+type called struct {
+	rang    chan bool
+	replied chan map[string]any
+}
+
+// fakeTools serves the tool ring, which answers {"rang": true}, the tool
+// tap, which fails, and act_on_notice, each telling called.
+func fakeTools(t *testing.T) (mcp.Transport, called) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "fake"}, nil)
-	rings := make(chan bool, 10)
+	c := called{rang: make(chan bool, 10), replied: make(chan map[string]any, 10)}
 	mcp.AddTool(server, &mcp.Tool{Name: "ring"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
-		rings <- true
+		c.rang <- true
 		return nil, map[string]bool{"rang": true}, nil
 	})
 	mcp.AddTool(server, &mcp.Tool{Name: "tap"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
 		return nil, nil, errors.New("tapped")
 	})
-	return transport{server}, rings
+	mcp.AddTool(server, &mcp.Tool{Name: "act_on_notice"}, func(_ context.Context, _ *mcp.CallToolRequest, in map[string]any) (*mcp.CallToolResult, any, error) {
+		c.replied <- in
+		return nil, map[string]bool{"done": true}, nil
+	})
+	return transport{server}, c
 }
 
 // transport connects to server on a new connection each time, as the
@@ -355,7 +365,7 @@ func TestHop(t *testing.T) {
 // is still under way.
 func TestNotify(t *testing.T) {
 	posted := make(chan Notice, 1)
-	tools, rang := fakeTools(t)
+	tools, called := fakeTools(t)
 	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Tell: func(event string, body any) {
 		if event == "notify" {
 			posted <- body.(Notice)
@@ -375,7 +385,7 @@ func TestNotify(t *testing.T) {
 	if err := p.Answer(t.Context(), Answer{Plugin: text.Name, Button: "Done"}); err != nil {
 		t.Fatal(err)
 	}
-	<-rang
+	<-called.rang
 	waitRun(p, text.Name)
 	if _, err := p.Notify("", Notice{Title: "x", Buttons: []string{"a", "b", "c", "d"}}); err == nil {
 		t.Error("a notice with 4 buttons posts")
@@ -565,5 +575,57 @@ func TestSignalKeepsPrivate(t *testing.T) {
 	runs, _ := p.Runs("forward")
 	if len(runs) != 1 || runs[0].Outcome != outcomeFailed || !strings.Contains(runs[0].Why, "never what a notice said") {
 		t.Errorf("the forward ran %+v", runs)
+	}
+}
+
+// xenon.ask drafts a reply in a turn that may only notify, at most once
+// every thinkSoonest, and the reply goes once the person taps Send on its
+// notice; a Send on a reply no longer kept says so.
+func TestAskReply(t *testing.T) {
+	asked := make(chan string, 1)
+	posted := make(chan Notice, 1)
+	tools, called := fakeTools(t)
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Hears: []string{"notice"},
+		Think: func(_ context.Context, text string) error { asked <- text; return nil },
+		Tell: func(event string, body any) {
+			if event == "notify" {
+				posted <- body.(Notice)
+			}
+		}}
+	text := Text{Name: "mom", Title: "Mom", About: "Answers Mom.", When: []Trigger{{On: "notice", From: "mom"}}, Tools: []string{"notify", "act_on_notice"},
+		Code: `if (!xenon.ask("Reply that I'm driving.", {then: "reply"}).asked) throw new Error("not asked")`}
+	if err := p.Write(text); err != nil {
+		t.Fatal(err)
+	}
+	p.SetOn(text.Name, true)
+	p.Heard(t.Context(), Event{"kind": "notice", "key": "k1", "from": "Mom", "title": "Mom", "text": "Where are you?"})
+	said := <-asked
+	waitRun(p, text.Name)
+	if _, err := p.Guard(said, "act_on_notice", map[string]any{"key": "k1", "do": "reply", "text": "x"}); err == nil {
+		t.Error("the asking turn replies by itself")
+	}
+	if _, err := p.Guard(said, "notify", map[string]any{"text": "Driving, call you soon."}); err != nil {
+		t.Fatal(err)
+	}
+	n := <-posted
+	if n.Plugin != "" || !slices.Equal(n.Buttons, []string{sendLabel}) {
+		t.Fatalf("posted %+v", n)
+	}
+	if err := p.Answer(t.Context(), Answer{Notice: n.ID, Button: sendLabel}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-called.replied; got["key"] != "k1" || got["text"] != "Driving, call you soon." {
+		t.Errorf("replied %v", got)
+	}
+	if err := p.Answer(t.Context(), Answer{Notice: n.ID, Button: sendLabel}); err != nil {
+		t.Fatal(err)
+	}
+	if gone := <-posted; gone.Text != word("plugins.draft_gone", nil) {
+		t.Errorf("a Send on a reply sent already posted %+v", gone)
+	}
+	p.Heard(t.Context(), Event{"kind": "notice", "key": "k2", "from": "Mom", "title": "Mom", "text": "Hello?"})
+	waitRun(p, text.Name)
+	if runs, _ := p.Runs(text.Name); runs[0].Outcome != outcomeFailed || len(asked) != 0 {
+		t.Errorf("asked again within thinkSoonest: %+v", runs[0])
 	}
 }

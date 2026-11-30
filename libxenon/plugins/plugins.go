@@ -71,12 +71,14 @@ type Plugins struct {
 	// notice there.
 	Call func(ctx context.Context, device, method, path string, in, out any) error
 
-	mu      sync.Mutex          // one change to the files at a time
-	live    sync.Mutex          // guards what follows
-	running map[string]*running // by name, the plugins running now
-	power   *charge             // the power as the app last told it
-	looked  time.Time           // when Due last looked for schedules
-	next    time.Time           // when the app was last told the next schedule comes
+	mu      sync.Mutex           // one change to the files at a time
+	live    sync.Mutex           // guards what follows
+	running map[string]*running  // by name, the plugins running now
+	power   *charge              // the power as the app last told it
+	looked  time.Time            // when Due last looked for schedules
+	next    time.Time            // when the app was last told the next schedule comes
+	asked   map[string]time.Time // by plugin, when its code last had the model think with xenon.ask
+	drafts  map[string]draft     // by their notices' IDs, the replies waiting for Send
 
 	notices seen  // the notices heard, so one told again sets nothing off
 	chain   chain // plugins setting each other off

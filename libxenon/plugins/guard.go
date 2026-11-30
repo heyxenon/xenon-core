@@ -30,6 +30,7 @@ type limits struct {
 	Tools   []string `json:"tools"`
 	Private []string `json:"private,omitempty"` // what the notice that set it off said, which never leaves this device
 	Hop     int      `json:"hop"`               // how many plugins in a row set this run off
+	Draft   string   `json:"draft,omitempty"`   // the notice whose reply its notify drafts, for xenon.ask
 	Device  string   `json:"device,omitempty"`  // where the plugin lives, which a model on another device answers for
 }
 
@@ -133,6 +134,9 @@ func (p *Plugins) intercept(ctx context.Context, l limits, tool string, args map
 	p.used(l.Plugin, tool)
 	switch tool {
 	case "notify":
+		if l.Draft != "" {
+			return p.draftFor(l, args)
+		}
 		return p.notifyHome(ctx, l, args)
 	case "signal":
 		return map[string]any{}, p.signalFor(ctx, l, args)

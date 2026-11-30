@@ -122,6 +122,19 @@ written in it, since another app's notice is anyone's words. Its message
 ends with its limits, inside `<plugin-limits>`, and each tool call of the
 turn is checked against them, on whichever device's model answers it.
 
+## Asking the model from code
+
+Code can have the model think with `xenon.ask(text, {see?: "notice", then?:
+"reply"})`, which answers `{"asked": true}` at once. Like a plugin that
+thinks, a plugin asks at most once every 5 minutes, and an ask sooner
+answers `{"asked": false}`. The model answers in a turn of its own that may
+use only `notify`, so its answer comes as one notice. With `see: "notice"`
+it also sees the notice that set the plugin off; with `then: "reply"` it
+drafts a reply to that notice, which xenon shows as a notice with Send and
+sends with `act_on_notice` only when the person taps it, within an hour. A
+Send on a reply no longer kept, after that hour or a restart, posts a notice
+that says so. The plugin lists `notify`, and `act_on_notice` to reply.
+
 ## Signals
 
 The tool `signal` sends `{name, device?, text?}` to a device's plugins, this
@@ -159,7 +172,7 @@ Each device tells its `hears` in its state.
 | `plugin.runs` | `{"device"?,"name"}` | `[Ran]`, newest first |
 | `plugins.due` | `{}` | `{}`; runs the schedules that came due, as the app's alarm rings |
 | `plugin.signal` | `{"name","text"?,"from"}` | `{}`; a signal from a Shortcut, another app or the command line on this device; `from` is its name, or a Word as JSON |
-| `plugin.answer` | `{"plugin","button"?,"text"?}` | `{}`; the person's answer to a notice, which waits if the plugin is running |
+| `plugin.answer` | `{"plugin","notice","button"?,"text"?}` | `{}`; the person's answer to a notice, which waits if the plugin is running |
 
 The app also answers the call `ask`, a "tool" event that isn't a tool, as
 `allow` is: `{"question","yes"}`, two Words, which it shows with Cancel and
@@ -191,9 +204,10 @@ it changes, including after each run, and after a change this device asked
 of another one, when the list may be the same. The app loads
 `plugins.everywhere` again each time it hears it. The event `notify` is a notice to show:
 `{"id","plugin"?,"title","text","buttons"?,"reply"?}`. The app shows it with
-its buttons and reply box, and calls `plugin.answer` with its `plugin`
-once the person answers; Go takes an answer with no `plugin`, to a chat's
-notice, quietly.
+its buttons and reply box, and calls `plugin.answer` with its `plugin` and
+`id` once the person answers, even with no `plugin`: a drafted reply's
+notice has none, and its Send still goes to Go. Labels and text may be
+Words, as JSON, such as that Send.
 
 `Event` is `{"kind", …}`, with the fields in the table above, as the app
 hears them:

@@ -242,6 +242,7 @@
         "another_app": "otra app",
         "away": "{device} no está conectado",
         "command_line": "la línea de comandos",
+        "draft_gone": "Esa respuesta esperó demasiado, o xenon se reinició, así que no se envió.",
         "failed": "La última ejecución falló: {why}",
         "needs": "Necesita {permission}",
         "never_ran": "Aún no se ha ejecutado",
