@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/heyxenon/xenon/libxenon/internal/sqlite"
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
@@ -205,6 +206,11 @@ func (b *Buddy) Pair(ctx context.Context, device, bluetooth, via string) error {
 		return fmt.Errorf("Pairing with %s is waiting already: tap this device in its Bluetooth settings.", device)
 	}
 	defer b.pairing.Unlock()
+	// A device not heard from yet is tried: it may be one this device can be
+	// the keyboard of.
+	if target := b.node.StateOf(device).Platform; target != "" && !canBeKeyboard(b.node.StateOf(b.node.Name).Platform, target) {
+		return &words.Word{Key: "bluetooth.cant_be_keyboard"}
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	touch := b.node.StateOf(b.node.Name).Touch

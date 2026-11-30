@@ -23,9 +23,10 @@ type Row struct {
 	Busy   string `json:"busy"`   // the device controlling through this pairing now, or ""
 }
 
-// ViewOf is me's View, from my own state and my peers'. Only an iPhone or
-// iPad needs a buddy, and only it is offered one; an offline peer tells
-// nothing, so only my own pairings with it still show.
+// ViewOf is me's View, from my own state and my peers'. Only a device that
+// can't press on itself now is offered buddies, each one that can be its
+// keyboard; an offline peer tells nothing, so only my own pairings with it
+// still show.
 func ViewOf(me string, own network.State, peers []network.Peer) View {
 	var v View
 	online := map[string]bool{}
@@ -39,10 +40,10 @@ func ViewOf(me string, own network.State, peers []network.Peer) View {
 				busy = s.ControlledBy
 			}
 			v.Controlling = append(v.Controlling, Row{Device: p.Name, Online: p.Online, Paired: true, Busy: busy})
-		case p.Online && s.Buddy && needsBuddy(own.Platform):
+		case p.Online && offered(s, own):
 			v.Controlling = append(v.Controlling, Row{Device: p.Name, Online: true})
 		}
-		if p.Online && own.Buddy && needsBuddy(s.Platform) && !slices.Contains(own.BuddyFor, p.Name) {
+		if p.Online && offered(own, s) && !slices.Contains(own.BuddyFor, p.Name) {
 			v.Controlled = append(v.Controlled, Row{Device: p.Name, Online: true})
 		}
 	}
@@ -72,4 +73,23 @@ const macNoKeyboard = "A Mac can't be an iPhone's keyboard. A Linux computer or 
 // others reach it only through a buddy.
 func needsBuddy(platform network.Platform) bool {
 	return platform == network.IOS || platform == network.IPadOS
+}
+
+// offered says whether target is offered buddy as its keyboard.
+func offered(buddy, target network.State) bool {
+	return buddy.Buddy && !target.Presses && canBeKeyboard(buddy.Platform, target.Platform)
+}
+
+// canBeKeyboard says whether a buddy on platform buddy can be the Bluetooth
+// keyboard of a device on platform target: a phone, tablet or Linux or
+// Windows computer, but no iPhone or iPad for Windows, which keeps an app's
+// Bluetooth LE keyboard nameless while they list only named ones.
+func canBeKeyboard(buddy, target network.Platform) bool {
+	switch target {
+	case network.IOS, network.IPadOS:
+		return buddy != network.Windows
+	case network.Android, network.Linux, network.Windows:
+		return true
+	}
+	return false
 }

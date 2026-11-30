@@ -24,15 +24,15 @@ controller = target                                 no socket: presses on itself
   - It's sent as JSON over one open connection. There's no binary encoding.
 - **The controller** turns its own events into `Input`. It removes its own letterbox bars first, because only it knows where the picture sits in its window.
 - **The pressing device** keeps one controller at a time (`ControlledBy`), then presses on itself or translates for Bluetooth. Which one is a single "is the target me?" check.
-- **Radio** is the app's Bluetooth code: `Radio.kt` on Android, `Radio.Linux.cs` on Linux. Go can't reach Bluetooth, so it gives the app small orders: pair, link, send these bytes, unlink, forget. The app decides nothing.
-  - Android is a classic Bluetooth keyboard; Linux is a Bluetooth LE one (HID over GATT), since BlueZ keeps the classic keyboard ports for itself.
+- **Radio** is the app's Bluetooth code: `Radio.kt` on Android, `Radio.Linux.cs` and `Radio.Windows.cs` on the desktop. Go can't reach Bluetooth, so it gives the app small orders: pair, link, send these bytes, unlink, forget. The app decides nothing.
+  - Android is a classic Bluetooth keyboard; Linux and Windows are Bluetooth LE ones (HID over GATT), since each keeps the classic keyboard ports for itself.
   - A Mac can't be one for an iPhone. macOS 27 takes no keyboard class of device (the private
     `setClassOfDevice:forTimeInterval:` succeeds, and the class reads back 0), so an iPhone pairs with
     it as a computer and refuses its HID control channel (L2CAP 0x11: 0xe00002bc). CoreBluetooth won't
     serve HID over LE either: adding service 0x1812 fails with CBErrorDomain 8, "The specified UUID is
     not allowed for this operation." A Mac's Control view says so instead of offering Pair.
   - Each pairs the same way: it shows itself as a keyboard, and the target's person taps it in the target's Bluetooth settings, so nobody types a name and each side asks once.
-  - Windows can't be one: it won't name an app's Bluetooth LE keyboard, and iPhones list only named ones.
+  - Windows is one for Android, Linux and Windows only: it won't name an app's Bluetooth LE keyboard, and iPhones, iPads and Fire TVs list only named ones (`canBeKeyboard`, `view.go`).
 - **No rotation in State.** An iPhone maps the absolute pointer's 0..1 to its screen as the person sees it, upright or turned (tested). Pair iPhones with touch for that pointer. The mouse lands only roughly, because the iPhone speeds it up on fast moves and the screen's turn swaps its range, so it's a fallback.
 
 ## Who presses
@@ -98,9 +98,9 @@ Who pages whom, and what is kept:
 `ViewOf` (`view.go`) builds each device's two lists from everyone's State; the apps only draw them.
 
 - **Controls this device** (`controlling`): its paired buddies, with who is pressing through each now;
-  for an iPhone or iPad, also every online buddy it could pair with.
+  for a device that can't press on itself now, also every online buddy that can be its keyboard.
 - **This device controls** (`controlled`): the devices it is the buddy of; for a buddy, also every online
-  iPhone or iPad it could be the buddy of.
+  device that can't press on itself now and whose keyboard it can be.
 - An iPhone or iPad with no paired buddy gets the hint "Pair at least one."
 
 ## hid.go
