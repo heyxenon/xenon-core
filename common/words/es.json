@@ -296,6 +296,7 @@
         "tell_xenon_about": "Activa los plugins que esperan esta señal.",
         "thinks": "Piensa",
         "title": "Plugins",
+        "tools_not_listed": "{device} no mostró sus herramientas.",
         "unreadable": "No se pudieron leer los plugins de {device}.",
         "uses": "Usa {tools}",
         "why_kept_here": "Falló; lo que lanzó su código solo se ve en su propio dispositivo.",

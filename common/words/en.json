@@ -335,6 +335,7 @@
     "tell_xenon_about": "Sets off the plugins waiting for this signal.",
     "thinks": "Thinks",
     "title": "Plugins",
+    "tools_not_listed": "{device} didn't list its tools.",
     "unreadable": "Couldn't read the plugins on {device}.",
     "uses": "Uses {tools}",
     "why_kept_here": "It failed; what its code threw shows only on its own device.",
