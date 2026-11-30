@@ -272,6 +272,13 @@
     "turn_on_click_and_type": "Turn on Click and type",
     "turn_on_read_windows": "Turn on Read windows"
   },
+  "plugins": {
+    "failed": "Last run failed: {why}",
+    "none": "No plugins yet",
+    "none_how": "Ask xenon to make one, such as “ring my phone every evening at 9”.",
+    "title": "Plugins",
+    "uses": "Uses {tools}"
+  },
   "access": {
     "accessibility_off": "Turn on accessibility, then Continue.",
     "allow_screen_and_input": "Allow screen and input, then Continue.",
