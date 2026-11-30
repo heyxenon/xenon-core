@@ -293,7 +293,7 @@ type trigger struct {
 	Hop        int  // how many plugins in a row set it off
 	Asked      bool // the person asked for this run
 	FromNotice bool // a signal from a run that a notice set off set it off
-	Late    bool     // a schedule's run long after its time, as after Go slept through it
+	Late       bool // a schedule's run long after its time, as after Go slept through it
 }
 
 // start runs plugin for t, if it may run and isn't running already, and
