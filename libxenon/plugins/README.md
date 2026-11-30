@@ -75,7 +75,7 @@ what the plugin is `{"on"}`:
 | `{"on":"signal","name":"leaving-home"}` | a signal whose name has those words, from a plugin or the model on any device, a Shortcut or another app | `{"kind":"signal","name","text"?,"from"}` |
 | `{"on":"notice","words":["parcel","out for delivery"],"app":"amazon","from":"mom"}` | a notice from another app whose title or text has all these words and phrases, from an app and a sender whose names have those words; none of them means every notice | `{"kind":"notice","app","from"?,"category"?,"title","text"}` |
 | `{"on":"notice_removed", …}` | the same, as the notice goes away | the same, with `"kind":"notice_removed"` |
-| `{"on":"presence","state":"came","name":"mac"}`, `went` | one of the person's devices coming online or going away; `name` is words its name has | `{"kind":"presence","state","name"}` |
+| `{"on":"presence","state":"came","name":"mac"}`, `went` | one of the person's devices coming online or going away, once that has lasted 30 seconds, so a device that drops and comes straight back sets nothing off; `name` is words its name has | `{"kind":"presence","state","name"}` |
 | `{"on":"power","state":"low"}`, `okay`, `plugged`, `unplugged` | the battery falling to 15% or climbing back past it, power plugged in or unplugged | `{"kind":"power","state","percent"}` |
 | `{"on":"motion"}` | the device starting to move after lying still | `{"kind":"motion"}` |
 | `{"on":"screen","state":"locked"}`, `unlocked` | the screen locking or unlocking | `{"kind":"screen","state"}` |

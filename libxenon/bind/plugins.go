@@ -166,33 +166,6 @@ func (x *Xenon) callPeer(ctx context.Context, device, method, path string, in, o
 	return node.Call(ctx, device, method, path, in, out)
 }
 
-// hearPresence tells the plugins which of the person's devices came online
-// or went since was, the set online when the peers were last told, and
-// gives the set online now. Before any was, the peers are how things are,
-// not a change.
-func (x *Xenon) hearPresence(was map[string]bool, peers []network.Peer) map[string]bool {
-	online := map[string]bool{}
-	for _, peer := range peers {
-		if peer.Online {
-			online[peer.Name] = true
-		}
-	}
-	if was == nil {
-		return online
-	}
-	for device := range online {
-		if !was[device] {
-			x.heardPresence(device, true)
-		}
-	}
-	for device := range was {
-		if !online[device] {
-			x.heardPresence(device, false)
-		}
-	}
-	return online
-}
-
 // heardPresence tells the plugins that device came or went.
 func (x *Xenon) heardPresence(device string, came bool) {
 	state := "went"

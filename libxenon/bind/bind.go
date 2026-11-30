@@ -313,7 +313,7 @@ func (x *Xenon) Start() error {
 	x.mu.Unlock()
 
 	x.send("up", node)
-	var online map[string]bool // the devices online as the peers were last told, for presence
+	presence := &presence{x: x}
 	node.OnPeers(func(peers []network.Peer) {
 		own := node.StateOf(node.Name)
 		x.send("peers", peers)
@@ -321,7 +321,7 @@ func (x *Xenon) Start() error {
 		x.send("control", control.ViewOf(node.Name, own, peers))
 		x.send("status", x.status(peers))
 		x.followPause(peers)
-		online = x.hearPresence(online, peers)
+		presence.heard(peers)
 	})
 	node.OnRemoved(func() {
 		x.forget(node)
