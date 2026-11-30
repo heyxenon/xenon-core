@@ -137,7 +137,7 @@ devices. Each device tells its `hears` in its state.
 | `plugin.run` | `{"device"?,"name"}` | `{}`; runs it once now, even when it is off, since the person asked |
 | `plugin.remove` | `{"device"?,"name"}` | `{}` |
 | `plugin.event` | `Event` | `{}`; something the app heard, which sets off the plugins that wait for it |
-| `plugins.everywhere` | `{}` | `{"paused","devices":[{"device","online","plugins","problem"?}]}`, this device first; an away device lists none |
+| `plugins.everywhere` | `{}` | `{"paused","devices":[{"device","online","plugins","problem"?}]}`, this device first; an away device lists none, and `problem`, a Word, says why one online listed none |
 | `plugins.pause` | `{"on"}` | `{}`; Pause all, on every device. Only the person's Run now runs while it is on |
 | `plugin.runs` | `{"device"?,"name"}` | `[Ran]`, newest first |
 | `plugin.signal` | `{"name","text"?,"from"}` | `{}`; a signal from a Shortcut or another app on this device |
