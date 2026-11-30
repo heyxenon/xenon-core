@@ -26,11 +26,12 @@ func (x *Xenon) models() (string, error) {
 		}
 		providers = append(providers, thinking.AccountProvider(a.Provider, offered))
 	}
-	list := make([]any, 0, len(providers)+1)
+	list := []any{}
 	for _, p := range providers {
 		list = append(list, p)
 	}
-	return reply(append(list, offeredHere{ID: local.Provider, Models: x.thinking.LocalModels}), nil)
+	list = append(list, offeredHere{ID: local.Provider, Name: "On this device", Models: x.thinking.LocalModels})
+	return reply(list, nil)
 }
 
 // offeredHere lists the models xenon offers to run on this device as a

@@ -336,7 +336,12 @@
     "key_of": "{provider} key",
     "with_size": "{what} · {size}",
     "downloading_short": "Downloading… {percent}%",
-    "download_named": "Download {model}"
+    "download_named": "Download {model}",
+    "about_qwen35_08b": "Fastest, for quick questions",
+    "about_qwen3vl_2b": "Small, reads pictures well",
+    "about_qwen35_4b": "Smarter, for newer phones",
+    "about_qwen3vl_8b": "Sharp with pictures, for computers",
+    "about_ui_venus_9b": "Best at using apps, for computers"
   },
   "chat": {
     "actions": "Rename or delete",

@@ -6,6 +6,8 @@ import (
 	"charm.land/catwalk/v3/pkg/catwalk"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/adk/v2/session"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 // Config holds the thinking settings: Chats, Zone, Model and Accounts come
@@ -49,8 +51,8 @@ func (c Config) toolsFor(window int) []string {
 // Model page says of it.
 type LocalModel struct {
 	catwalk.Model
-	Size  int64  `json:"size"`  // the bytes it downloads
-	About string `json:"about"` // what it's good for, e.g. "Fastest, text only"
+	Size  int64      `json:"size"`  // the bytes it downloads
+	About words.Word `json:"about"` // the word for what it's good for
 }
 
 // Model is a catwalk provider and model, e.g. anthropic and claude-opus-5-5,

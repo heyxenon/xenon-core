@@ -291,7 +291,12 @@
         "key_of": "Clave de {provider}",
         "with_size": "{what} · {size}",
         "downloading_short": "Descargando… {percent} %",
-        "download_named": "Descargar {model}"
+        "download_named": "Descargar {model}",
+        "about_qwen35_08b": "El más rápido, para preguntas rápidas",
+        "about_qwen3vl_2b": "Pequeño, lee bien las imágenes",
+        "about_qwen35_4b": "Más listo, para celulares nuevos",
+        "about_qwen3vl_8b": "Muy bueno con imágenes, para computadoras",
+        "about_ui_venus_9b": "El mejor usando apps, para computadoras"
     },
     "chat": {
         "actions": "Cambiar nombre o eliminar",

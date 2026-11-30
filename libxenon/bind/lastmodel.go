@@ -19,8 +19,8 @@ func (x *Xenon) lastModels() map[string]string {
 	return last
 }
 
-// rememberModel keeps m as its provider's last model; failing to only
-// forgets it, so the provider's default answers next time.
+// rememberModel keeps m as its provider's last model. If it can't, the row
+// shows the provider's name and choosing it takes the provider's first model.
 func (x *Xenon) rememberModel(m thinking.Model) {
 	last := x.lastModels()
 	last[m.Provider] = m.Name

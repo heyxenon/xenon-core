@@ -335,9 +335,9 @@ func TestChoosingModels(t *testing.T) {
 	}
 }
 
-// Removing a model on this device deletes its files, and those of a download
-// cut off, so it is no longer listed as downloaded; the one in use, and a name outside the models'
-// folder, are refused or left alone.
+// Removing a model on this device deletes its files, and those of a
+// download cut off, so it is no longer listed as downloaded; the one in use,
+// and an ID that isn't listed, are refused.
 func TestRemovingALocalModel(t *testing.T) {
 	x, _, dir := onThisDevice(t)
 	x.thinking.LocalModels = []thinking.LocalModel{{Model: catwalk.Model{ID: "stand-in:Q4_0", Name: "Stand-in"}}, {Model: catwalk.Model{ID: "stand-in:Q8_0", Name: "Stand-in 8"}}}
@@ -353,11 +353,17 @@ func TestRemovingALocalModel(t *testing.T) {
 	if _, err := x.Call("source.remove", `{"id":"local:stand-in:Q4_0"}`); err == nil {
 		t.Fatal("removed the model in use")
 	}
-	call(t, x, "source.remove", `{"id":"local:../localmodels/stand-in:Q8_0"}`)
-	if got := listed(); len(got) != 2 {
-		t.Fatalf("a name outside the models' folder removed a model: %v", got)
+	for _, id := range []string{"local:../localmodels/stand-in:Q8_0", "local:x:..", "local:unsloth:", "local:a/b:../../c"} {
+		if _, err := x.Call("source.remove", `{"id":"`+id+`"}`); err == nil {
+			t.Errorf("removed %s, which isn't listed", id)
+		}
 	}
-	os.MkdirAll(filepath.Join(dir, "localmodels", "stand-in", "Q8_0.part"), 0o700) // a newer download, cut off
+	if got := listed(); len(got) != 2 {
+		t.Fatalf("an ID that isn't listed removed a model: %v", got)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "localmodels", "stand-in", "Q8_0.part"), 0o700); err != nil { // a newer download, cut off
+		t.Fatal(err)
+	}
 	call(t, x, "source.remove", `{"id":"local:stand-in:Q8_0"}`)
 	for _, gone := range []string{"Q8_0", "Q8_0.part"} {
 		if _, err := os.Stat(filepath.Join(dir, "localmodels", "stand-in", gone)); !os.IsNotExist(err) {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"slices"
-	"strings"
 
 	"charm.land/catwalk/v3/pkg/catwalk"
 
@@ -80,11 +79,11 @@ func sourcesOf(h have, use using) []source {
 	if use.model.Provider == local.Provider {
 		kind = "local"
 	}
-	offered := kind == "local" && slices.ContainsFunc(h.local, func(m catwalk.Model) bool { return m.ID == use.model.Name })
+	notDownloaded := kind == "local" && slices.ContainsFunc(h.local, func(m catwalk.Model) bool { return m.ID == use.model.Name })
 	return append(list, source{
 		ID: kind + ":" + use.model.Name, Kind: kind, Provider: use.model.Provider,
 		Name: modelName(use.model.Provider, use.model.Name, h.local), Model: use.model.Name,
-		State: use.state, Why: use.why, InUse: true, Downloaded: use.downloaded, NotDownloaded: offered,
+		State: use.state, Why: use.why, InUse: true, Downloaded: use.downloaded, NotDownloaded: notDownloaded,
 	})
 }
 
@@ -169,31 +168,37 @@ func (x *Xenon) inUse() using {
 var localStates = map[string]string{"model.stopped": "stopped", "model.starting": "starting", "model.downloading": "starting"}
 
 // removeSource lets go of the source {"id"}, unless it is in use: it signs
-// out of an account, forgets a provider's key, or deletes a model's files.
+// out of an account, forgets a provider's key, or deletes a model's files
+// and those of a download cut off. Only an ID in the list is let go of.
 func (x *Xenon) removeSource(args string) (string, error) {
 	var in struct{ ID string }
 	if err := json.Unmarshal([]byte(args), &in); err != nil {
 		return "", err
 	}
-	kind, name, _ := strings.Cut(in.ID, ":")
-	if slices.ContainsFunc(x.sourceList(), func(s source) bool { return s.ID == in.ID && s.InUse }) {
+	list := x.sourceList()
+	i := slices.IndexFunc(list, func(s source) bool { return s.ID == in.ID })
+	if i < 0 {
+		return "", errors.New("There is no source " + in.ID + ".")
+	}
+	s := list[i]
+	if s.InUse {
 		return "", errors.New("That model is in use. Choose another one first.")
 	}
 	var err error
-	switch kind {
+	switch s.Kind {
 	case "account":
 		var a *providers.Account
-		if a, err = x.accountOf(name); err == nil {
+		if a, err = x.accountOf(s.Provider); err == nil {
 			err = a.SignOut()
 		}
 	case "cloud":
-		err = x.host.SetSecret(keyName(name), "")
+		err = x.host.SetSecret(keyName(s.Provider), "")
 	case "local":
-		if folder := local.Folder(x.dir, name); folder != "" {
-			err = errors.Join(os.RemoveAll(folder), os.RemoveAll(folder+".part")) // .part: a download cut off
+		folder := local.Folder(x.dir, s.Model)
+		if folder == "" {
+			return "", errors.New("There is no source " + in.ID + ".")
 		}
-	default:
-		err = errors.New("There is no source " + in.ID + ".")
+		err = errors.Join(os.RemoveAll(folder), os.RemoveAll(folder+".part"))
 	}
 	if err != nil {
 		return "", err
