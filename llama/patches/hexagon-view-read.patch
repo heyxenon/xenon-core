@@ -1,0 +1,36 @@
+Hexagon NPU: reading a view of a weight (a reshape, permute, ...) reads
+through its source, so a tiled weight is unpacked and vision embeddings
+come out right. Upstream issue 31104, still open.
+
+diff --git a/ggml/src/ggml-hexagon/ggml-hexagon.cpp b/ggml/src/ggml-hexagon/ggml-hexagon.cpp
+index f9daf10f2..1dd1f6412 100644
+--- a/ggml/src/ggml-hexagon/ggml-hexagon.cpp
++++ b/ggml/src/ggml-hexagon/ggml-hexagon.cpp
+@@ -705,6 +705,13 @@ static void ggml_backend_hexagon_buffer_get_tensor(ggml_backend_buffer_t buffer,
+                                                    void *                data,
+                                                    size_t                offset,
+                                                    size_t                size) {
++    // a view (reshape, permute, ...) of a tiled weight has its own flags without TILED,
++    // but its bytes are the source's: read them through the source so they are unpacked
++    if (tensor->view_src != nullptr) {
++        offset += tensor->view_offs;
++        tensor  = tensor->view_src;
++    }
++
+     auto sbuf = (ggml_hexagon_shared_buffer *) buffer->context;
+     auto sess = sbuf->sess;
+     const uint32_t flags = ggml_hexagon_tensor_get_flags(tensor);
+@@ -764,6 +771,13 @@ static void ggml_backend_hexagon_buffer_get_tensor_2d(ggml_backend_buffer_t buff
+                                                       size_t                n_copies,
+                                                       size_t                stride_tensor,
+                                                       size_t                stride_data) {
++    // a view (reshape, permute, ...) of a tiled weight has its own flags without TILED,
++    // but its bytes are the source's: read them through the source so they are unpacked
++    if (tensor->view_src != nullptr) {
++        offset += tensor->view_offs;
++        tensor  = tensor->view_src;
++    }
++
+     auto sbuf = (ggml_hexagon_shared_buffer *) buffer->context;
+     auto sess = sbuf->sess;
+     const uint32_t flags = ggml_hexagon_tensor_get_flags(tensor);

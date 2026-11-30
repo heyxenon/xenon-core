@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -99,47 +100,77 @@ func TestWatchEachOther(t *testing.T) {
 // stays whole and off the bitrate floor: lost packets are resent in time,
 // and not taken for a link too slow.
 func TestLosingLink(t *testing.T) {
+	shown, _, bitrate := streamOver(t, func(conn net.PacketConn) net.PacketConn { return &losing{PacketConn: conn, nth: 50} }, encoded)
+	if shown < streamed*9/10 {
+		t.Errorf("the watcher saw %d of %d frames", shown, streamed)
+	}
+	// A busy machine lowers the estimate too; loss taken for congestion pins it at the floor.
+	if bitrate <= minBitrate {
+		t.Errorf("the bitrate sank to the floor, %d", bitrate)
+	}
+}
+
+// A busy screen streamed for seconds over a home link, slower than the
+// sender's, with a router's short queue, 80 ms away and losing one packet in
+// 300, stays whole without asking for key frames again and again: each key
+// frame is paced out, not sent at once to overflow the queue, and the watcher
+// waits for a paced key frame and its resends rather than ask for more.
+func TestHomeLink(t *testing.T) {
+	shown, asked, _ := streamOver(t, func(conn net.PacketConn) net.PacketConn {
+		far := &delayed{PacketConn: conn, by: 80 * time.Millisecond}
+		return &narrow{PacketConn: &losing{PacketConn: far, nth: 300}, bitrate: 10_000_000, queue: 64 * 1024}
+	}, busy)
+	if shown < streamed*9/10 {
+		t.Errorf("the watcher saw %d of %d frames", shown, streamed)
+	}
+	if asked > 2 {
+		t.Errorf("the watcher asked for %d key frames", asked)
+	}
+}
+
+// streamed is how many frames streamOver sends: 10 s at 30 a second.
+const streamed = 300
+
+// streamOver streams a screen from a sharer whose packets leave through link
+// to a watcher, as its encoder would: at the bitrate it is told, with a key
+// frame every 2 s and whenever asked, each made by frame. It returns how many
+// frames the watcher saw, how many key frames it asked for after the first,
+// and the bitrate at the end.
+func streamOver(t *testing.T, link func(net.PacketConn) net.PacketConn, frame func(bitrate int, key bool) []byte) (shown, asked, bitrate int) {
 	control := networktest.Control(t)
-	var bitrate atomic.Int64
-	bitrate.Store(startBitrate)
-	asked := make(chan struct{}, 1)
-	sharer, _ := startLosing(t, control, "sharer", 50, func(topic string, v any) {
+	var aim, asks atomic.Int64
+	aim.Store(startBitrate)
+	wanted := make(chan struct{}, 1)
+	sharer, _ := startOn(t, control, "sharer", link, func(topic string, v any) {
 		switch topic {
 		case "encode":
-			bitrate.Store(int64(v.(encoding).Bitrate))
+			aim.Store(int64(v.(encoding).Bitrate))
 		case "keyframe":
+			asks.Add(1)
 			select {
-			case asked <- struct{}{}:
+			case wanted <- struct{}{}:
 			default:
 			}
 		}
 	}, nil)
-	var shown atomic.Int64
-	watcher, _ := start(t, control, "watcher", func(string, any) {}, func(string, []byte) { shown.Add(1) })
+	var seen atomic.Int64
+	watcher, _ := start(t, control, "watcher", func(string, any) {}, func(string, []byte) { seen.Add(1) })
 	if err := watcher.Watch(context.Background(), "sharer", 0); err != nil {
 		t.Fatal(err)
 	}
-	<-asked // the first ask comes once connected
-
-	const frames = 300 // 10 s at 30 a second
-	for i := range frames {
-		key := i == 0
+	<-wanted // the first ask comes once connected
+	for i := range streamed {
+		key := i%60 == 0 // the apps' encoders send one every 2 s
 		select {
-		case <-asked:
+		case <-wanted:
 			key = true
 		default:
 		}
-		sharer.Frame(encoded(int(bitrate.Load()), key), int64(i)*33_333)
+		sharer.Frame(frame(int(aim.Load()), key), int64(i)*33_333)
 		time.Sleep(33 * time.Millisecond)
 	}
 	time.Sleep(time.Second)
-	if got := shown.Load(); got < frames*9/10 {
-		t.Errorf("the watcher saw %d of %d frames", got, frames)
-	}
-	// A busy machine lowers the estimate too; loss taken for congestion pins it at the floor.
-	if got := bitrate.Load(); got <= minBitrate {
-		t.Errorf("the bitrate sank to the floor, %d", got)
-	}
+	return int(seen.Load()), int(asks.Load()) - 1, int(aim.Load())
 }
 
 // encoded is a frame as an encoder aiming at bitrate makes it, in four
@@ -156,6 +187,15 @@ func encoded(bitrate int, key bool) []byte {
 		frame = append(frame, bytes.Repeat([]byte{0x88}, size)...)
 	}
 	return frame
+}
+
+// busy is a frame of a busy screen: its key frames are 300 KB at any
+// bitrate, as x264 makes them, and its others as encoded's.
+func busy(bitrate int, key bool) []byte {
+	if key {
+		return encoded(300_000*8*4, true)
+	}
+	return encoded(bitrate, false)
 }
 
 // A watcher that drops off the network without a word, as when its app is
@@ -282,16 +322,18 @@ func TestCaptureFails(t *testing.T) {
 }
 
 func start(t *testing.T, control *testcontrol.Server, hostname string, told func(string, any), shown func(string, []byte)) (*Screen, *network.Node) {
-	return startLosing(t, control, hostname, 0, told, shown)
+	return startOn(t, control, hostname, func(conn net.PacketConn) net.PacketConn { return conn }, told, shown)
 }
 
-// startLosing is start on a device that loses every nth packet it sends, or
-// none for 0.
-func startLosing(t *testing.T, control *testcontrol.Server, hostname string, nth int64, told func(string, any), shown func(string, []byte)) (*Screen, *network.Node) {
+// startOn is start on a device whose packets leave through link.
+func startOn(t *testing.T, control *testcontrol.Server, hostname string, link func(net.PacketConn) net.PacketConn, told func(string, any), shown func(string, []byte)) (*Screen, *network.Node) {
 	node := networktest.Join(t, control, hostname)
 	listen := func() (net.PacketConn, error) {
 		conn, err := node.ListenPacket()
-		return &losing{PacketConn: conn, nth: nth}, err
+		if err != nil {
+			return nil, err
+		}
+		return link(conn), nil
 	}
 	s, err := newScreen(node, listen, told, shown)
 	if err != nil {
@@ -306,7 +348,7 @@ func startLosing(t *testing.T, control *testcontrol.Server, hostname string, nth
 	return s, node
 }
 
-// losing is a connection that loses every nth packet it sends, or none for 0.
+// losing is a link that loses every nth packet it sends.
 type losing struct {
 	net.PacketConn
 	nth  int64
@@ -314,7 +356,47 @@ type losing struct {
 }
 
 func (l *losing) WriteTo(p []byte, addr net.Addr) (int, error) {
-	if l.nth > 0 && l.sent.Add(1)%l.nth == 0 {
+	if l.sent.Add(1)%l.nth == 0 {
+		return len(p), nil
+	}
+	return l.PacketConn.WriteTo(p, addr)
+}
+
+// delayed is a link that delivers each packet by later.
+type delayed struct {
+	net.PacketConn
+	by time.Duration
+}
+
+func (d *delayed) WriteTo(p []byte, addr net.Addr) (int, error) {
+	sent := bytes.Clone(p)
+	time.AfterFunc(d.by, func() { d.PacketConn.WriteTo(sent, addr) })
+	return len(p), nil
+}
+
+// narrow is a link of bitrate bits a second behind a queue of queue bytes:
+// what comes faster than the queue drains is lost, as at a home router.
+type narrow struct {
+	net.PacketConn
+	bitrate float64
+	queue   float64
+
+	mu     sync.Mutex
+	queued float64   // bytes waiting to drain
+	at     time.Time // when queued was last worked out
+}
+
+func (l *narrow) WriteTo(p []byte, addr net.Addr) (int, error) {
+	l.mu.Lock()
+	now := time.Now()
+	l.queued = max(0, l.queued-now.Sub(l.at).Seconds()*l.bitrate/8)
+	l.at = now
+	fits := l.queued+float64(len(p)) <= l.queue
+	if fits {
+		l.queued += float64(len(p))
+	}
+	l.mu.Unlock()
+	if !fits {
 		return len(p), nil
 	}
 	return l.PacketConn.WriteTo(p, addr)

@@ -82,7 +82,7 @@ func (c *Chats) deliver(ctx context.Context, m Queued) error {
 // catches up with runner's copy, so its turn doesn't answer from a stale
 // one.
 func (c *Chats) takeOver(ctx context.Context, node *network.Node, runner string, receipt Receipt, m Queued) error {
-	couldntCatchUp := &words.Word{Key: "chat.couldnt_catch_up", Args: words.Args{"device": runner}}
+	couldntCatchUp := &words.Word{Key: "chat.couldnt_catch_up", Args: words.Args{"device": c.labelOf(runner)}}
 	if receipt.Summary == nil || receipt.Summary.Chat != m.Chat {
 		return couldntCatchUp
 	}
@@ -136,24 +136,23 @@ func (c *Chats) waitsForOwnModel(ctx context.Context, chat string) (bool, error)
 // no other model starts answering by itself.
 func (c *Chats) takeOnFor(ctx context.Context, m Queued, away string) error {
 	if c.answeringPeer() != "" {
-		return &words.Word{Key: "chat.offline", Args: words.Args{"device": away}}
+		return &words.Word{Key: "chat.offline", Args: words.Args{"device": c.labelOf(away)}}
 	}
 	return c.takeOn(ctx, m, away)
 }
 
 // takeOn queues m here, so this device runs its chat: it is the chat's
-// runner already, or runner handed the chat over or is away.
+// runner already, or runner handed the chat over or is away. Without a
+// model, it says why this device has none.
 func (c *Chats) takeOn(ctx context.Context, m Queued, runner string) error {
-	if !c.canRun() {
+	if _, err := c.config.Agent(); err != nil {
 		if runner == "" || runner == c.config.Device() {
-			return errNothingAnswers
+			return err
 		}
-		return &words.Word{Key: "chat.away_nothing_answers", Args: words.Args{"device": runner}}
+		return &words.Word{Key: "chat.away_nothing_answers", Args: words.Args{"device": c.labelOf(runner)}}
 	}
 	return c.queueHere(ctx, m)
 }
-
-var errNothingAnswers error = &words.Word{Key: "model.nothing_answers"}
 
 // canRun reports whether this device has a model to answer with.
 func (c *Chats) canRun() bool {
@@ -240,7 +239,7 @@ func (c *Chats) receive(ctx context.Context, from string, f Forwarded) (Receipt,
 // refuses it when this device has no model.
 func (c *Chats) queueSent(ctx context.Context, m Queued) error {
 	if !c.canRun() {
-		return &words.Word{Key: "chat.nothing_answers_on", Args: words.Args{"device": c.config.Device()}}
+		return &words.Word{Key: "chat.nothing_answers_on", Args: words.Args{"device": c.labelOf(c.config.Device())}}
 	}
 	return c.queueHere(ctx, m)
 }

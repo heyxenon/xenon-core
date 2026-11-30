@@ -26,7 +26,8 @@
         "save": "Guardar",
         "stop": "Detener",
         "try_again": "Reintentar",
-        "turn_on": "Activar"
+        "turn_on": "Activar",
+        "start": "Iniciar"
     },
     "join": {
         "about_computer": "Pide lo que quieras que se haga. xenon lo hace en tu computadora, como lo harías tú.",
@@ -263,7 +264,24 @@
         "saved": "{provider} · {model}",
         "title": "Elige un modelo",
         "unknown": "xenon no conoce el modelo {model}.",
-        "who_answers": "Quién responde"
+        "who_answers": "Quién responde",
+        "closed_for_memory": "El sistema cerró el modelo para liberar memoria. Si vuelve a pasar, elige un modelo más pequeño.",
+        "crashed": "El modelo falló.",
+        "ended": "El modelo se cerró solo.",
+        "never_answered": "El modelo siguió cargando y nunca respondió.",
+        "window_unknown": "El modelo arrancó, pero no dijo cuánto puede retener.",
+        "no_room": "Este dispositivo no tiene memoria suficiente para este modelo. Elige uno más pequeño.",
+        "no_llama": "Esta versión de xenon no puede ejecutar modelos en este dispositivo.",
+        "not_on_hf": "{model} no es un modelo de Hugging Face, como dueño/nombre:Q4_0.",
+        "no_quant": "{repo} no tiene un modelo {quant} en Hugging Face.",
+        "no_files": "Al modelo de este dispositivo le faltan sus archivos.",
+        "damaged": "{file} llegó dañado. Inténtalo de nuevo.",
+        "download_failed": "No se pudo descargar el modelo: {why}",
+        "stopped": "El modelo de este dispositivo está detenido. Inícialo para preguntar.",
+        "starting": "Iniciando el modelo…",
+        "downloading": "Descargando el modelo… {percent} %",
+        "didnt_start": "El modelo no arrancó: {why}",
+        "on_this_computer": "En esta computadora"
     },
     "chat": {
         "actions": "Cambiar nombre o eliminar",
@@ -295,6 +313,7 @@
         "list_failed": "No se pudieron cargar los chats: {why}",
         "messages": "Mensajes",
         "model_silent": "El modelo dejó de responder.",
+        "model_gone": "El modelo de este dispositivo se detuvo antes de terminar de responder.",
         "new": "Nuevo chat",
         "new_shortcut": "Nuevo chat (Ctrl+N)",
         "no_runner": "No se pudo saber qué dispositivo ejecuta este chat. Envíalo de nuevo.",

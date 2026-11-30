@@ -31,7 +31,8 @@ type Screen struct {
 	// tunes or stops its capture and encoder as watchers come and go and the
 	// network allows,
 	// "keyframe" asks it for a whole picture after a watcher lost one,
-	// "watchers" {"devices":["mac"]} says who watches this screen now, and
+	// "watchers" {"devices":["My Mac"]} says who watches this screen now, by
+	// label, and
 	// "unwatched" {"device":"s26"} says a screen this device watched has
 	// ended, with "error" when s26 stopped answering.
 	told func(topic string, v any)
@@ -102,7 +103,9 @@ var h264 = webrtc.RTPCodecParameters{
 
 // newAPI is WebRTC on a UDP port listen opens, which also estimates how
 // much each watcher's connection carries, as Google's congestion control
-// does from the watcher's reports of when each packet arrived.
+// does from the watcher's reports of when each packet arrived. Its pacer
+// spreads each frame over time at that rate: a key frame sent at once
+// overflows the queue of a link slower than the sender's, and loses its tail.
 func (s *Screen) newAPI(listen func() (net.PacketConn, error)) (*webrtc.API, error) {
 	conn, err := listen()
 	if err != nil {
@@ -128,9 +131,6 @@ func (s *Screen) newAPI(listen func() (net.PacketConn, error)) (*webrtc.API, err
 			gcc.SendSideBWEInitialBitrate(startBitrate),
 			gcc.SendSideBWEMinBitrate(minBitrate),
 			gcc.SendSideBWEMaxBitrate(maxBitrate),
-			// The app's encoder follows the estimate, so packets go out as
-			// they come rather than wait in a pacer's queue.
-			gcc.SendSideBWEPacer(gcc.NewNoOpPacer()),
 		)
 	})
 	if err != nil {

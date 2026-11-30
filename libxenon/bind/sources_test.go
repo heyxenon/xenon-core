@@ -6,6 +6,7 @@ import (
 
 	"charm.land/catwalk/v3/pkg/catwalk"
 
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/providers"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
@@ -14,6 +15,7 @@ func TestSourcesOf(t *testing.T) {
 	h := have{
 		accounts: []providers.Status{{Provider: "chatgpt", Name: "ChatGPT", Email: "me@example.com"}},
 		keyed:    []catwalk.Provider{{ID: "anthropic", Name: "Anthropic"}},
+		local:    []catwalk.Model{{ID: "stand-in:Q4_0", Name: "Stand-in"}},
 	}
 	chatgpt := source{ID: "account:chatgpt", Kind: "account", Provider: "chatgpt", Name: "ChatGPT", Email: "me@example.com", State: "ready"}
 	anthropic := source{ID: "cloud:anthropic", Kind: "cloud", Provider: "anthropic", Name: "Anthropic", State: "ready"}
@@ -36,9 +38,34 @@ func TestSourcesOf(t *testing.T) {
 		name: "a model of a provider without a saved key",
 		use:  using{model: thinking.Model{Provider: "openai", Name: "gpt-x"}, state: "ready"},
 		want: []source{chatgpt, anthropic, {ID: "cloud:gpt-x", Kind: "cloud", Provider: "openai", Name: "gpt-x", Model: "gpt-x", State: "ready", InUse: true}},
+	}, {
+		name: "a model on this device, downloading",
+		use:  using{model: thinking.Model{Provider: "local", Name: "stand-in:Q4_0"}, state: "starting", downloaded: 37},
+		want: []source{chatgpt, anthropic, {ID: "local:stand-in:Q4_0", Kind: "local", Provider: "local", Name: "Stand-in", Model: "stand-in:Q4_0", State: "starting", InUse: true, Downloaded: 37}},
 	}} {
 		if got := sourcesOf(h, c.use); !slices.Equal(got, c.want) {
 			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}
+
+// A model on this device is starting, with how far it downloaded, stopped,
+// or failed with why.
+func TestInUseOnThisDevice(t *testing.T) {
+	m := thinking.Model{Provider: "local", Name: "stand-in:Q4_0"}
+	for _, c := range []struct {
+		why  error
+		want using
+	}{
+		{nil, using{model: m, state: "ready"}},
+		{wordStarting, using{model: m, state: "starting"}},
+		{&words.Word{Key: "model.downloading", Args: words.Args{"percent": 37}}, using{model: m, state: "starting", downloaded: 37}},
+		{wordStopped, using{model: m, state: "stopped"}},
+		{&words.Word{Key: "model.crashed"}, using{model: m, state: "failed", why: `{"word":"model.crashed"}`}},
+	} {
+		x := &Xenon{model: m, agentErr: c.why}
+		if got := x.inUse(); got != c.want {
+			t.Errorf("with %v, got %+v, want %+v", c.why, got, c.want)
 		}
 	}
 }
