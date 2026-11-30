@@ -114,13 +114,8 @@ func TestHeard(t *testing.T) {
 // A plugin that thinks asks the model with what set it off, and not again
 // within thinkSoonest unless the person asks.
 func TestThink(t *testing.T) {
-	asked, ran := make(chan string, 2), make(chan bool, 1)
-	tell := func(_ string, list any) {
-		if !list.([]Plugin)[0].Ran.IsZero() {
-			ran <- true
-		}
-	}
-	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Hears: []string{"screen"}, Tell: tell,
+	asked := make(chan string, 2)
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Hears: []string{"screen"}, Tell: func(string, any) {},
 		Think: func(_ context.Context, text string) error { asked <- text; return nil }}
 	text := Text{Name: "lock-note", Title: "Lock note", About: "Notes when I lock.", When: []Trigger{{On: "screen", State: "locked"}}, Prompt: "Tell me the time."}
 	if err := p.Write(text); err != nil {
@@ -135,7 +130,7 @@ func TestThink(t *testing.T) {
 	if got := <-asked; !strings.HasPrefix(got, "Lock note\n") || !strings.Contains(got, `"state":"locked"`) || !strings.Contains(got, "Tell me the time.") {
 		t.Errorf("asked %q", got)
 	}
-	<-ran
+	waitRun(p, text.Name)
 	p.Heard(t.Context(), Event{"kind": "screen", "state": "locked"})
 	if err := p.RunNow(t.Context(), text.Name); err != nil {
 		t.Fatal(err)
@@ -144,6 +139,16 @@ func TestThink(t *testing.T) {
 	waitRun(p, text.Name)
 	if len(asked) != 0 {
 		t.Error("it thought again within thinkSoonest")
+	}
+}
+
+// waitRun waits for the run of name under way, if any, to end.
+func waitRun(p *Plugins, name string) {
+	p.live.Lock()
+	run := p.running[name]
+	p.live.Unlock()
+	if run != nil {
+		<-run.done
 	}
 }
 
@@ -332,16 +337,6 @@ func TestNotify(t *testing.T) {
 	waitRun(p, text.Name)
 	if _, err := p.Notify("", Notice{Title: "x", Buttons: []string{"a", "b", "c", "d"}}); err == nil {
 		t.Error("a notice with 4 buttons posts")
-	}
-}
-
-// waitRun waits for the run of name under way to end.
-func waitRun(p *Plugins, name string) {
-	p.live.Lock()
-	run := p.running[name]
-	p.live.Unlock()
-	if run != nil {
-		<-run.done
 	}
 }
 
