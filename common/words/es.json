@@ -205,6 +205,8 @@
         "click_and_type_about": "Tu computadora te preguntará si xenon puede usar el teclado y el mouse, y recordará tu respuesta.",
         "contacts": "Contactos",
         "contacts_about": "Permite que xenon busque en tus contactos.",
+        "exact_alarms": "Alarmas exactas",
+        "exact_alarms_about": "Ejecuta a tiempo los horarios de los plugins.",
         "files": "Archivos",
         "files_about": "Permite que xenon lea y guarde tus archivos.",
         "local_network": "Red local",

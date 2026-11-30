@@ -243,6 +243,8 @@
     "click_and_type_about": "Use the keyboard and mouse.",
     "contacts": "Contacts",
     "contacts_about": "Look up your contacts.",
+    "exact_alarms": "Exact alarms",
+    "exact_alarms_about": "Run plugins' schedules on time.",
     "files": "Files",
     "files_about": "Read and save your files.",
     "local_network": "Local network",
