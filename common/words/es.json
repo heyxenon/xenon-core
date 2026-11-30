@@ -260,6 +260,12 @@
         "pause_all": "Pausar todos",
         "paused": "En pausa",
         "ran": "Última ejecución: {when}",
+        "refused_nested": "{title} llega a las herramientas de otro dispositivo con use_device una vez, no a través de él otra vez.",
+        "refused_never": "Un plugin nunca paga, desbloquea ni cambia ajustes de seguridad, así que {title} no puede usar {tool}.",
+        "refused_notice": "{title} lo activó un aviso, así que no usa otro dispositivo y lo que decía el aviso se queda en este.",
+        "refused_notice_model": "{title} lo activó un aviso, así que solo piensa con el modelo de este dispositivo, y aquí responde el modelo de otro dispositivo.",
+        "refused_signal": "{title} envía una señal con la herramienta signal, que ya acepta un dispositivo, no a través de use_device.",
+        "refused_tool": "{title} no puede usar {tool}, porque no lo incluye.",
         "remove_ask": "¿Quitar {title}?",
         "reply": "Responder",
         "run_failed": "Falló {when}",
@@ -283,9 +289,10 @@
         "title": "Plugins",
         "unreadable": "No se pudieron leer los plugins de {device}.",
         "uses": "Usa {tools}",
-        "why_paused": "Todos los plugins están en pausa.",
+        "why_kept_here": "Falló; lo que lanzó su código solo se ve en su propio dispositivo.",
         "why_running": "Aún se estaba ejecutando.",
-        "why_thought": "Pensó hace menos de {minutes} minutos."
+        "why_thought": "Pensó hace menos de {minutes} minutos.",
+        "why_threw": "Su código lanzó: {why}"
     },
     "access": {
         "accessibility_off": "xenon no puede leer la pantalla hasta que la accesibilidad del escritorio esté activada: en GNOME, Configuración > Accesibilidad, o ejecuta gsettings set org.gnome.desktop.interface toolkit-accessibility true. Luego haz clic en Continuar en xenon en esta computadora.",

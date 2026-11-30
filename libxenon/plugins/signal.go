@@ -3,8 +3,9 @@ package plugins
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 // Signal sets off the plugins that wait for its name, on the device it is
@@ -42,7 +43,7 @@ func (p *Plugins) Hear(ctx context.Context, s Signal) error {
 // "", and otherwise through its route, which names this device as the
 // sender.
 func (p *Plugins) SendSignal(ctx context.Context, device string, s Signal) error {
-	if p.isHere(device) {
+	if p.IsHere(device) {
 		s.From = p.here()
 		return p.Hear(ctx, s)
 	}
@@ -67,7 +68,7 @@ func (p *Plugins) signalFor(ctx context.Context, l limits, args map[string]any) 
 		device = home
 	}
 	if l.FromNotice && device != home {
-		return fmt.Errorf("%s was set off by a notice, so it signals only its own device, and what the notice said stays there.", l.Title)
+		return refusal("plugins.refused_notice", words.Args{"title": l.Title})
 	}
 	return p.SendSignal(ctx, device, Signal{Name: name, Text: text, Hop: l.Hop + 1, FromNotice: l.FromNotice})
 }

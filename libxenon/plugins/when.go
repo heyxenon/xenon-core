@@ -57,10 +57,11 @@ type Trigger struct {
 }
 
 // hears reports whether e sets t off: an event of its kind and state, from
-// the app and sender it names, saying all its words.
+// the app and sender it names, saying all its words. A schedule hears no
+// event, even one without a kind.
 func (t Trigger) hears(e Event) bool {
-	return e.kind() == t.On && (t.State == "" || t.State == e.text("state")) &&
-		has(e.said(), t.Words) && hasWords(e.text("app"), t.App) && hasWords(e.sender(), t.From) && hasWords(e.text("name"), t.Name)
+	return t.On != "" && e.kind() == t.On && (t.State == "" || t.State == e.text("state")) &&
+		has(e.words(), t.Words) && hasWords(e.text("app"), t.App) && hasWords(e.sender(), t.From) && hasWords(e.text("name"), t.Name)
 }
 
 // has reports whether text has each of phrases, its words side by side, in
