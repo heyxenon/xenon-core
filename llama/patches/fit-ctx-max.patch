@@ -1,0 +1,135 @@
+--fit: a largest context size it may set (--fit-ctx-max N, 0 = the model's
+trained size), below which it still shrinks the context when memory is short.
+-c N can't do that, since --fit never changes a context the user set; until
+now the only way was to override the model's trained length.
+
+diff --git a/common/arg.cpp b/common/arg.cpp
+index c322b5c..e247f5a 100644
+--- a/common/arg.cpp
++++ b/common/arg.cpp
+@@ -2920,6 +2920,13 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+             params.fit_params_min_ctx = value;
+         }
+     ).set_env("LLAMA_ARG_FIT_CTX"));
++    add_opt(common_arg(
++        { "-fitcx", "--fit-ctx-max" }, "N",
++        "largest context size --fit may set, 0 = the model's trained size (default: 0)",
++        [](common_params & params, int value) {
++            params.fit_params_max_ctx = value;
++        }
++    ).set_env("LLAMA_ARG_FIT_CTX_MAX"));
+     add_opt(common_arg(
+         {"--check-tensors"},
+         string_format("check model tensor data for invalid values (default: %s)", params.check_tensors ? "true" : "false"),
+diff --git a/common/common.cpp b/common/common.cpp
+index b009d46..3918636 100644
+--- a/common/common.cpp
++++ b/common/common.cpp
+@@ -1269,6 +1269,7 @@ void common_fit_apply(common_params & params, llama_model_params & mparams, llam
+         params.tensor_buft_overrides.data(),
+         params.fit_params_target.data(),
+         params.fit_params_min_ctx,
++        params.fit_params_max_ctx,
+         has_draft || spec_mtp ? &extra : nullptr,
+         params.verbosity >= LOG_LEVEL_DEBUG ? GGML_LOG_LEVEL_DEBUG : GGML_LOG_LEVEL_ERROR);
+ }
+diff --git a/common/common.h b/common/common.h
+index 22724e8..efe7040 100644
+--- a/common/common.h
++++ b/common/common.h
+@@ -504,6 +504,7 @@ struct common_params {
+     bool    fit_params         = true;  // whether to fit unset model/context parameters to free device memory
+     bool    fit_params_print   = false; // print the estimated required memory to run the model
+     int32_t fit_params_min_ctx = 4096;  // minimum context size to set when trying to reduce memory use
++    uint32_t fit_params_max_ctx = 0;    // largest context size --fit may set, 0 = the model's trained size
+ 
+     // margin per device in bytes for fitting parameters to free memory:
+     std::vector<size_t> fit_params_target = std::vector<size_t>(llama_max_devices(), 1024 * 1024*1024);
+diff --git a/common/fit.cpp b/common/fit.cpp
+index 7ab89cc..633cb7e 100644
+--- a/common/fit.cpp
++++ b/common/fit.cpp
+@@ -264,7 +264,7 @@ common_device_memory_data_vec common_get_device_memory_data(
+ static void common_params_fit_impl(
+         const std::vector<std::string> & paths_model, struct llama_model_params * mparams, struct llama_context_params * cparams,
+         float * tensor_split, struct llama_model_tensor_buft_override * tensor_buft_overrides,
+-        size_t * margins_s, uint32_t n_ctx_min, const common_fit_extra_model * extra, enum ggml_log_level log_level) {
++        size_t * margins_s, uint32_t n_ctx_min, uint32_t n_ctx_cap, const common_fit_extra_model * extra, enum ggml_log_level log_level) {
+     if (mparams->split_mode == LLAMA_SPLIT_MODE_TENSOR) {
+         throw common_params_fit_exception("llama_params_fit is not implemented for SPLIT_MODE_TENSOR, abort");
+     }
+@@ -350,15 +350,18 @@ static void common_params_fit_impl(
+     LOG_TRC("%s: getting device memory data for initial parameters:\n", __func__);
+     dmds_t dmds_full = common_get_device_memory_data_impl(paths_model, mparams, cparams, devs, hp_ngl, hp_nsk, hp_nct, hp_nex, log_level);
+ 
++    // the largest context per sequence, and the smallest, which is never above it
++    const uint32_t n_ctx_top = n_ctx_cap > 0 ? std::min(hp_nct, n_ctx_cap) : hp_nct;
++
+     // saturate instead of overflowing, this also preserves the UINT32_MAX sentinel of n_ctx_min:
+-    const uint32_t n_ctx_max       = (uint32_t) std::min<uint64_t>(uint64_t(hp_nct)    * n_streams, UINT32_MAX);
+-    const uint32_t n_ctx_min_total = (uint32_t) std::min<uint64_t>(uint64_t(n_ctx_min) * n_streams, UINT32_MAX);
++    const uint32_t n_ctx_max       = (uint32_t) std::min<uint64_t>(uint64_t(n_ctx_top) * n_streams, UINT32_MAX);
++    const uint32_t n_ctx_min_total = (uint32_t) std::min<uint64_t>(uint64_t(std::min(n_ctx_min, n_ctx_top)) * n_streams, UINT32_MAX);
+ 
+     // llama_context would use only hp_nct in total for n_ctx == 0, resolve the context before measuring anything else:
+     if (n_ctx_auto) {
+         cparams->n_ctx = n_ctx_max;
+-        if (n_streams > 1) {
+-            LOG_TRC("%s: context size unset and KV cache not unified -> using %" PRIu32 " for %" PRIu32 " sequences:\n",
++        if (n_streams > 1 || n_ctx_top != hp_nct) {
++            LOG_TRC("%s: context size unset -> using %" PRIu32 " for %" PRIu32 " sequences:\n",
+                 __func__, n_ctx_max, n_streams);
+             dmds_full = common_get_device_memory_data_impl(paths_model, mparams, cparams, devs, hp_ngl, hp_nsk, hp_nct, hp_nex, log_level);
+         }
+@@ -985,12 +988,13 @@ enum common_params_fit_status common_fit_params(
+         llama_model_tensor_buft_override * tensor_buft_overrides,
+         size_t * margins,
+         uint32_t n_ctx_min,
++        uint32_t n_ctx_cap,
+         const common_fit_extra_model * extra,
+         ggml_log_level log_level) {
+     const int64_t t0_us = llama_time_us();
+     common_params_fit_status status = COMMON_PARAMS_FIT_STATUS_SUCCESS;
+     try {
+-        common_params_fit_impl(paths_model, mparams, cparams, tensor_split, tensor_buft_overrides, margins, n_ctx_min, extra, log_level);
++        common_params_fit_impl(paths_model, mparams, cparams, tensor_split, tensor_buft_overrides, margins, n_ctx_min, n_ctx_cap, extra, log_level);
+         LOG_TRC("%s: successfully fit params to free device memory\n", __func__);
+     } catch (const common_params_fit_exception & e) {
+         LOG_WRN("%s: failed to fit params to free device memory: %s\n", __func__, e.what());
+diff --git a/common/fit.h b/common/fit.h
+index 431c418..742726c 100644
+--- a/common/fit.h
++++ b/common/fit.h
+@@ -35,6 +35,7 @@ common_params_fit_status common_fit_params(
+    llama_model_tensor_buft_override * tensor_buft_overrides, // writable buffer for overrides, needs at least llama_max_tensor_buft_overrides elements
+                              size_t * margins,               // margins of memory to leave per device in bytes
+                            uint32_t   n_ctx_min,             // minimum context size to set when trying to reduce memory use
++                           uint32_t   n_ctx_cap,             // largest context size to set, 0 = the model's trained size
+        const common_fit_extra_model * extra,                  // model to fit alongside the main one, nullptr if there is none
+                      ggml_log_level   log_level);            // minimum log level to print during fitting, lower levels go to debug log
+ 
+diff --git a/tools/fit-params/fit-params.cpp b/tools/fit-params/fit-params.cpp
+index 99082e5..ddd4504 100644
+--- a/tools/fit-params/fit-params.cpp
++++ b/tools/fit-params/fit-params.cpp
+@@ -31,7 +31,7 @@ int llama_fit_params(int argc, char ** argv) {
+ 
+     if (!params.fit_params_print) {
+         const common_params_fit_status status = common_fit_params(params.model.get_paths(), &mparams, &cparams,
+-                params.tensor_split, params.tensor_buft_overrides.data(), params.fit_params_target.data(), params.fit_params_min_ctx,
++                params.tensor_split, params.tensor_buft_overrides.data(), params.fit_params_target.data(), params.fit_params_min_ctx, params.fit_params_max_ctx,
+                 nullptr,
+                 params.verbosity >= LOG_LEVEL_DEBUG ? GGML_LOG_LEVEL_DEBUG : GGML_LOG_LEVEL_ERROR);
+         if (status != COMMON_PARAMS_FIT_STATUS_SUCCESS) {
+diff --git a/tools/llama-bench/llama-bench.cpp b/tools/llama-bench/llama-bench.cpp
+index 1ddd73c..89ada38 100644
+--- a/tools/llama-bench/llama-bench.cpp
++++ b/tools/llama-bench/llama-bench.cpp
+@@ -2360,6 +2360,7 @@ int llama_bench(int argc, char ** argv) {
+                 fit_overrides.data(),
+                 margins.data(),
+                 inst.fit_min_ctx,
++                0,
+                 nullptr,
+                 params.verbose ? GGML_LOG_LEVEL_DEBUG : GGML_LOG_LEVEL_ERROR);
+        }
