@@ -176,8 +176,8 @@ func TestWriteTurnsOff(t *testing.T) {
 // with what the code threw.
 func TestRun(t *testing.T) {
 	tools, _ := fakeTools(t)
-	p := &Plugins{Tools: tools}
-	plugin := Plugin{Text: Text{Title: "Evening ring", Tools: []string{"ring"}}}
+	p := &Plugins{Dir: t.TempDir(), Tools: tools}
+	plugin := Plugin{Text: Text{Name: "evening-ring", Title: "Evening ring", Tools: []string{"ring"}}}
 	for code, want := range map[string]string{
 		`if (xenon.call("ring", {}).rang !== true) throw new Error("no ring")`: "",
 		`xenon.call("tap", {})`:                                 "tap isn't one of the tools Evening ring may use.",
@@ -345,10 +345,11 @@ func waitRun(p *Plugins, name string) {
 	}
 }
 
-// What a plugin keeps lasts from run to run, up to storageMost, and goes
-// with the plugin.
+// What a plugin keeps lasts from run to run, up to storageMost, starts
+// again when it can't be read, and goes with the plugin.
 func TestStorage(t *testing.T) {
-	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: fakeTools(t), Tell: func(string, any) {}}
+	tools, _ := fakeTools(t)
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Tell: func(string, any) {}}
 	plugin := Plugin{Text: Text{Name: "count", Title: "Count", About: "Counts.", When: []Trigger{{On: "run"}}, Code: "1"}}
 	if err := p.Write(plugin.Text); err != nil {
 		t.Fatal(err)
@@ -358,17 +359,29 @@ func TestStorage(t *testing.T) {
 		{`if (xenon.storage.get("n") !== 1 || xenon.storage.get("gone") !== undefined) throw new Error("kept " + xenon.storage.get("n"))`, ""},
 		{`xenon.storage.set("big", "x".repeat(2 << 20))`, "A plugin keeps 1 MB at most."},
 	} {
-		code, want := c.code, c.want
-		plugin.Code = code
+		plugin.Code = c.code
 		got := ""
 		if err := p.run(t.Context(), plugin, Event{}, limits{}); err != nil {
 			got = err.Error()
 		}
-		if got != want {
-			t.Errorf("%s failed with %q; want %q", code, got, want)
+		if got != c.want {
+			t.Errorf("%s failed with %q; want %q", c.code, got, c.want)
 		}
 	}
+	if err := os.WriteFile(p.storageFile(plugin.Name), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plugin.Code = `xenon.storage.set("n", 1)`
+	if err := p.run(t.Context(), plugin, Event{}, limits{}); err == nil || !strings.HasPrefix(err.Error(), "What the plugin kept couldn't be read") {
+		t.Errorf("unreadable storage gave %v", err)
+	}
+	if err := p.run(t.Context(), plugin, Event{}, limits{}); err != nil {
+		t.Errorf("storage started again fails with %v", err)
+	}
 	if err := p.Remove(plugin.Name); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.run(t.Context(), plugin, Event{}, limits{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(p.storageFile(plugin.Name)); !errors.Is(err, os.ErrNotExist) {

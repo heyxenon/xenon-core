@@ -139,7 +139,10 @@ func (p *Plugins) Remove(name string) error {
 	p.mu.Lock()
 	err = os.Remove(file)
 	if err == nil {
-		err = os.RemoveAll(p.storageFile(name))
+		err = os.Remove(p.storageFile(name))
+		if errors.Is(err, os.ErrNotExist) {
+			err = nil // it never kept anything
+		}
 	}
 	p.mu.Unlock()
 	if errors.Is(err, os.ErrNotExist) {

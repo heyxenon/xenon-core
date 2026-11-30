@@ -3,6 +3,7 @@ package plugins
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -13,81 +14,64 @@ import (
 const storageMost = 1 << 20 // how much a plugin may keep, as JSON
 
 // storage is what one plugin keeps between its runs, by key, as
-// plugins/storage/<name>.json. A plugin runs one at a time, so a run has
-// its file to itself.
-type storage struct {
-	file string
-	kept map[string]any
-}
+// plugins/storage/<name>.json. A run changes it in memory, and it is saved
+// once the run succeeds.
+type storage map[string]any
 
 func (p *Plugins) storageFile(name string) string {
 	return filepath.Join(p.Dir, "storage", name+".json")
 }
 
-func openStorage(file string) (*storage, error) {
-	s := &storage{file: file, kept: map[string]any{}}
-	data, err := os.ReadFile(file)
+// openStorage is what the plugin called name keeps. Storage that can't be
+// read starts again empty, with the reason, so the plugin isn't stuck.
+func (p *Plugins) openStorage(name string) (storage, error) {
+	kept := storage{}
+	data, err := os.ReadFile(p.storageFile(name))
 	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
+		return kept, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(data, &kept)
 	}
 	if err != nil {
-		return nil, err
+		return storage{}, fmt.Errorf("What the plugin kept couldn't be read, so it starts again empty: %v", err)
 	}
-	return s, json.Unmarshal(data, &s.kept)
+	return kept, nil
 }
 
-// get is undefined for a key never set, as for a missing property in JS.
-func (s *storage) get(key string) any {
-	if value, ok := s.kept[key]; ok {
-		return value
-	}
-	return goja.Undefined()
-}
-
-func (s *storage) set(key string, value any) error {
-	was, had := s.kept[key]
-	s.kept[key] = value
-	if err := s.save(); err != nil {
-		if had {
-			s.kept[key] = was
-		} else {
-			delete(s.kept, key)
-		}
-		return err
-	}
-	return nil
-}
-
-func (s *storage) remove(key string) error {
-	delete(s.kept, key)
-	return s.save()
-}
-
-func (s *storage) save() error {
-	data, err := json.Marshal(s.kept)
+// saveStorage keeps what a run left in storage, unless the plugin was
+// removed meanwhile.
+func (p *Plugins) saveStorage(name string, kept storage) error {
+	data, err := json.Marshal(kept)
 	if err != nil {
 		return err
 	}
 	if len(data) > storageMost {
 		return errors.New("A plugin keeps 1 MB at most.")
 	}
-	if err := os.MkdirAll(filepath.Dir(s.file), 0o755); err != nil {
+	file, err := p.file(name)
+	if err != nil {
 		return err
 	}
-	return atomicfile.WriteFile(s.file, data, 0o644)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(p.storageFile(name)), 0o755); err != nil {
+		return err
+	}
+	return atomicfile.WriteFile(p.storageFile(name), data, 0o644)
 }
 
-// js is xenon.storage as code sees it: get, set and remove, which throw
-// when the plugin keeps too much.
-func (s *storage) js(vm *goja.Runtime) map[string]any {
-	throwing := func(err error) {
-		if err != nil {
-			panic(vm.NewGoError(err))
-		}
+// get is undefined for a key never set, as for a missing property in JS.
+func (s storage) get(key string) any {
+	if value, ok := s[key]; ok {
+		return value
 	}
-	return map[string]any{
-		"get":    s.get,
-		"set":    func(key string, value any) { throwing(s.set(key, value)) },
-		"remove": func(key string) { throwing(s.remove(key)) },
-	}
+	return goja.Undefined()
 }
+
+func (s storage) set(key string, value any) { s[key] = value }
+
+func (s storage) remove(key string) { delete(s, key) }

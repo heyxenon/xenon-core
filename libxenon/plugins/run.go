@@ -305,7 +305,8 @@ func asked(plugin Plugin, event []byte, l limits) string {
 }
 
 // run runs a plugin's code, which reaches the device only through
-// xenon.call, and only as l allows.
+// xenon.call, and only as l allows, and keeps what it stored once it
+// succeeds.
 func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) error {
 	ctx, cancel := context.WithTimeout(ctx, runMost)
 	defer cancel()
@@ -319,27 +320,26 @@ func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) err
 	defer stop()
 	slow := time.AfterFunc(codeMost, func() { vm.Interrupt("Its code ran 5 seconds without a break, so it stopped.") })
 	defer slow.Stop()
-	call := func(tool string, args map[string]any) any {
+	call := func(tool string, args map[string]any) (any, error) {
 		slow.Stop()
 		defer slow.Reset(codeMost)
-		answer, err := p.callFor(ctx, session, l, tool, args)
-		if err != nil {
-			panic(vm.NewGoError(err))
-		}
-		return answer
+		return p.callFor(ctx, session, l, tool, args)
 	}
-	kept, err := openStorage(p.storageFile(plugin.Name))
-	if err != nil {
-		return err
-	}
-	if err := vm.Set("xenon", map[string]any{"call": call, "storage": kept.js(vm)}); err != nil {
+	kept, lost := p.openStorage(plugin.Name)
+	storage := map[string]any{"get": kept.get, "set": kept.set, "remove": kept.remove}
+	if err := vm.Set("xenon", map[string]any{"call": call, "storage": storage}); err != nil {
 		return err
 	}
 	if err := vm.Set("event", map[string]any(e)); err != nil {
 		return err
 	}
-	_, err = vm.RunString(plugin.Code)
-	return plainError(err)
+	if _, err := vm.RunString(plugin.Code); err != nil {
+		return plainError(err)
+	}
+	if err := p.saveStorage(plugin.Name, kept); err != nil {
+		return err
+	}
+	return lost
 }
 
 // callFor runs a tool for a plugin's code, unless intercept answers it.
