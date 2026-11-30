@@ -142,8 +142,9 @@ use only `notify`, so its answer comes as one notice. With `see: "notice"`
 it also sees the notice that set the plugin off; with `then: "reply"` it
 drafts a reply to that notice, which xenon shows as a notice with Send and
 sends with `act_on_notice` only when the person taps it, within an hour. A
-Send on a reply no longer kept, after that hour or a restart, posts a notice
-that says so. The plugin lists `notify`, and `act_on_notice` to reply.
+Send after that hour posts a notice that says so; after xenon restarts, the
+reply is gone and its Send does nothing. The plugin lists `notify`, and
+`act_on_notice` to reply.
 
 ## Signals
 

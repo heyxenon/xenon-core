@@ -652,7 +652,7 @@ func TestSignalKeepsPrivate(t *testing.T) {
 
 // xenon.ask drafts a reply in a turn that may only notify, at most once
 // every thinkSoonest, and the reply goes once the person taps Send on its
-// notice; a Send on a reply no longer kept says so.
+// notice; a Send on a reply kept too long says so.
 func TestAskReply(t *testing.T) {
 	asked := make(chan string, 1)
 	posted := make(chan Notice, 1)
@@ -693,11 +693,14 @@ func TestAskReply(t *testing.T) {
 	if got := <-called.replied; got["key"] != "k1" || got["text"] != "Driving, call you soon." {
 		t.Errorf("replied %v", got)
 	}
-	if err := p.Answer(t.Context(), Answer{Notice: n.ID, Button: sendLabel}); err != nil {
+	p.live.Lock()
+	p.drafts["old"] = draft{key: "k1", text: "Late.", at: time.Now().Add(-draftKept - time.Minute)}
+	p.live.Unlock()
+	if err := p.Answer(t.Context(), Answer{Notice: "old", Button: sendLabel}); err != nil {
 		t.Fatal(err)
 	}
 	if gone := <-posted; gone.Text != word("plugins.draft_gone", nil) {
-		t.Errorf("a Send on a reply sent already posted %+v", gone)
+		t.Errorf("a Send on a reply kept too long posted %+v", gone)
 	}
 	p.Heard(t.Context(), Event{"kind": "notice", "key": "k2", "from": "Mom", "title": "Mom", "text": "Hello?"})
 	settled(p, told)

@@ -116,7 +116,11 @@ func (p *Plugins) serveDraft(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	if !slices.Contains(plugin.Tools, "act_on_notice") {
+	switch {
+	case !plugin.On:
+		http.Error(w, fmt.Sprintf("%s is off.", plugin.Title), http.StatusConflict)
+		return
+	case !slices.Contains(plugin.Tools, "act_on_notice"):
 		http.Error(w, fmt.Sprintf("act_on_notice isn't one of the tools %s may use.", plugin.Title), http.StatusForbidden)
 		return
 	}
