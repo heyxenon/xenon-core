@@ -158,11 +158,15 @@ func (x *Xenon) status(peers []network.Peer) words.Word {
 		return words.Word{} // off the network, it can't tell yet
 	}
 	i := slices.IndexFunc(peers, func(p network.Peer) bool { return p.Name == answerer })
+	shown := answerer
+	if node, err := x.node(); err == nil {
+		shown = node.Label(answerer)
+	}
 	switch {
 	case i < 0 || !peers[i].Online:
-		return words.Word{Key: "chat.offline", Args: words.Args{"device": answerer}}
+		return words.Word{Key: "chat.offline", Args: words.Args{"device": shown}}
 	case peers[i].State.Model == "":
-		return words.Word{Key: "chat.nothing_answers_on", Args: words.Args{"device": answerer}}
+		return words.Word{Key: "chat.nothing_answers_on", Args: words.Args{"device": shown}}
 	}
 	return words.Word{}
 }

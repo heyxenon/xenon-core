@@ -113,12 +113,12 @@ func (s *Screen) uncount(pc *webrtc.PeerConnection) {
 	pc.Close()
 }
 
-// tellWatchers tells the app which devices watch this screen now. The
-// caller holds s.mu.
+// tellWatchers tells the app which devices watch this screen now, by the
+// labels people know them by. The caller holds s.mu.
 func (s *Screen) tellWatchers() {
 	devices := make([]string, 0, len(s.watchers))
 	for _, w := range s.watchers {
-		devices = append(devices, w.device)
+		devices = append(devices, s.node.Label(w.device))
 	}
 	slices.Sort(devices)
 	devices = slices.Compact(devices)

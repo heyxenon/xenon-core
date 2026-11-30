@@ -29,6 +29,7 @@
   "permissions":     {"fluent": "Shield Checkmark"},
   "phone":           {"fluent": "Phone"},
   "pip":             {"fluent": "Picture In Picture"},
+  "plugins":         {"fluent": "Puzzle Piece"},
   "quit":            {"fluent": "Power"},
   "rename":          {"fluent": "Rename"},
   "screen":          {"fluent": "Eye"},
