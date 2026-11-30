@@ -121,7 +121,7 @@ func checkTrigger(t Trigger, now time.Time, hears []string) error {
 	case t.On == "signal" && strings.TrimSpace(t.Name) == "":
 		return errors.New(`A signal trigger names the signal, such as {"on":"signal","name":"leaving-home"}.`)
 	case !slices.Contains(always, t.On) && (!isEvent || !slices.Contains(hears, t.On)):
-		return fmt.Errorf("This device can't hear %q; besides at, run, reply, signal and presence, it hears %s.", t.On, orNothing(hears))
+		return fmt.Errorf("This device can't hear %q; besides at, %s, it hears %s.", t.On, strings.Join(always, ", "), orNothing(hears))
 	case wanted != nil && !slices.Contains(wanted, t.State):
 		return fmt.Errorf("%s has the state %s.", t.On, strings.Join(wanted, ", "))
 	case t.On == "place" && (t.Lat < -90 || t.Lat > 90 || t.Lon < -180 || t.Lon > 180 || t.Metres < 100 || t.Metres > 10000):

@@ -67,7 +67,6 @@ type Xenon struct {
 	accounts []*providers.Account
 	tools    *tools.Tools
 	plugins  *plugins.Plugins
-	online   map[string]bool // by peer, whether it was online when the peers were last told; only OnPeers' goroutine uses it
 	thinking thinking.Config // xenon.json's, which every model's agent starts from
 	zone     string          // the device's time zone, e.g. "Asia/Kolkata"
 	dir      string          // the device's folder, where local models are kept
@@ -296,7 +295,6 @@ func (x *Xenon) Start() error {
 		return nil
 	}
 	x.net, x.buddy, x.screen = node, buddy, screen
-	x.online = nil // a network joined again starts from how things are
 	x.controller = control.NewController(node, buddy, func(target string) { x.send("released", map[string]string{"target": target}) })
 	app := x.config.State // what the app set while joining, not the buddy's own fields
 	paused := x.plugins.Paused()
@@ -308,6 +306,7 @@ func (x *Xenon) Start() error {
 	x.mu.Unlock()
 
 	x.send("up", node)
+	var online map[string]bool // the devices online as the peers were last told, for presence
 	node.OnPeers(func(peers []network.Peer) {
 		own := node.StateOf(node.Name)
 		x.send("peers", peers)
@@ -315,7 +314,7 @@ func (x *Xenon) Start() error {
 		x.send("control", control.ViewOf(node.Name, own, peers))
 		x.send("status", x.status(peers))
 		x.followPause(peers)
-		x.hearPresence(peers)
+		online = x.hearPresence(online, peers)
 	})
 	node.OnRemoved(func() {
 		x.forget(node)
