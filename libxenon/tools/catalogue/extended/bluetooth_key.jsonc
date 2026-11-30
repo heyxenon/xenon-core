@@ -1,6 +1,6 @@
 // Runs in Go, in bluetooth.go.
 {
-  "description": "Press a key on a device paired by Bluetooth, with any modifiers before it, such as enter, escape, home, back, volumeUp, f5 or ctrl+a. On an iPhone or iPad, with Full Keyboard Access, tab and shift+tab move the focus ring, the arrows move in a list, space presses what has focus, escape goes back, home goes to the Home Screen and cmd+space opens search, where typing an app's name and enter opens it. Then returns its screen, as bluetooth_tap does.",
+  "description": "Press a key on a device paired by Bluetooth, with any modifiers before it, such as enter, escape, home, back, volumeUp, f5 or ctrl+a. On an iPhone or iPad, with Full Keyboard Access, tab and shift+tab move the focus ring, the arrows move in a list, space presses what has focus, escape goes back and home goes to the Home Screen, where bluetooth_tap opens an app by its icon; search there can drop typed letters. Then returns its screen, as bluetooth_tap does.",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -10,5 +10,5 @@
     "required": ["device", "key"],
     "additionalProperties": false,
   },
-  "platforms": ["android", "macos", "windows", "linux"],
+  "platforms": ["android", "ios", "macos", "windows", "linux"],
 }

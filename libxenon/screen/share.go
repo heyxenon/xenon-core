@@ -17,6 +17,7 @@ import (
 // StopShowing ends every watch of this screen, as the person at it asks, or
 // with why when the app couldn't capture it; a device may watch it again.
 func (s *Screen) StopShowing(why string) {
+	s.unwatchOwn()
 	s.mu.Lock()
 	watchers := maps.Clone(s.watchers)
 	s.mu.Unlock()
@@ -49,6 +50,12 @@ func (s *Screen) Frame(frame []byte, micros int64) {
 	took := time.Duration(micros-s.last) * time.Microsecond
 	s.last = micros
 	s.track.WriteSample(media.Sample{Data: frame, Duration: took})
+	s.mu.Lock()
+	own := s.own
+	s.mu.Unlock()
+	if own != nil {
+		own.came(frame)
+	}
 }
 
 // Close ends every watch of this screen and every screen this device watches.
@@ -105,7 +112,7 @@ func (s *Screen) uncount(pc *webrtc.PeerConnection) {
 		delete(s.watchers, pc)
 		s.tellWatchers()
 		s.tellEncoding()
-		if len(s.watchers) == 0 {
+		if !s.watched() {
 			s.idle = time.AfterFunc(idleShare, s.stopIdleEncoding)
 		}
 	}
@@ -130,7 +137,7 @@ func (s *Screen) tellWatchers() {
 func (s *Screen) stopIdleEncoding() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.watchers) == 0 && s.encoded.On {
+	if !s.watched() && s.encoded.On {
 		s.encoded = encoding{}
 		s.told("encode", s.encoded)
 	}
@@ -155,7 +162,7 @@ func (s *Screen) estimated(id string, bitrate int) {
 // tellEncoding tells the app what to encode for the watchers now, when that
 // changed enough to matter. The caller holds s.mu.
 func (s *Screen) tellEncoding() {
-	if len(s.watchers) == 0 {
+	if !s.watched() {
 		return // the encoding stops after idleShare
 	}
 	want := s.wanted()
@@ -170,11 +177,20 @@ func (s *Screen) tellEncoding() {
 // picture any watcher shows.
 func (s *Screen) wanted() encoding {
 	want := encoding{On: true, Bitrate: maxBitrate}
+	if s.own != nil {
+		want.Bitrate = startBitrate // its own watch crosses no network, so it isn't measured
+	}
 	for _, w := range s.watchers {
 		want.Bitrate = min(want.Bitrate, w.bitrate)
 		want.Size = max(want.Size, w.size)
 	}
 	return want
+}
+
+// watched says whether anyone watches this screen, this device included.
+// The caller holds s.mu.
+func (s *Screen) watched() bool {
+	return len(s.watchers) > 0 || s.own != nil
 }
 
 // near reports whether bitrates a and b are within bitrateStep of each

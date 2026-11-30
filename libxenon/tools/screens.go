@@ -64,8 +64,6 @@ func (d Device) shareScreen(ctx context.Context, _ *mcp.CallToolRequest, in shar
 		err = errors.New("control takes another device's screen, not this one's.")
 	case in.Device == self && in.Stop:
 		d.Screens.StopShowing()
-	case in.Device == self:
-		err = errors.New("on is the device to show this screen on; it shows here already.")
 	case in.Stop:
 		d.Screens.Unwatch(in.Device)
 	default:

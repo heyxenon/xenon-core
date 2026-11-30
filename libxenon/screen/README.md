@@ -61,6 +61,7 @@ the devices: who is watching, WebRTC, the network.
 | `Watch(ctx, device, size)` | watch.go | watcher app, `call("watch")` | a connection to device's screen, saying the largest picture this device shows; a second Watch of it replaces the first |
 | `WatchShown(ctx, device, size)` | watch.go | the tool share_screen | `Watch`, returning once the first frame shows, or with why the watch ended first |
 | `Unwatch(device)` | watch.go | watcher app, `call("unwatch")` | closes that connection |
+| `watchOwn` / `unwatchOwn` | own.go | `WatchShown` / `Unwatch` of this device's own name | its own screen for its model's tools: the app encodes as for a watcher, and `Frame` keeps its frames for `Picture`, with no connection |
 | `Picture(ctx, device)` | picture.go | the tools share_screen and `bluetooth_*` | asks device for a key frame and decodes it in Go (hi264), as a JPEG at most 1024 on its long side, quality 70; "not shown" when this device doesn't watch it |
 | `offer` | watch.go | `Watch` | `POST /screen` with the offer, sets the answer; 20 s for a device that can't be reached |
 | `receive` | watch.go | WebRTC, on the track | rebuilds frames from packets to `shown`, each as soon as its last packet is in; asks for a key frame after a gap |
@@ -81,7 +82,7 @@ the devices: who is watching, WebRTC, the network.
 | `Host.Frame(device, frame)` | Go → app | decode and draw it |
 | `"unwatched"` `{"device":…,"error":…}` | Go → app | the watch ended, with `error` when the other device stopped answering or couldn't capture; when `watch` failed, its error says why |
 
-The iPhone watches but can't share yet.
+An iPhone shares through its broadcast extension, which only its person, or its Bluetooth keyboard, starts.
 
 - Frames are H.264 in Annex B, both ways. Both encoders send a key frame at least every 2 s. A still
   screen gives no new frames, so each watcher asks for a key frame once connected: Android repeats

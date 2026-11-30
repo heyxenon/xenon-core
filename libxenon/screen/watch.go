@@ -29,7 +29,9 @@ type watch struct {
 	ended chan struct{} // closed once it ends, after why is set
 	why   error         // why it ended, or nil when the device stopped showing
 	end   sync.Once
-	ssrc  uint32 // its track's, set before shown closes
+	// askKey asks the screen for a key frame; set before shown closes.
+	askKey  func() error
+	showing sync.Once // closes shown
 
 	mu      sync.Mutex
 	key     []byte        // the newest key frame, for Picture
@@ -49,6 +51,9 @@ func (s *Screen) Watch(ctx context.Context, device string, size int) error {
 // WatchShown is Watch that returns only once device's screen shows here, or
 // with why the watch ended before it did.
 func (s *Screen) WatchShown(ctx context.Context, device string, size int) error {
+	if device == s.node.Name {
+		return s.watchOwn(ctx)
+	}
 	w, err := s.watch(ctx, device, size)
 	if err != nil {
 		return err
@@ -115,6 +120,10 @@ func (w *watch) finish(why error) {
 
 // Unwatch stops watching device's screen.
 func (s *Screen) Unwatch(device string) {
+	if device == s.node.Name {
+		s.unwatchOwn()
+		return
+	}
 	s.mu.Lock()
 	w := s.watching[device]
 	s.mu.Unlock()
@@ -169,13 +178,12 @@ func (s *Screen) offer(ctx context.Context, device string, size int, pc *webrtc.
 // meanwhile aren't new losses.
 func (s *Screen) receive(device string, w *watch, track *webrtc.TrackRemote) {
 	pc := w.pc
-	w.ssrc = uint32(track.SSRC())
-	lost := []rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: w.ssrc}}
+	lost := []rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(track.SSRC())}}
+	w.askKey = func() error { return pc.WriteRTCP(lost) }
 	pc.WriteRTCP(lost)
 	asked := time.Now()
 	frames := newFrames(track.Codec().ClockRate)
 	var chain chain
-	shown := false
 	for {
 		packet, _, err := track.ReadRTP()
 		var timeout net.Error
@@ -196,13 +204,7 @@ func (s *Screen) receive(device string, w *watch, track *webrtc.TrackRemote) {
 				continue
 			}
 			s.shown(device, frame.Data)
-			if startsKeyFrame(frame.Data) {
-				w.keyFrame(frame.Data)
-			}
-			if !shown {
-				shown = true
-				close(w.shown)
-			}
+			w.came(frame.Data)
 		}
 		track.SetReadDeadline(frames.pauseAt())
 	}

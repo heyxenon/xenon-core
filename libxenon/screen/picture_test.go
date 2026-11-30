@@ -45,6 +45,44 @@ func TestPicture(t *testing.T) {
 	}
 }
 
+// A device's own picture comes from its own app's frames, which watching
+// itself has the app encode, and stops once it unwatches.
+func TestOwnPicture(t *testing.T) {
+	control := networktest.Control(t)
+	key := keyFrame(t, 64, 48)
+	var own *Screen
+	encodes := make(chan bool, 4)
+	micros := int64(0)
+	own, _ = start(t, control, "iphone", func(topic string, v any) {
+		switch topic {
+		case "encode":
+			encodes <- v.(encoding).On
+		case "keyframe":
+			micros += 33_000
+			own.Frame(key, micros)
+		}
+	}, nil)
+	go func() {
+		if <-encodes {
+			own.Frame(key, micros)
+		}
+	}()
+	if err := own.WatchShown(t.Context(), "iphone", 0); err != nil {
+		t.Fatal(err)
+	}
+	picture, err := own.Picture(t.Context(), "iphone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := jpeg.Decode(bytes.NewReader(picture)); err != nil {
+		t.Fatal(err)
+	}
+	own.Unwatch("iphone")
+	if own.Shows("iphone") {
+		t.Error("its own screen still shows once unwatched")
+	}
+}
+
 // keyFrame is a grey screen of width × height as an encoder sends its key
 // frame: SPS, PPS, then the picture.
 func keyFrame(t *testing.T, width, height int) []byte {

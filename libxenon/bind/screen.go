@@ -35,9 +35,15 @@ func (x *Xenon) stopShowing() {
 // watchScreen shows device's screen here for the tool share_screen: the
 // event "watchOpened" has the app open it before the frames come, it returns
 // once the first frame shows, and with takeControl this device then takes
-// control.
+// control. A device watching itself, for its own tools, opens no watch; on an
+// iPhone its keyboard then goes Home, so what the tools type lands in other
+// apps rather than in xenon's chat.
 func (x *Xenon) watchScreen(ctx context.Context, device string, takeControl bool) error {
 	s, err := x.screenNow()
+	if err != nil {
+		return err
+	}
+	self, err := x.selfName()
 	if err != nil {
 		return err
 	}
@@ -45,13 +51,18 @@ func (x *Xenon) watchScreen(ctx context.Context, device string, takeControl bool
 	if err != nil {
 		return err
 	}
-	x.send("watchOpened", map[string]any{"device": device, "control": takeControl})
+	if device != self {
+		x.send("watchOpened", map[string]any{"device": device, "control": takeControl})
+	}
 	if start != nil { // only if no broadcast runs, as its picture would show first
 		offered := time.AfterFunc(offerWait, func() { start(context.WithoutCancel(ctx)) })
 		defer offered.Stop()
 	}
 	if err := s.WatchShown(ctx, device, 0); err != nil {
 		return err
+	}
+	if device == self && start != nil {
+		return x.pressForTool(ctx, device, keys("home"))
 	}
 	if !takeControl {
 		return nil

@@ -12,7 +12,7 @@ import (
 )
 
 // bluetoothTools run wherever a model may drive a paired device, pressing
-// through whichever device of the network is its keyboard; not on an iPhone.
+// through whichever device of the network is its keyboard.
 var bluetoothTools = []string{"bluetooth_forget", "bluetooth_key", "bluetooth_status", "bluetooth_swipe", "bluetooth_tap", "bluetooth_type"}
 
 func TestServer(t *testing.T) {
@@ -23,7 +23,7 @@ func TestServer(t *testing.T) {
 		{network.Android, []string{"device_state", "set_timer"}, append(bluetoothTools, "delete_skill", "device_state", "devices", "list_files", "list_skills", "read_skill", "send_files", "set_timer", "share_screen", "use_device", "write_skill")},
 		{network.Android, []string{"device_state"}, append(bluetoothTools, "delete_skill", "device_state", "devices", "list_files", "list_skills", "read_skill", "send_files", "share_screen", "use_device", "write_skill")},
 		{network.MacOS, []string{"set_timer"}, append(bluetoothTools, "delete_skill", "devices", "list_files", "list_skills", "read_skill", "send_files", "share_screen", "use_device", "write_skill")},
-		{network.IOS, nil, []string{"delete_skill", "devices", "list_files", "list_skills", "read_skill", "send_files", "share_screen", "use_device", "write_skill"}},
+		{network.IOS, nil, append(bluetoothTools, "delete_skill", "devices", "list_files", "list_skills", "read_skill", "send_files", "share_screen", "use_device", "write_skill")},
 	} {
 		s, err := Server(Device{Platform: c.platform, AppTools: c.app})
 		if err != nil {

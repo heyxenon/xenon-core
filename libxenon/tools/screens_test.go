@@ -111,8 +111,8 @@ func call(t *testing.T, session *mcp.ClientSession, tool string, args map[string
 }
 
 // Asked on the phone to show the Mac on the TV, the TV shows it, with no one
-// asked on the Mac, and stop ends it on the TV; showing this screen here is
-// nothing to do.
+// asked on the Mac, and stop ends it on the TV; the phone can watch its own
+// screen for its tools.
 func TestShareScreen(t *testing.T) {
 	phone, mac, tv := &fakeDevice{}, &fakeDevice{}, &fakeDevice{}
 	session := fakeNetwork(t, []string{"phone", "mac", "tv"}, map[string]*fakeDevice{"phone": phone, "mac": mac, "tv": tv})
@@ -129,8 +129,11 @@ func TestShareScreen(t *testing.T) {
 	if got := tv.done(); got[len(got)-1] != "unwatch mac" {
 		t.Errorf("after stop, the tv did %v", got)
 	}
-	if got := call(t, session, "share_screen", map[string]any{}); got == "" {
-		t.Error("showing the phone on itself worked")
+	if got := call(t, session, "share_screen", map[string]any{}); got != "" {
+		t.Errorf("showing the phone its own screen said %q", got)
+	}
+	if got := phone.done(); len(got) == 0 || got[len(got)-1] != "watch phone" {
+		t.Errorf("shown its own screen, the phone did %v", got)
 	}
 	if got := call(t, session, "share_screen", map[string]any{"control": true}); got == "" {
 		t.Error("the phone took control of itself")
