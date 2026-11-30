@@ -161,6 +161,19 @@ func tellTo(told chan<- []Plugin) func(string, any) {
 	}
 }
 
+// settled waits until the app is told of a change while no plugin runs,
+// as after the last run going ends.
+func settled(p *Plugins, told <-chan []Plugin) {
+	for range told {
+		p.live.Lock()
+		idle := len(p.running) == 0
+		p.live.Unlock()
+		if idle {
+			return
+		}
+	}
+}
+
 // waitRan waits until the app is told that the first plugin listed ran
 // after since, and gives when it ran.
 func waitRan(told <-chan []Plugin, since time.Time) time.Time {
@@ -425,7 +438,8 @@ func TestStorage(t *testing.T) {
 // removed plugin's runs stay gone.
 func TestHistory(t *testing.T) {
 	tools, _ := fakeTools(t)
-	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Hears: []string{"screen"}, Tell: func(string, any) {}}
+	told := make(chan []Plugin, 100)
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Hears: []string{"screen"}, Tell: tellTo(told)}
 	text := Text{Name: "lock", Title: "Lock", About: "Rings on lock.", When: []Trigger{{On: "screen", State: "locked"}}, Tools: []string{"ring", "tap"},
 		Code: `xenon.call("ring", {}); xenon.call("tap", {})`}
 	if err := p.Write(text); err != nil {
@@ -434,7 +448,7 @@ func TestHistory(t *testing.T) {
 	p.SetOn(text.Name, true)
 	locked := Event{"kind": "screen", "state": "locked"}
 	p.Heard(t.Context(), locked)
-	waitRun(p, text.Name)
+	settled(p, told)
 	now := time.Now()
 	if took, _ := p.SetPaused(Pause{On: true, At: now}); !took {
 		t.Fatal("Pause all didn't take")
