@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 var morning = time.Date(2026, 11, 29, 7, 30, 0, 0, time.UTC)
@@ -88,11 +90,11 @@ func TestHears(t *testing.T) {
 }
 
 // Power sets plugins off only as it changes, and a notice told again, with
-// or without a key, only once.
+// or without a key, only once; without a key, only for a while.
 func TestHeard(t *testing.T) {
 	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Hears: []string{"power", "notice"}, Tell: func(string, any) {}}
 	power := func(plugged bool, percent float64) []Event {
-		return p.powerChanges(Event{"kind": "power", "plugged": plugged, "percent": percent})
+		return p.power.changes(Event{"kind": "power", "plugged": plugged, "percent": percent})
 	}
 	if got := power(false, 20); got != nil {
 		t.Errorf("the first power told is a change: %v", got)
@@ -114,13 +116,19 @@ func TestHeard(t *testing.T) {
 			t.Errorf("%v told twice isn't heard once", notice)
 		}
 	}
+	keyless := Event{"kind": "notice", "app": "Mail", "text": "hi"}
+	p.notices.heard["Mail\n\nhi"] = heard{said: "Mail\n\nhi", at: time.Now().Add(-keylessFor)}
+	if p.notices.again(keyless) {
+		t.Error("a notice without a key told again later isn't heard")
+	}
 }
 
 // A plugin that thinks asks the model with what set it off, and not again
 // within thinkSoonest unless the person asks.
 func TestThink(t *testing.T) {
 	asked := make(chan string, 2)
-	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Hears: []string{"screen"}, Tell: func(string, any) {},
+	told := make(chan []Plugin, 100)
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Hears: []string{"screen"}, Tell: tellTo(told),
 		Think: func(_ context.Context, text string) error { asked <- text; return nil }}
 	text := Text{Name: "lock-note", Title: "Lock note", About: "Notes when I lock.", When: []Trigger{{On: "screen", State: "locked"}}, Prompt: "Tell me the time."}
 	if err := p.Write(text); err != nil {
@@ -135,26 +143,36 @@ func TestThink(t *testing.T) {
 	if got := <-asked; !strings.HasPrefix(got, "Lock note\n") || !strings.Contains(got, `"state":"locked"`) || !strings.Contains(got, "Tell me the time.") {
 		t.Errorf("asked %q", got)
 	}
-	waitRun(p, text.Name)
+	ran := waitRan(told, time.Time{})
 	p.Heard(t.Context(), Event{"kind": "screen", "state": "locked"})
 	if err := p.RunNow(t.Context(), text.Name); err != nil {
 		t.Fatal(err)
 	}
 	<-asked
-	waitRun(p, text.Name)
+	waitRan(told, ran)
 	if len(asked) != 0 {
 		t.Error("it thought again within thinkSoonest")
 	}
 }
 
-// waitRun waits for the run of name under way, if any, to end.
-func waitRun(p *Plugins, name string) {
-	p.live.Lock()
-	run := p.running[name]
-	p.live.Unlock()
-	if run != nil {
-		<-run.done
+// tellTo is a Tell that hands each list of the event "plugins" to told.
+func tellTo(told chan<- []Plugin) func(string, any) {
+	return func(event string, body any) {
+		if event == "plugins" {
+			told <- body.([]Plugin)
+		}
 	}
+}
+
+// waitRan waits until the app is told that the first plugin listed ran
+// after since, and gives when it ran.
+func waitRan(told <-chan []Plugin, since time.Time) time.Time {
+	for list := range told {
+		if list[0].Ran.After(since) {
+			return list[0].Ran
+		}
+	}
+	return time.Time{}
 }
 
 // Writing a plugin again turns it off, since the person hasn't seen its new code.
@@ -211,7 +229,7 @@ func TestRunStops(t *testing.T) {
 	tools, _ := fakeTools(t)
 	p := &Plugins{Tools: tools}
 	err := p.run(ctx, Plugin{Text: Text{Code: "for (;;) {}"}}, Event{}, limits{})
-	if err == nil || !strings.HasPrefix(err.Error(), "Stopped") {
+	if err == nil || !strings.Contains(err.Error(), "plugins.stopped_long") {
 		t.Errorf("an endless run ended with %v", err)
 	}
 }
@@ -243,12 +261,11 @@ func (f transport) Connect(ctx context.Context) (mcp.Connection, error) {
 	return client.Connect(ctx)
 }
 
-// A run may use only its own tools, never those that change security, and
-// never sends a notice's words to another device.
+// A run may use only its own tools, here or on another device, never those
+// that change security, and, set off by a notice, no other device at all.
 func TestLimits(t *testing.T) {
-	notice := Event{"kind": "notice", "title": "Mom", "text": "The door code is 4512"}
-	plugin := Plugin{Text: Text{Title: "Door", Tools: []string{"use_device", "ring", "run_command", "signal"}}}
-	l := limitsOf(plugin, trigger{Event: notice})
+	plugin := Plugin{Text: Text{Title: "Door", Tools: []string{"use_device", "ring", "run_command", "share_screen", "signal"}}}
+	l := limitsOf(plugin, trigger{Event: Event{"kind": "screen", "state": "locked"}})
 	for i, c := range []struct {
 		tool string
 		args map[string]any
@@ -259,13 +276,16 @@ func TestLimits(t *testing.T) {
 		{"run_command", nil, false},
 		{"use_device", map[string]any{"device": "mac", "tool": "share_screen"}, false},
 		{"use_device", map[string]any{"device": "mac", "tool": "ring"}, true},
-		{"use_device", map[string]any{"device": "mac", "tool": "notify", "arguments": map[string]any{"text": "The door code is 4512"}}, false},
-		{"signal", map[string]any{"name": "door", "device": "mac", "text": "The door code is 4512"}, false},
-		{"signal", map[string]any{"name": "door", "text": "The door code is 4512"}, true},
+		{"use_device", map[string]any{"device": "mac", "tool": "tap"}, false},
+		{"use_device", map[string]any{"device": "mac", "tool": "signal"}, false},
 	} {
 		if err := l.check(c.tool, c.args); (err == nil) != c.ok {
 			t.Errorf("call %d, %s: %v", i, c.tool, err)
 		}
+	}
+	fromNotice := limitsOf(plugin, trigger{Event: Event{"kind": "notice", "title": "Mom", "text": "The door code is 4512"}})
+	if fromNotice.check("ring", nil) != nil || fromNotice.check("use_device", map[string]any{"device": "mac", "tool": "ring"}) == nil {
+		t.Error("a run a notice set off reaches another device, or not its own tools")
 	}
 }
 
@@ -284,10 +304,10 @@ func TestLimitsIn(t *testing.T) {
 		t.Error("the person's message has limits")
 	}
 	p := &Plugins{}
-	if _, err := p.Guard(said, "run_command", nil); err == nil {
+	if _, err := p.Guard(t.Context(), said, "run_command", nil); err == nil {
 		t.Error("a plugin's turn runs a command")
 	}
-	if _, err := p.Guard("Ring my phone.", "run_command", nil); err != nil {
+	if _, err := p.Guard(t.Context(), "Ring my phone.", "run_command", nil); err != nil {
 		t.Error("Guard limits the wrong chat")
 	}
 }
@@ -310,7 +330,7 @@ func TestHop(t *testing.T) {
 	p.SetOn(text.Name, true)
 	p.Heard(t.Context(), Event{"kind": "screen", "state": "locked"})
 	got, _ := p.Get(text.Name)
-	if !strings.Contains(got.Problem, "loop") {
+	if !strings.Contains(got.Problem, "plugins.stopped_loop") {
 		t.Errorf("a long chain ran, with problem %q", got.Problem)
 	}
 }
@@ -319,11 +339,19 @@ func TestHop(t *testing.T) {
 // sets off that plugin's reply trigger, even while the run that posted it
 // is still under way.
 func TestNotify(t *testing.T) {
-	posted := make(chan Notice, 1)
+	posted, answered := make(chan Notice, 1), make(chan error, 1)
+	told := make(chan []Plugin, 100)
 	tools, rang := fakeTools(t)
-	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Tell: func(event string, body any) {
-		if event == "notify" {
-			posted <- body.(Notice)
+	var p *Plugins
+	p = &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Tell: func(event string, body any) {
+		switch event {
+		case "notify":
+			n := body.(Notice)
+			posted <- n
+			// The run that posted it is still under way.
+			answered <- p.Answer(context.Background(), Answer{Plugin: n.Plugin, Button: "Done"})
+		case "plugins":
+			told <- body.([]Plugin)
 		}
 	}}
 	text := Text{Name: "drink-water", Title: "Drink water", About: "Reminds me every 2 hours.", When: []Trigger{{At: "0 */2 * * *"}, {On: "reply"}}, Tools: []string{"notify", "ring"},
@@ -337,13 +365,16 @@ func TestNotify(t *testing.T) {
 	if n.Plugin != text.Name || n.ID == "" || !slices.Equal(n.Buttons, []string{"Done"}) {
 		t.Fatalf("posted %+v", n)
 	}
-	if err := p.Answer(t.Context(), Answer{Plugin: text.Name, Button: "Done"}); err != nil {
+	if err := <-answered; err != nil {
 		t.Fatal(err)
 	}
 	<-rang
-	waitRun(p, text.Name)
+	waitRan(told, waitRan(told, time.Time{}))
 	if _, err := p.Notify("", Notice{Title: "x", Buttons: []string{"a", "b", "c", "d"}}); err == nil {
 		t.Error("a notice with 4 buttons posts")
+	}
+	if _, err := p.Notify("", Notice{Title: "x", Reply: "How many?"}); err == nil {
+		t.Error("a device that can't show a reply box posts one")
 	}
 }
 
@@ -359,7 +390,8 @@ func TestStorage(t *testing.T) {
 	for _, c := range []struct{ code, want string }{
 		{`xenon.storage.set("n", (xenon.storage.get("n") || 0) + 1); xenon.storage.set("gone", 1); xenon.storage.remove("gone")`, ""},
 		{`if (xenon.storage.get("n") !== 1 || xenon.storage.get("gone") !== undefined) throw new Error("kept " + xenon.storage.get("n"))`, ""},
-		{`xenon.storage.set("big", "x".repeat(2 << 20))`, "A plugin keeps 1 MB at most."},
+		{`xenon.storage.set("big", "x".repeat(2 << 20))`, word("plugins.storage_too_big", words.Args{"mb": 1})},
+		{`xenon.storage.set("never", () => 1)`, word("plugins.storage_not_json", nil)},
 	} {
 		plugin.Code = c.code
 		got := ""
@@ -374,7 +406,7 @@ func TestStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	plugin.Code = `xenon.storage.set("n", 1)`
-	if err := p.run(t.Context(), plugin, Event{}, limits{}); err == nil || !strings.HasPrefix(err.Error(), "What the plugin kept couldn't be read") {
+	if err := p.run(t.Context(), plugin, Event{}, limits{}); err == nil || err.Error() != word("plugins.storage_reset", nil) {
 		t.Errorf("unreadable storage gave %v", err)
 	}
 	if err := p.run(t.Context(), plugin, Event{}, limits{}); err != nil {
@@ -439,11 +471,15 @@ func TestHistory(t *testing.T) {
 func TestNotifyHome(t *testing.T) {
 	asked := make(chan string, 1)
 	posted := make(chan Notice, 1)
+	told := make(chan []Plugin, 100)
 	phone := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Self: func() string { return "phone" },
 		Think: func(_ context.Context, text string) error { asked <- text; return nil },
 		Tell: func(event string, body any) {
-			if event == "notify" {
+			switch event {
+			case "notify":
 				posted <- body.(Notice)
+			case "plugins":
+				told <- body.([]Plugin)
 			}
 		}}
 	routes := http.NewServeMux()
@@ -467,14 +503,14 @@ func TestNotifyHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	phone.RunNow(t.Context(), text.Name)
-	answer, err := mac.Guard(<-asked, "notify", map[string]any{"title": "Nudge", "text": "Stand up."})
+	answer, err := mac.Guard(t.Context(), <-asked, "notify", map[string]any{"title": "Nudge", "text": "Stand up."})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n := <-posted; n.Plugin != text.Name || answer["notice"] != n.ID {
 		t.Errorf("posted %+v, answered %v", n, answer)
 	}
-	waitRun(phone, text.Name)
+	waitRan(told, time.Time{})
 }
 
 // A plugin's signal sets off the plugins waiting for its name, one more in

@@ -61,8 +61,7 @@ type Trigger struct {
 // hears reports whether e sets t off: an event of its kind and state, from
 // the app and sender it names, saying all its words.
 func (t Trigger) hears(e Event) bool {
-	state, _ := e["state"].(string)
-	return e.kind() == t.On && (t.State == "" || t.State == state) &&
+	return e.kind() == t.On && (t.State == "" || t.State == e.text("state")) &&
 		has(e.said(), t.Words) && hasWords(e.text("app"), t.App) && hasWords(e.sender(), t.From) && hasWords(e.text("name"), t.Name)
 }
 
@@ -70,10 +69,13 @@ func (t Trigger) hears(e Event) bool {
 // any case and with or without accents; an empty phrase is in every text.
 func has(text string, phrases []string) bool {
 	said := " " + strings.Join(wordsOf(text), " ") + " "
-	return !slices.ContainsFunc(phrases, func(phrase string) bool {
+	for _, phrase := range phrases {
 		words := wordsOf(phrase)
-		return len(words) > 0 && !strings.Contains(said, " "+strings.Join(words, " ")+" ")
-	})
+		if len(words) > 0 && !strings.Contains(said, " "+strings.Join(words, " ")+" ") {
+			return false
+		}
+	}
+	return true
 }
 
 // hasWords reports whether text has words side by side, as has does.

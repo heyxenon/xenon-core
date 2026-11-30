@@ -3,12 +3,13 @@ package plugins
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/dop251/goja"
 	"tailscale.com/atomicfile"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 const storageMost = 1 << 20 // how much a plugin may keep, as JSON
@@ -22,19 +23,25 @@ func (p *Plugins) storageFile(name string) string {
 	return filepath.Join(p.Dir, name, "storage.json")
 }
 
-// openStorage is what the plugin called name keeps. Storage that can't be
-// read starts again empty, with the reason, so the plugin isn't stuck.
-func (p *Plugins) openStorage(name string) (storage, error) {
-	kept := storage{}
+// readStorage is what the plugin called name kept, as JSON, or nothing
+// when it kept nothing yet.
+func (p *Plugins) readStorage(name string) ([]byte, error) {
 	data, err := os.ReadFile(p.storageFile(name))
 	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return data, err
+}
+
+// storageOf is the storage data holds. Data that isn't JSON starts again
+// empty, with the reason, so the plugin isn't stuck.
+func storageOf(data []byte) (storage, error) {
+	kept := storage{}
+	if data == nil {
 		return kept, nil
 	}
-	if err == nil {
-		err = json.Unmarshal(data, &kept)
-	}
-	if err != nil {
-		return storage{}, fmt.Errorf("What the plugin kept couldn't be read, so it starts again empty: %v", err)
+	if err := json.Unmarshal(data, &kept); err != nil {
+		return storage{}, errors.New(word("plugins.storage_reset", nil))
 	}
 	return kept, nil
 }
@@ -44,10 +51,10 @@ func (p *Plugins) openStorage(name string) (storage, error) {
 func (p *Plugins) saveStorage(name string, kept storage) error {
 	data, err := json.Marshal(kept)
 	if err != nil {
-		return err
+		return errors.New(word("plugins.storage_not_json", nil))
 	}
 	if len(data) > storageMost {
-		return errors.New("A plugin keeps 1 MB at most.")
+		return errors.New(word("plugins.storage_too_big", words.Args{"mb": storageMost >> 20}))
 	}
 	file, err := p.file(name)
 	if err != nil {
