@@ -1,5 +1,5 @@
 {
-  "description": "Play, pause or skip what is playing on this device, in whichever app plays it.",
+  "description": "Play, pause or skip what is playing on this device, in whichever app plays it. A Mac or a Windows PC has one key for play and pause, so there play and pause each toggle it.",
   "inputSchema": {
     "type": "object",
     "properties": {
