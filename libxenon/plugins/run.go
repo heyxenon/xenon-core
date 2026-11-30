@@ -92,12 +92,12 @@ func (p *Plugins) Heard(ctx context.Context, e Event) error {
 			return nil
 		}
 	}
-	return p.startAll(ctx, events, p.chain.hopNow())
+	return p.startAll(ctx, events, trigger{Hop: p.chain.hopNow()})
 }
 
-// startAll starts each plugin that is on and waits for one of events, which
-// hop plugins in a row set off.
-func (p *Plugins) startAll(ctx context.Context, events []Event, hop int) error {
+// startAll starts each plugin that is on and waits for one of events, as t
+// says, with the event it waits for.
+func (p *Plugins) startAll(ctx context.Context, events []Event, t trigger) error {
 	list, err := p.List()
 	if err != nil {
 		return err
@@ -105,7 +105,8 @@ func (p *Plugins) startAll(ctx context.Context, events []Event, hop int) error {
 	for _, plugin := range list {
 		for _, e := range events {
 			if target := e.text("plugin"); plugin.On && plugin.hears(e) && (target == "" || target == plugin.Name) {
-				p.start(ctx, plugin, trigger{Event: e, Hop: hop})
+				t.Event = e
+				p.start(ctx, plugin, t)
 			}
 		}
 	}
@@ -207,9 +208,10 @@ func (p *Plugins) Answer(ctx context.Context, a Answer) error {
 
 // trigger is what sets one run of a plugin off.
 type trigger struct {
-	Event Event
-	Hop   int  // how many plugins in a row set it off
-	Asked bool // the person asked for this run
+	Event   Event
+	Hop     int      // how many plugins in a row set it off
+	Asked   bool     // the person asked for this run
+	Private []string // what the signal that set it off carried from a private run
 }
 
 // start runs plugin for t, if it may run and isn't running already, and
@@ -233,7 +235,7 @@ func (p *Plugins) start(ctx context.Context, plugin Plugin, t trigger) {
 // runToEnd runs plugin for t, records the run r with the tools it used,
 // then starts the answer that waited for it.
 func (p *Plugins) runToEnd(ctx context.Context, plugin Plugin, t trigger, r Ran, run *running) {
-	err := p.runOnce(ctx, plugin, t.Event, limitsOf(plugin, t.Event, t.Hop))
+	err := p.runOnce(ctx, plugin, t.Event, limitsOf(plugin, t))
 	problem := ""
 	if err != nil {
 		problem = err.Error()
@@ -392,7 +394,7 @@ func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) err
 
 // callFor runs a tool for a plugin's code, unless intercept answers it.
 func (p *Plugins) callFor(ctx context.Context, session *mcp.ClientSession, l limits, tool string, args map[string]any) (any, error) {
-	answer, err := p.intercept(l, tool, args)
+	answer, err := p.intercept(ctx, l, tool, args)
 	if err != nil || answer != nil {
 		return answer, err
 	}

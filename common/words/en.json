@@ -276,7 +276,9 @@
     "turn_on_read_windows": "Turn on Read windows"
   },
   "plugins": {
+    "another_app": "another app",
     "away": "{device} is away",
+    "command_line": "the command line",
     "failed": "Last run failed: {why}",
     "needs": "Needs {permission}",
     "never_ran": "Hasn’t run yet",
@@ -313,6 +315,7 @@
     "tell_xenon_about": "Sets off the plugins waiting for this signal.",
     "thinks": "Thinks",
     "title": "Plugins",
+    "tools_not_listed": "{device} didn't list its tools; it may run another version of xenon.",
     "unreadable": "Couldn't read the plugins on {device}.",
     "uses": "Uses {tools}",
     "why_loop": "Other plugins set it off {times} times in a row, which looks like a loop.",

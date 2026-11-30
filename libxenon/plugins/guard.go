@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	mostHop = 3                // how many plugins in a row may set each other off
-	settle  = 10 * time.Second // how long after a plugin's tool call an event counts as set off by it
+	mostHop   = 3                // how many plugins in a row may set each other off
+	settle    = 10 * time.Second // how long after a plugin's tool call an event counts as set off by it
+	guardWait = 30 * time.Second // how long a thinking plugin's own tool may take, such as a signal to another device
 )
 
 // never are the tools no plugin may use, since it runs while nobody watches:
@@ -32,11 +33,13 @@ type limits struct {
 	Device  string   `json:"device,omitempty"`  // where the plugin lives, which a model on another device answers for
 }
 
-func limitsOf(plugin Plugin, e Event, hop int) limits {
-	l := limits{Plugin: plugin.Name, Title: plugin.Title, Tools: plugin.Tools, Hop: hop}
-	if e.fromNotice() {
+// limitsOf is what a run of plugin for t may do. What a notice said stays
+// private, and so does what a signal carries from a run that was private.
+func limitsOf(plugin Plugin, t trigger) limits {
+	l := limits{Plugin: plugin.Name, Title: plugin.Title, Tools: plugin.Tools, Hop: t.Hop, Private: t.Private}
+	if t.Event.fromNotice() {
 		for _, field := range []string{"title", "text"} {
-			if said, _ := e[field].(string); said != "" {
+			if said := t.Event.text(field); said != "" {
 				l.Private = append(l.Private, said)
 			}
 		}
@@ -55,10 +58,16 @@ func (l limits) check(tool string, args map[string]any) error {
 		return fmt.Errorf("A plugin never pays, unlocks or changes security settings, so %s can't use %s.", l.Title, used)
 	case !slices.Contains(l.Tools, tool):
 		return fmt.Errorf("%s isn't one of the tools %s may use.", tool, l.Title)
-	case (tool == "use_device" || tool == "signal" && args["device"] != nil && args["device"] != "") && leaks(l.Private, args):
+	case sendsAway(tool, args) && leaks(l.Private, args):
 		return errors.New("A plugin sends only its own words to another device, never what a notice said.")
 	}
 	return nil
+}
+
+// sendsAway reports whether a call of tool with args reaches another device.
+func sendsAway(tool string, args map[string]any) bool {
+	device, _ := args["device"].(string)
+	return tool == "use_device" || tool == "signal" && device != ""
 }
 
 // leaks reports whether args carry any of private, ignoring words too short
@@ -106,14 +115,17 @@ func (p *Plugins) Guard(said, tool string, args map[string]any) (map[string]any,
 	if !ok {
 		return nil, nil
 	}
-	return p.intercept(l, tool, args)
+	ctx, cancel := context.WithTimeout(context.Background(), guardWait)
+	defer cancel()
+	return p.intercept(ctx, l, tool, args)
 }
 
-// intercept checks a plugin's tool call against l, and answers it in the
-// tool's place when it posts a notice, which goes to the plugin's own
-// device so the answer comes back to the plugin. A nil answer lets the
-// call reach the tool.
-func (p *Plugins) intercept(l limits, tool string, args map[string]any) (map[string]any, error) {
+// intercept checks a plugin's tool call against l, and answers in the
+// tool's place the tools that act for the plugin itself: its notices,
+// posted on its own device so their answers come back to it, and its
+// signals, which carry its place in a chain. A nil answer lets the call
+// reach the tool.
+func (p *Plugins) intercept(ctx context.Context, l limits, tool string, args map[string]any) (map[string]any, error) {
 	if err := l.check(tool, args); err != nil {
 		return nil, err
 	}
@@ -121,21 +133,21 @@ func (p *Plugins) intercept(l limits, tool string, args map[string]any) (map[str
 	p.used(l.Plugin, tool)
 	switch tool {
 	case "notify":
-		return p.notifyHome(l, args)
+		return p.notifyHome(ctx, l, args)
 	case "signal":
-		return map[string]any{}, p.signalFor(context.Background(), l, args)
+		return map[string]any{}, p.signalFor(ctx, l, args)
 	}
 	return nil, nil
 }
 
 // notifyHome posts a thinking plugin's notice on the device it lives on,
 // which may not be the one whose model answers it.
-func (p *Plugins) notifyHome(l limits, args map[string]any) (map[string]any, error) {
-	if l.Device == "" || l.Device == p.here() {
+func (p *Plugins) notifyHome(ctx context.Context, l limits, args map[string]any) (map[string]any, error) {
+	if p.isHere(l.Device) {
 		return p.notifyFor(l.Plugin, args)
 	}
 	var posted map[string]any
-	err := p.Call(context.Background(), l.Device, "POST", "/plugins/"+url.PathEscape(l.Plugin)+"/notices", args, &posted)
+	err := p.Call(ctx, l.Device, "POST", "/plugins/"+url.PathEscape(l.Plugin)+"/notices", args, &posted)
 	return posted, err
 }
 

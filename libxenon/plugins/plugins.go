@@ -57,9 +57,6 @@ type Plugins struct {
 	Tell  func(string, any) // tells the app of the event "plugins"
 	Tools mcp.Transport     // the device's tools, which code calls
 
-	// Send delivers a signal to a device's Hear, this one's when device is "".
-	Send func(ctx context.Context, device string, s Signal) error
-
 	// Think starts a chat with text, which the device's model answers.
 	Think func(ctx context.Context, text string) error
 
@@ -193,6 +190,11 @@ func (p *Plugins) here() string {
 		return ""
 	}
 	return p.Self()
+}
+
+// isHere reports whether device names this device: "", or its own name.
+func (p *Plugins) isHere(device string) bool {
+	return device == "" || device == p.here()
 }
 
 // file is where the plugin called name is kept, in a folder of its own with

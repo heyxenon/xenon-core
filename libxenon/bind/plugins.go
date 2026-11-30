@@ -3,17 +3,12 @@ package bind
 import (
 	"context"
 	"net/url"
-	"sync"
 	"time"
 
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/plugins"
 )
-
-// listWait is how long a device gets to list its plugins, so an away one
-// doesn't hold up the page.
-const listWait = 3 * time.Second
 
 // pluginCall is the plugins call named name, or nil if there's none. A call
 // with a device acts on that device's plugins, through its routes.
@@ -58,7 +53,7 @@ func (x *Xenon) pluginCall(name string) func(args string) (string, error) {
 		})
 	case "plugin.answer": // e.g. {"plugin":"drink-water","button":"Done"}
 		return with(func(a plugins.Answer) error { return p.Answer(ctx, a) })
-	case "plugin.signal": // e.g. {"name":"leaving-home","text":"…","from":"Shortcuts"}, from this device
+	case "plugin.signal": // e.g. {"name":"leaving-home","text":"…","from":"{\"word\":\"plugins.command_line\"}"}, from this device
 		return with(func(s plugins.Signal) error { s.Hop = 0; return p.Hear(ctx, s) })
 	case "plugin.event": // e.g. {"kind":"screen","state":"locked"}
 		return with(func(e plugins.Event) error { return p.Heard(ctx, e) })
@@ -120,21 +115,19 @@ func (x *Xenon) everywhere(ctx context.Context) (everywhere, error) {
 		return all, err
 	}
 	listed := make([]devicePlugins, len(peers))
-	var wg sync.WaitGroup
 	for i, peer := range peers {
 		listed[i] = devicePlugins{Device: peer.Name, Online: peer.Online, Plugins: []plugins.Plugin{}}
-		if peer.Online {
-			wg.Go(func() { listed[i].list(ctx, node) })
-		}
 	}
-	wg.Wait()
+	network.AskEach(ctx, len(listed), func(ctx context.Context, i int) {
+		if listed[i].Online {
+			listed[i].list(ctx, node)
+		}
+	})
 	all.Devices = append(all.Devices, listed...)
 	return all, nil
 }
 
 func (d *devicePlugins) list(ctx context.Context, node *network.Node) {
-	ctx, cancel := context.WithTimeout(ctx, listWait)
-	defer cancel()
 	if err := node.Call(ctx, d.Device, "GET", "/plugins", nil, &d.Plugins); err != nil {
 		// A list half read, as from a device on another version, isn't shown.
 		d.Plugins = []plugins.Plugin{}
@@ -159,20 +152,6 @@ func (x *Xenon) followPause(peers []network.Peer) {
 			x.pausePlugins(plugins.Pause{On: peer.State.PluginsPaused, At: at})
 		}
 	}
-}
-
-// sendSignal hands s to device's plugins: here when device is this one, and
-// otherwise through its route, which names this device as the sender.
-func (x *Xenon) sendSignal(ctx context.Context, device string, s plugins.Signal) error {
-	node, err := x.node()
-	if device == "" || err == nil && device == node.Name {
-		s.From = x.deviceName()
-		return x.plugins.Hear(ctx, s)
-	}
-	if err != nil {
-		return err
-	}
-	return node.Call(ctx, device, "POST", "/plugins/signal", s, nil)
 }
 
 // callPeer calls a route on another device of the network.

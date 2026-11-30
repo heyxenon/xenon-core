@@ -117,15 +117,22 @@ The tool `signal` sends `{name, device?, text?}` to a device's plugins, this
 one's when `device` is left out; code has `xenon.signal(name, {device?,
 text?})` for the same, and lists `signal` among its tools. A signal from a
 plugin counts as one more in its chain, on whichever device hears it, so
-plugins that signal each other stop after 3. `from` is the device that sent
-it, or what on this one did:
+plugins that signal each other stop after 3. A signal from a run that a
+notice set off keeps that notice's words private, so the plugins it sets off
+can't send them to another device either. A plugin that thinks on another
+device's model signals its own device when it names none. `from` is the
+device that sent it, or what on this one did, which the app says as a Word,
+as JSON, when it has no name of its own:
 - **iPhone and Mac:** the Shortcuts action Tell xenon, with a name and text.
 - **Android:** another app's broadcast `dev.xenon.SIGNAL` with the extras
-  `name` and `text`.
+  `name` and `text`, from `plugins.another_app` when Android doesn't name
+  the sender.
+- **Linux and Windows:** `Xenon.Desktop signal <name> [text]`, from
+  `plugins.command_line`.
 
-`list_triggers` lists, for each of the person's devices, the triggers it
-has (`at` aside) and its tools, so the model can plan a plugin across
-devices. Each device tells its `hears` in its state.
+`list_triggers` lists, for each of the person's devices, its `triggers`
+(`at` aside) and its tools, so the model can plan a plugin across devices.
+Each device tells its `hears` in its state.
 
 ## Calls
 
@@ -139,7 +146,7 @@ devices. Each device tells its `hears` in its state.
 | `plugins.everywhere` | `{}` | `{"paused","devices":[{"device","online","plugins","problem"?}]}`, this device first; an away device lists none, and `problem`, a Word, says why one online listed none |
 | `plugins.pause` | `{"on"}` | `{}`; Pause all, on every device. Only the person's Run now runs while it is on |
 | `plugin.runs` | `{"device"?,"name"}` | `[Ran]`, newest first |
-| `plugin.signal` | `{"name","text"?,"from"}` | `{}`; a signal from a Shortcut or another app on this device |
+| `plugin.signal` | `{"name","text"?,"from"}` | `{}`; a signal from a Shortcut, another app or the command line on this device; `from` is its name, or a Word as JSON |
 | `plugin.answer` | `{"plugin","button"?,"text"?}` | `{}`; the person's answer to a notice, which waits if the plugin is running |
 
 The app also answers the call `ask`, a "tool" event that isn't a tool, as
@@ -149,8 +156,8 @@ yes, answering `{"yes":true}` or `{"yes":false}`.
 A call with `device` acts on that device's plugins, through its routes:
 `GET /plugins`, `PUT /plugins/{name}/on` with `true` or `false`,
 `POST /plugins/{name}/run`, `DELETE /plugins/{name}` and
-`GET /plugins/{name}/runs`; a signal goes to `POST /plugins/signal`. Pause all rides in each device's state, as
-`pluginsPaused` and `pluginsPausedAt`.
+`GET /plugins/{name}/runs`; a signal goes to `POST /plugins/signal`. Pause
+all rides in each device's state, as `pluginsPaused` and `pluginsPausedAt`.
 
 `Ran` is `{"at","trigger","outcome","tools"?,"why"?}`: `trigger` is the
 event's kind, and `why` says why it was skipped, failed or refused, as a

@@ -31,10 +31,12 @@ var states = map[string][]string{
 	"focus":          {"on", "off"},
 }
 
-// always are the triggers every device has, besides a schedule.
+// always are the triggers every device has besides at, which no app needs
+// to hear.
 var always = []string{"run", "reply", "signal"}
 
-// Hearable is every trigger a device whose app hears hears has, besides at.
+// Hearable is the triggers a device has besides at: those every device has,
+// and the events its app hears.
 func Hearable(hears []string) []string {
 	return slices.Concat(always, hears)
 }
