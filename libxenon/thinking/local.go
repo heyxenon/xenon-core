@@ -1,0 +1,57 @@
+package thinking
+
+import (
+	"context"
+	"errors"
+	"io"
+	"iter"
+	"net"
+	"net/http"
+
+	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/model/openaimodel"
+	"google.golang.org/genai"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon/libxenon/thinking/local"
+)
+
+// Local returns an Agent for c.Model, which s runs on this device.
+func Local(c Config, s *local.Server) (*Agent, error) {
+	return localAgent(c, s.Client(), s.Window)
+}
+
+// localAgent answers with the llama-server client reaches, whose model
+// holds window tokens.
+func localAgent(c Config, client *http.Client, window int) (*Agent, error) {
+	llm, err := openaimodel.NewModel(context.Background(), c.Model.Name, &openaimodel.ClientConfig{
+		// Any key: llama-server asks for none, and an empty one would send OPENAI_API_KEY from the environment.
+		APIKey: "none", BaseURL: "http://llama/v1", HTTPClient: client, API: openaimodel.APIChatCompletions,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// Small models can repeat themselves until the window fills; cap the reply.
+	gen := &genai.GenerateContentConfig{MaxOutputTokens: int32(min(1024, window/4))}
+	return newAgent(c, gone{llm}, gen, window, personaSmall)
+}
+
+var errGone = &words.Word{Key: "chat.model_gone"}
+
+// gone is a model on this device, whose broken connection means its
+// llama-server ended while it answered.
+type gone struct{ model.LLM }
+
+func (g gone) GenerateContent(ctx context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
+	return func(yield func(*model.LLMResponse, error) bool) {
+		for resp, err := range g.LLM.GenerateContent(ctx, req, stream) {
+			var dial *net.OpError
+			if ctx.Err() == nil && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &dial)) {
+				err = errGone
+			}
+			if !yield(resp, err) {
+				return
+			}
+		}
+	}
+}
