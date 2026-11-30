@@ -310,7 +310,7 @@ func (p *Plugins) claim(name string, t trigger) bool {
 		if t.Event.kind() == "reply" {
 			p.waiting[name] = t
 		}
-		return nil
+		return false
 	}
 	if p.running == nil {
 		p.running, p.waiting, p.tools = map[string]bool{}, map[string]trigger{}, map[string][]string{}
