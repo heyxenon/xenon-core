@@ -255,6 +255,7 @@
         "on_run": "Cuando lo ejecutas",
         "on_screen": "Cuando la pantalla se bloquea o desbloquea",
         "on_time": "Según un horario",
+        "others_unknown": "xenon no pudo mostrar tus otros dispositivos.",
         "pause_all": "Pausar todos",
         "paused": "En pausa",
         "ran": "Última ejecución: {when}",
@@ -277,7 +278,6 @@
         "title": "Plugins",
         "unreadable": "No se pudieron leer los plugins de {device}.",
         "uses": "Usa {tools}",
-        "why_loop": "Otros plugins lo activaron {times} veces seguidas, lo que parece un bucle.",
         "why_paused": "Todos los plugins están en pausa.",
         "why_running": "Aún se estaba ejecutando.",
         "why_thought": "Pensó hace menos de {minutes} minutos."

@@ -123,7 +123,7 @@ turn is checked against them, on whichever device's model answers it.
 | `plugin.run` | `{"device"?,"name"}` | `{}`; runs it once now, even when it is off, since the person asked |
 | `plugin.remove` | `{"device"?,"name"}` | `{}` |
 | `plugin.event` | `Event` | `{}`; something the app heard, which sets off the plugins that wait for it |
-| `plugins.everywhere` | `{}` | `{"paused","devices":[{"device","online","plugins","problem"?}]}`, this device first; an away device lists none, and `problem`, a Word, says why one online listed none |
+| `plugins.everywhere` | `{}` | `{"paused","devices":[{"device","online","plugins","problem"?}],"problem"?}`, this device first; an away device lists none, a device's `problem`, a Word, says why one online listed none, and the outer `problem`, a Word, says the other devices couldn't be known |
 | `plugins.pause` | `{"on"}` | `{}`; Pause all, on every device. Only the person's Run now runs while it is on |
 | `plugin.runs` | `{"device"?,"name"}` | `[Ran]`, newest first |
 | `plugin.answer` | `{"plugin","button"?,"text"?}` | `{}`; the person's answer to a notice, which waits if the plugin is running |

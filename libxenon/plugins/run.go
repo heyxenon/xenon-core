@@ -240,6 +240,9 @@ type trigger struct {
 func (p *Plugins) start(ctx context.Context, plugin Plugin, t trigger) {
 	r := Ran{At: time.Now(), Trigger: t.Event.kind()}
 	r.Outcome, r.Why = p.mayRun(plugin, t)
+	if r.Outcome == outcomeRefused {
+		p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = r.At, r.Why })
+	}
 	if r.Outcome != outcomeRan {
 		p.record(plugin.Name, r)
 		return
@@ -292,9 +295,7 @@ func (p *Plugins) mayRun(plugin Plugin, t trigger) (outcome, why string) {
 	case plugin.Prompt != "" && !t.Asked && time.Since(plugin.Ran) < thinkSoonest:
 		return outcomeSkipped, word("plugins.why_thought", words.Args{"minutes": int(thinkSoonest.Minutes())})
 	case t.Hop > mostHop:
-		why := word("plugins.stopped_loop", words.Args{"times": t.Hop})
-		p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = time.Now(), why })
-		return outcomeRefused, why
+		return outcomeRefused, word("plugins.stopped_loop", words.Args{"times": t.Hop})
 	}
 	return outcomeRan, ""
 }

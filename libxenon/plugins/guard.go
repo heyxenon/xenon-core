@@ -103,7 +103,9 @@ func (p *Plugins) intercept(ctx context.Context, l limits, tool string, args map
 		return nil, err
 	}
 	p.chain.acted(l.Hop)
-	p.used(l.Plugin, tool)
+	if p.isHere(l.Device) {
+		p.used(l.Plugin, tool) // a plugin on another device keeps its runs there
+	}
 	if tool == "notify" {
 		return p.notifyHome(ctx, l, args)
 	}
@@ -113,7 +115,7 @@ func (p *Plugins) intercept(ctx context.Context, l limits, tool string, args map
 // notifyHome posts a thinking plugin's notice on the device it lives on,
 // which may not be the one whose model answers it.
 func (p *Plugins) notifyHome(ctx context.Context, l limits, args map[string]any) (map[string]any, error) {
-	if l.Device == "" || l.Device == p.here() {
+	if p.isHere(l.Device) {
 		return p.notifyFor(l.Plugin, args)
 	}
 	var posted map[string]any

@@ -207,6 +207,11 @@ func (p *Plugins) here() string {
 	return p.Self()
 }
 
+// isHere reports whether device names this device: "", or its own name.
+func (p *Plugins) isHere(device string) bool {
+	return device == "" || device == p.here()
+}
+
 // file is where the plugin called name is kept, in a folder of its own with
 // what it stores and its runs. A name that breaks nameRule names no plugin,
 // so it never reaches outside Dir.

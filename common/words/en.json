@@ -294,6 +294,7 @@
     "on_run": "When you run it",
     "on_screen": "When the screen locks or unlocks",
     "on_time": "On a schedule",
+    "others_unknown": "xenon couldn't list your other devices.",
     "pause_all": "Pause all",
     "paused": "Paused",
     "ran": "Last ran {when}",
@@ -316,7 +317,6 @@
     "title": "Plugins",
     "unreadable": "Couldn't read the plugins on {device}.",
     "uses": "Uses {tools}",
-    "why_loop": "Other plugins set it off {times} times in a row, which looks like a loop.",
     "why_paused": "All plugins are paused.",
     "why_running": "It was still running.",
     "why_thought": "It thought less than {minutes} minutes ago."
