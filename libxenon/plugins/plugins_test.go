@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 var morning = time.Date(2026, 11, 29, 7, 30, 0, 0, time.UTC)
@@ -77,6 +79,9 @@ func TestHears(t *testing.T) {
 	}
 	if !(Trigger{On: "notice", From: "mom"}).hears(Event{"kind": "notice", "from": "Mom", "title": "Family"}) {
 		t.Error("a notice's sender isn't heard")
+	}
+	if (Trigger{At: "0 8 * * *"}).hears(Event{}) {
+		t.Error("an event without a kind sets off a schedule")
 	}
 	car := Trigger{On: "bluetooth", State: "connected", Name: "car"}
 	if !car.hears(Event{"kind": "bluetooth", "state": "connected", "name": "My Car"}) || car.hears(Event{"kind": "bluetooth", "state": "gone", "name": "My Car"}) {
@@ -200,7 +205,7 @@ func TestRun(t *testing.T) {
 	plugin := Plugin{Text: Text{Title: "Evening ring", Tools: []string{"ring"}}}
 	for code, want := range map[string]string{
 		`if (xenon.call("ring", {}).rang !== true) throw new Error("no ring")`: "",
-		`xenon.call("tap", {})`:                                 "tap isn't one of the tools Evening ring may use.",
+		`xenon.call("tap", {})`:                                 word("plugins.refused_tool", words.Args{"title": "Evening ring", "tool": "tap"}),
 		`throw new Error("late")`:                               "Error: late",
 		`if (event.kind !== "run") throw new Error(event.kind)`: "",
 	} {
@@ -269,6 +274,7 @@ func TestLimits(t *testing.T) {
 		{"use_device", map[string]any{"device": "mac", "tool": "share_screen"}, false},
 		{"use_device", map[string]any{"device": "mac", "tool": "ring"}, true},
 		{"use_device", map[string]any{"device": "mac", "tool": "tap"}, false},
+		{"use_device", map[string]any{"device": "mac", "tool": "use_device"}, false},
 	} {
 		if err := l.check(c.tool, c.args); (err == nil) != c.ok {
 			t.Errorf("call %d, %s: %v", i, c.tool, err)

@@ -101,9 +101,9 @@ func (p *Plugins) Heard(ctx context.Context, e Event) error {
 		if !plugin.On {
 			continue
 		}
-		for _, e := range events {
-			if plugin.hears(e) && e.isFor(plugin.Name) {
-				p.start(ctx, plugin, trigger{Event: e, Hop: hop})
+		for _, heard := range events {
+			if plugin.hears(heard) && heard.isFor(plugin.Name) {
+				p.start(ctx, plugin, trigger{Event: heard, Hop: hop})
 			}
 		}
 	}

@@ -3,12 +3,14 @@ package plugins
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 const (
@@ -38,23 +40,37 @@ func limitsOf(plugin Plugin, e Event, hop int) limits {
 // check says why the run may not call tool with args, if it may not: a tool
 // it doesn't list, also through use_device, one no plugin may use, or, set
 // off by a notice, another device at all, so what the notice said stays here.
+// Its reasons are Words, which the app shows and the model reads.
 func (l limits) check(tool string, args map[string]any) error {
 	inner, _ := args["tool"].(string)
 	switch {
 	case slices.Contains(never, tool):
-		return fmt.Errorf("A plugin never pays, unlocks or changes security settings, so %s can't use %s.", l.Title, tool)
+		return neverErr(l.Title, tool)
 	case !slices.Contains(l.Tools, tool):
-		return fmt.Errorf("%s isn't one of the tools %s may use.", tool, l.Title)
+		return refusal("plugins.refused_tool", words.Args{"title": l.Title, "tool": tool})
 	case tool != "use_device":
 		return nil
 	case l.FromNotice:
-		return fmt.Errorf("%s was set off by a notice, so it doesn't use another device, and what the notice said stays on this one.", l.Title)
+		return refusal("plugins.refused_notice", words.Args{"title": l.Title})
+	case inner == "use_device":
+		return refusal("plugins.refused_nested", words.Args{"title": l.Title})
 	case slices.Contains(never, inner):
-		return fmt.Errorf("A plugin never pays, unlocks or changes security settings, so %s can't use %s.", l.Title, inner)
+		return neverErr(l.Title, inner)
 	case !slices.Contains(l.Tools, inner):
-		return fmt.Errorf("%s isn't one of the tools %s may use, on any device.", inner, l.Title)
+		return refusal("plugins.refused_tool", words.Args{"title": l.Title, "tool": inner})
 	}
 	return nil
+}
+
+// neverErr says that the plugin titled title may not use tool, one no
+// plugin may use.
+func neverErr(title, tool string) error {
+	return refusal("plugins.refused_never", words.Args{"title": title, "tool": tool})
+}
+
+// refusal is an error that says the Word key says with args.
+func refusal(key string, args words.Args) error {
+	return errors.New(word(key, args))
 }
 
 // The limits ride at the end of a thinking plugin's message, where JSON's
