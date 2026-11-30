@@ -64,23 +64,27 @@ func (p *Plugins) Run(ctx context.Context) {
 }
 
 // Due starts each plugin that is on and came due since Due last looked,
-// late if Go slept through its time, and tells the app when the next is
-// due. Go just started looks back lateAfter, since the app's alarm may have
-// started it for a schedule.
+// or, right after Go starts, since the plugin last ran, so a schedule Go
+// slept through still runs, late, and none runs twice. It tells the app
+// when the next is due.
 func (p *Plugins) Due(ctx context.Context) {
 	now := time.Now().In(p.Zone)
-	p.live.Lock()
-	since := p.looked
-	p.looked = now
-	p.live.Unlock()
-	if since.IsZero() {
-		since = now.Add(-lateAfter)
-	}
 	list, err := p.List()
 	if err != nil {
 		return
 	}
+	p.live.Lock()
+	looked := p.looked
+	p.looked = now
+	p.live.Unlock()
 	for _, plugin := range list {
+		since := looked
+		if plugin.Ran.After(since) {
+			since = plugin.Ran
+		}
+		if since.IsZero() {
+			continue // never ran, and Go just started: nothing was missed
+		}
 		if at := plugin.nextTick(since); plugin.On && !at.IsZero() && !at.After(now) {
 			p.start(ctx, plugin, trigger{Event: Event{"kind": "time"}, Late: now.Sub(at) > lateAfter})
 		}
@@ -104,7 +108,8 @@ func (plugin Plugin) nextTick(from time.Time) time.Time {
 }
 
 // tellNext tells the app as plugins.next when the next schedule of a plugin
-// that is on comes, null when none does, each time that changes.
+// that is on comes, null when none does, each time that changes. The first
+// time it always tells, so the app drops an alarm left from before.
 func (p *Plugins) tellNext(list []Plugin, now time.Time) {
 	var next time.Time
 	for _, plugin := range list {
@@ -113,17 +118,17 @@ func (p *Plugins) tellNext(list []Plugin, now time.Time) {
 		}
 	}
 	p.live.Lock()
-	changed := !next.Equal(p.next)
-	p.next = next
+	changed := !p.toldNext || !next.Equal(p.next)
+	p.next, p.toldNext = next, true
 	p.live.Unlock()
 	if !changed {
 		return
 	}
-	if next.IsZero() {
-		p.Tell("plugins.next", map[string]any{"at": nil})
-		return
+	var at any // null when no schedule comes
+	if !next.IsZero() {
+		at = next
 	}
-	p.Tell("plugins.next", map[string]any{"at": next})
+	p.Tell("plugins.next", map[string]any{"at": at})
 }
 
 // Heard starts each plugin that is on and waits for e.
@@ -131,7 +136,7 @@ func (p *Plugins) Heard(ctx context.Context, e Event) error {
 	events := []Event{e}
 	switch e.kind() {
 	case "power":
-		events = p.powerChanges(e)
+		events = p.power.changes(e)
 	case "notice", "notice_removed":
 		if p.notices.again(e) {
 			return nil
@@ -148,8 +153,11 @@ func (p *Plugins) startAll(ctx context.Context, events []Event, t trigger) error
 		return err
 	}
 	for _, plugin := range list {
+		if !plugin.On {
+			continue
+		}
 		for _, e := range events {
-			if target := e.text("plugin"); plugin.On && plugin.hears(e) && (target == "" || target == plugin.Name) {
+			if plugin.hears(e) && e.isFor(plugin.Name) {
 				t.Event = e
 				p.start(ctx, plugin, t)
 			}
@@ -158,69 +166,94 @@ func (p *Plugins) startAll(ctx context.Context, events []Event, t trigger) error
 	return nil
 }
 
-// charge is the power as the app tells it.
-type charge struct {
+// isFor reports whether e may set off the plugin called name: a place event
+// names the plugin whose circle the device crossed, and every other is for
+// all.
+func (e Event) isFor(name string) bool {
+	target := e.text("plugin")
+	return target == "" || target == name
+}
+
+// power is the power as the app last told it, which its changes are worked
+// out from.
+type power struct {
+	mu      sync.Mutex
+	told    bool
 	plugged bool
 	percent float64
 }
 
-// powerChanges are the power events that what the app told makes: plugged
-// or unplugged, low as the battery falls to low, and okay as it climbs back.
-func (p *Plugins) powerChanges(e Event) []Event {
-	now := charge{}
-	now.plugged, _ = e["plugged"].(bool)
-	now.percent, _ = e["percent"].(float64)
-	p.live.Lock()
-	was := p.power
-	p.power = &now
-	p.live.Unlock()
-	if was == nil {
-		return nil // the first the app tells is how it is, not a change
+// changes are the power events that what the app told makes: plugged or
+// unplugged, low as the battery falls to low, and okay as it climbs back. The first the app tells
+// is how it is, not a change, and the same told again changes nothing.
+func (w *power) changes(e Event) []Event {
+	plugged, _ := e["plugged"].(bool)
+	percent, _ := e["percent"].(float64)
+	w.mu.Lock()
+	told, wasPlugged, wasPercent := w.told, w.plugged, w.percent
+	w.told, w.plugged, w.percent = true, plugged, percent
+	w.mu.Unlock()
+	if !told {
+		return nil
 	}
 	var events []Event
-	if was.plugged != now.plugged {
+	if wasPlugged != plugged {
 		state := "unplugged"
-		if now.plugged {
+		if plugged {
 			state = "plugged"
 		}
-		events = append(events, Event{"kind": "power", "state": state, "percent": now.percent})
+		events = append(events, Event{"kind": "power", "state": state, "percent": percent})
 	}
-	if was.percent > low && now.percent <= low {
-		events = append(events, Event{"kind": "power", "state": "low", "percent": now.percent})
+	if wasPercent > low && percent <= low {
+		events = append(events, Event{"kind": "power", "state": "low", "percent": percent})
 	}
-	if was.percent <= low && now.percent > low {
-		events = append(events, Event{"kind": "power", "state": "okay", "percent": now.percent})
+	if wasPercent <= low && percent > low {
+		events = append(events, Event{"kind": "power", "state": "okay", "percent": percent})
 	}
 	return events
 }
 
+// keylessFor is how long a notice without a key counts as told again, so
+// the same words later are a new notice.
+const keylessFor = time.Minute
+
 // seen remembers the notices heard, since a system may tell a notice again
 // as it updates; once it is removed, it is new again.
 type seen struct {
-	mu   sync.Mutex
-	said map[string]string // what each notice said, by its key
+	mu    sync.Mutex
+	heard map[string]heard // by the notice's key, or its words when it has none
+}
+
+type heard struct {
+	said string
+	at   time.Time
 }
 
 // again reports whether e is a notice heard already: the same key saying
-// the same, or, for a notice without a key, the same app, title and text.
+// the same, or, for a notice without a key, the same app, title and text
+// within keylessFor. A notice removed is forgotten.
 func (s *seen) again(e Event) bool {
-	text := e.text("app") + "\n" + e.text("title") + "\n" + e.text("text")
+	said := e.text("app") + "\n" + e.text("title") + "\n" + e.text("text")
 	key := e.text("key")
+	id := key
 	if key == "" {
-		key = text
+		id = said
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.said == nil || len(s.said) > 500 {
-		s.said = map[string]string{}
+	if s.heard == nil || len(s.heard) > 500 {
+		s.heard = map[string]heard{}
 	}
 	if e.kind() == "notice_removed" {
-		delete(s.said, key)
+		delete(s.heard, id)
 		return false
 	}
-	was, had := s.said[key]
-	s.said[key] = text
-	return had && was == text
+	was, had := s.heard[id]
+	s.heard[id] = heard{said: said, at: time.Now()}
+	if key == "" {
+		return had && time.Since(was.at) < keylessFor
+	}
+	return had && was.said == said
 }
 
 // RunNow runs a plugin once now, as the person asked.
@@ -262,7 +295,7 @@ type trigger struct {
 	Event   Event
 	Hop     int      // how many plugins in a row set it off
 	Asked   bool     // the person asked for this run
-	Private []string // what the signal that set it off carried from a private run
+	FromNotice bool // a signal from a run that a notice set off set it off
 	Late    bool     // a schedule's run long after its time, as after Go slept through it
 }
 
@@ -271,12 +304,14 @@ type trigger struct {
 func (p *Plugins) start(ctx context.Context, plugin Plugin, t trigger) {
 	r := Ran{At: time.Now(), Trigger: t.Event.kind()}
 	r.Outcome, r.Why = p.mayRun(plugin, t)
+	if r.Outcome == outcomeRefused {
+		p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = r.At, r.Why })
+	}
 	if r.Outcome != outcomeRan {
 		p.record(plugin.Name, r)
 		return
 	}
-	run := p.claim(plugin.Name, t)
-	if run == nil {
+	if !p.claim(plugin.Name, t) {
 		r.Outcome, r.Why = outcomeSkipped, word("plugins.why_running", nil)
 		p.record(plugin.Name, r)
 		return
@@ -284,24 +319,26 @@ func (p *Plugins) start(ctx context.Context, plugin Plugin, t trigger) {
 	if t.Late {
 		r.Outcome, r.Why = outcomeLate, word("plugins.why_late", nil)
 	}
-	go p.runToEnd(ctx, plugin, t, r, run)
+	go p.runToEnd(ctx, plugin, t, r)
 }
 
-// runToEnd runs plugin for t, records the run r with the tools it used,
-// then starts the answer that waited for it.
-func (p *Plugins) runToEnd(ctx context.Context, plugin Plugin, t trigger, r Ran, run *running) {
+// runToEnd runs plugin for t and records the run r with the tools it used.
+// The app hears of it once it has ended, so another may start, and then
+// the answer that waited for it starts.
+func (p *Plugins) runToEnd(ctx context.Context, plugin Plugin, t trigger, r Ran) {
 	err := p.runOnce(ctx, plugin, t.Event, limitsOf(plugin, t))
 	problem := ""
 	if err != nil {
 		problem = err.Error()
 		r.Outcome, r.Why = outcomeFailed, problem
 	}
-	r.Tools = p.toolsOf(run)
+	r.Tools = p.toolsOf(plugin.Name)
 	p.record(plugin.Name, r)
-	p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = time.Now(), problem })
-	p.release(plugin.Name)
-	if run.next != nil {
-		p.startNext(ctx, plugin.Name, *run.next)
+	p.edit(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = time.Now(), problem })
+	answer, waited := p.release(plugin.Name)
+	p.Changed()
+	if waited {
+		p.startNext(ctx, plugin.Name, answer)
 	}
 }
 
@@ -325,63 +362,56 @@ func (p *Plugins) mayRun(plugin Plugin, t trigger) (outcome, why string) {
 	case plugin.Prompt != "" && !t.Asked && time.Since(plugin.Ran) < thinkSoonest:
 		return outcomeSkipped, word("plugins.why_thought", words.Args{"minutes": int(thinkSoonest.Minutes())})
 	case t.Hop > mostHop:
-		why := word("plugins.why_loop", words.Args{"times": t.Hop})
-		p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = time.Now(), why })
-		return outcomeRefused, why
+		return outcomeRefused, word("plugins.stopped_loop", words.Args{"times": t.Hop})
 	}
 	return outcomeRan, ""
 }
 
-// running is a plugin's run under way.
-type running struct {
-	done  chan struct{} // closed when it ends
-	next  *trigger      // the person's latest answer heard meanwhile, which runs next
-	tools []string      // the tools it used, in the order it first used them
-}
-
-// claim marks a plugin as running for t, or gives nil if it already was.
-// The person's answer to a running plugin's notice waits for its run to
-// end, so it isn't lost; anything else is skipped.
-func (p *Plugins) claim(name string, t trigger) *running {
+// claim marks a plugin as running for t, and reports false if it already
+// was. The person's answer to a running plugin's notice waits for its run
+// to end, so it isn't lost; anything else is skipped.
+func (p *Plugins) claim(name string, t trigger) bool {
 	p.live.Lock()
 	defer p.live.Unlock()
-	if p.running == nil {
-		p.running = map[string]*running{}
-	}
-	if run := p.running[name]; run != nil {
+	if p.running[name] {
 		if t.Event.kind() == "reply" {
-			run.next = &t
+			p.waiting[name] = t
 		}
 		return nil
 	}
-	run := &running{done: make(chan struct{})}
-	p.running[name] = run
-	return run
+	if p.running == nil {
+		p.running, p.waiting, p.tools = map[string]bool{}, map[string]trigger{}, map[string][]string{}
+	}
+	p.running[name] = true
+	return true
 }
 
-// used notes that the run of plugin name under way used tool. A plugin
-// that thinks on another device has no run here, so nothing is noted.
+// used notes that the run of plugin name under way used tool.
 func (p *Plugins) used(name, tool string) {
 	p.live.Lock()
 	defer p.live.Unlock()
-	if run := p.running[name]; run != nil && !slices.Contains(run.tools, tool) {
-		run.tools = append(run.tools, tool)
+	if p.running[name] && !slices.Contains(p.tools[name], tool) {
+		p.tools[name] = append(p.tools[name], tool)
 	}
 }
 
-// toolsOf is the tools run used so far.
-func (p *Plugins) toolsOf(run *running) []string {
+// toolsOf is the tools the run of plugin name under way used so far.
+func (p *Plugins) toolsOf(name string) []string {
 	p.live.Lock()
 	defer p.live.Unlock()
-	return slices.Clone(run.tools)
+	return slices.Clone(p.tools[name])
 }
 
-// release marks a plugin as no longer running.
-func (p *Plugins) release(name string) {
+// release marks a plugin as no longer running, and gives the answer that
+// waited for it, if one did.
+func (p *Plugins) release(name string) (answer trigger, waited bool) {
 	p.live.Lock()
 	defer p.live.Unlock()
-	close(p.running[name].done)
 	delete(p.running, name)
+	delete(p.tools, name)
+	answer, waited = p.waiting[name]
+	delete(p.waiting, name)
+	return answer, waited
 }
 
 // runOnce runs a plugin's code, or has the model think about its prompt.
@@ -418,16 +448,20 @@ func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) err
 	}
 	defer session.Close()
 	vm := goja.New()
-	stop := context.AfterFunc(ctx, func() { vm.Interrupt("Stopped after two minutes.") })
+	stop := context.AfterFunc(ctx, func() { vm.Interrupt(word("plugins.stopped_long", words.Args{"minutes": int(runMost.Minutes())})) })
 	defer stop()
-	slow := time.AfterFunc(codeMost, func() { vm.Interrupt("Its code ran 5 seconds without a break, so it stopped.") })
+	slow := time.AfterFunc(codeMost, func() { vm.Interrupt(word("plugins.stopped_slow", words.Args{"seconds": int(codeMost.Seconds())})) })
 	defer slow.Stop()
 	call := func(tool string, args map[string]any) (any, error) {
 		slow.Stop()
 		defer slow.Reset(codeMost)
 		return p.callFor(ctx, session, l, tool, args)
 	}
-	kept, lost := p.openStorage(plugin.Name)
+	data, err := p.readStorage(plugin.Name)
+	if err != nil {
+		return err
+	}
+	kept, lost := storageOf(data)
 	storage := map[string]any{"get": kept.get, "set": kept.set, "remove": kept.remove}
 	signal := func(name string, args map[string]any) (any, error) {
 		return call("signal", map[string]any{"name": name, "device": args["device"], "text": args["text"]})

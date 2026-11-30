@@ -53,8 +53,8 @@ func (x *Xenon) pluginCall(name string) func(args string) (string, error) {
 		})
 	case "plugin.answer": // e.g. {"plugin":"drink-water","button":"Done"}
 		return with(func(a plugins.Answer) error { return p.Answer(ctx, a) })
-	case "plugin.signal": // e.g. {"name":"leaving-home","text":"…","from":"{\"word\":\"plugins.command_line\"}"}, from this device
-		return with(func(s plugins.Signal) error { s.Hop = 0; return p.Hear(ctx, s) })
+	case "plugin.signal": // e.g. {"name":"leaving-home","text":"…","from":"shortcut"}, from this device
+		return with(func(a signalArgs) error { return p.Hear(ctx, plugins.Signal{Name: a.Name, Text: a.Text, From: a.From}) })
 	case "plugins.due": // {}; the app's alarm woke Go for the next schedule, as plugins.next said
 		return with(func(struct{}) error { p.Due(ctx); return nil })
 	case "plugin.event": // e.g. {"kind":"screen","state":"locked"}
@@ -67,6 +67,12 @@ type pluginArgs struct {
 	Device string // "" or this device's name for this one
 	Name   string
 	On     bool
+}
+
+// signalArgs is a signal from something on this device: shortcut, app, an
+// app's package or command_line, as From says.
+type signalArgs struct {
+	Name, Text, From string
 }
 
 func (a pluginArgs) path(rest string) string { return "/plugins/" + url.PathEscape(a.Name) + rest }
@@ -89,7 +95,8 @@ func (x *Xenon) changeOn(device, method, path string, in any) error {
 // everywhere is every device's plugins, for the person's one Plugins page.
 type everywhere struct {
 	Paused  bool            `json:"paused"`
-	Devices []devicePlugins `json:"devices"` // this device first
+	Devices []devicePlugins `json:"devices"`           // this device first
+	Problem string          `json:"problem,omitempty"` // a Word, as JSON, when the other devices couldn't be listed
 }
 
 type devicePlugins struct {
@@ -114,7 +121,8 @@ func (x *Xenon) everywhere(ctx context.Context) (everywhere, error) {
 	}
 	peers, err := node.Peers(ctx)
 	if err != nil {
-		return all, err
+		all.Problem = (&words.Word{Key: "plugins.others_unknown"}).Error()
+		return all, nil
 	}
 	listed := make([]devicePlugins, len(peers))
 	for i, peer := range peers {
@@ -165,33 +173,31 @@ func (x *Xenon) callPeer(ctx context.Context, device, method, path string, in, o
 	return node.Call(ctx, device, method, path, in, out)
 }
 
-// hearPresence tells the plugins which of the person's devices came or
-// went since the peers were last told; the first list is how things are,
+// hearPresence tells the plugins which of the person's devices came online
+// or went since was, the set online when the peers were last told, and
+// gives the set online now. Before any was, the peers are how things are,
 // not a change.
-func (x *Xenon) hearPresence(peers []network.Peer) {
+func (x *Xenon) hearPresence(was map[string]bool, peers []network.Peer) map[string]bool {
 	online := map[string]bool{}
 	for _, peer := range peers {
-		online[peer.Name] = peer.Online
-	}
-	was := x.online
-	x.online = online
-	if was == nil {
-		return
-	}
-	for device, on := range online {
-		wasOn, known := was[device]
-		switch {
-		case !known && on: // a device that joined online came
-			x.heardPresence(device, true)
-		case known && on != wasOn:
-			x.heardPresence(device, on)
+		if peer.Online {
+			online[peer.Name] = true
 		}
 	}
-	for device, wasOn := range was {
-		if _, still := online[device]; !still && wasOn { // removed while online, so it went
+	if was == nil {
+		return online
+	}
+	for device := range online {
+		if !was[device] {
+			x.heardPresence(device, true)
+		}
+	}
+	for device := range was {
+		if !online[device] {
 			x.heardPresence(device, false)
 		}
 	}
+	return online
 }
 
 // heardPresence tells the plugins that device came or went.

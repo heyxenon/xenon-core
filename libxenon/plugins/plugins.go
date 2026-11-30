@@ -18,6 +18,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"tailscale.com/atomicfile"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 // nameRule is how a plugin's name looks, so it can't reach outside the
@@ -58,10 +60,12 @@ type Plugin struct {
 // Plugins are the plugins kept in Dir.
 type Plugins struct {
 	Dir   string
-	Zone  *time.Location    // the device's time zone, which When is in
-	Hears []string          // the events this device's app hears, such as "notice"
-	Tell  func(string, any) // tells the app of the event "plugins"
-	Tools mcp.Transport     // the device's tools, which code calls
+	Zone  *time.Location // the device's time zone, which When is in
+	Hears []string       // the events this device's app hears, such as "notice"
+	// NoticeReply is whether this device's notices can show a reply box.
+	NoticeReply bool
+	Tell        func(string, any) // tells the app of the event "plugins"
+	Tools       mcp.Transport     // the device's tools, which code calls
 
 	// Think starts a chat with text, which the device's model answers.
 	Think func(ctx context.Context, text string) error
@@ -71,13 +75,16 @@ type Plugins struct {
 	// notice there.
 	Call func(ctx context.Context, device, method, path string, in, out any) error
 
-	mu      sync.Mutex          // one change to the files at a time
-	live    sync.Mutex          // guards what follows
-	running map[string]*running // by name, the plugins running now
-	power   *charge             // the power as the app last told it
-	looked  time.Time           // when Due last looked for schedules
-	next    time.Time           // when the app was last told the next schedule comes
+	mu      sync.Mutex         // one change to the files at a time
+	live    sync.Mutex         // guards what follows
+	running map[string]bool    // by name, the plugins running now
+	waiting map[string]trigger // by name, the person's latest answer to a running plugin, which runs next
+	tools   map[string][]string // by name, the tools each run under way used, in the order it first used them
+	looked  time.Time          // when Due last looked for schedules
+	next     time.Time         // when the app was last told the next schedule comes
+	toldNext bool              // whether the app was told it yet
 
+	power   power // the power as the app last told it
 	notices seen  // the notices heard, so one told again sets nothing off
 	chain   chain // plugins setting each other off
 }
@@ -160,8 +167,17 @@ func (p *Plugins) Remove(name string) error {
 	return nil
 }
 
-// change changes a kept plugin.
+// change changes a kept plugin and tells the app.
 func (p *Plugins) change(name string, edit func(*Plugin)) error {
+	if err := p.edit(name, edit); err != nil {
+		return err
+	}
+	p.changed()
+	return nil
+}
+
+// edit changes a kept plugin.
+func (p *Plugins) edit(name string, edit func(*Plugin)) error {
 	file, err := p.file(name)
 	if err != nil {
 		return err
@@ -243,7 +259,7 @@ func check(t Text, now time.Time, hears []string) error {
 		return errors.New("name is lower-case words joined by hyphens, such as evening-ring.")
 	case t.Title == "" || t.About == "":
 		return errors.New("A plugin needs a title and an about.")
-	case (strings.TrimSpace(t.Code) == "") == (strings.TrimSpace(t.Prompt) == ""):
+	case !exactlyOne(t.Code, t.Prompt):
 		return errors.New("A plugin has code, or a prompt if it thinks, not both.")
 	}
 	for _, tool := range t.Tools {
@@ -252,6 +268,19 @@ func check(t Text, now time.Time, hears []string) error {
 		}
 	}
 	return checkWhen(t.When, now, hears)
+}
+
+// exactlyOne reports whether exactly one of code and prompt says something.
+func exactlyOne(code, prompt string) bool {
+	hasCode := strings.TrimSpace(code) != ""
+	hasPrompt := strings.TrimSpace(prompt) != ""
+	return hasCode != hasPrompt
+}
+
+// word is the Word key says with args, as JSON, which the app shows in the
+// person's language.
+func word(key string, args words.Args) string {
+	return (&words.Word{Key: key, Args: args}).Error()
 }
 
 func noPlugin(name string) error {

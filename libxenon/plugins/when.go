@@ -61,8 +61,7 @@ type Trigger struct {
 // hears reports whether e sets t off: an event of its kind and state, from
 // the app and sender it names, saying all its words.
 func (t Trigger) hears(e Event) bool {
-	state, _ := e["state"].(string)
-	return e.kind() == t.On && (t.State == "" || t.State == state) &&
+	return e.kind() == t.On && (t.State == "" || t.State == e.text("state")) &&
 		has(e.said(), t.Words) && hasWords(e.text("app"), t.App) && hasWords(e.sender(), t.From) && hasWords(e.text("name"), t.Name)
 }
 
@@ -70,10 +69,13 @@ func (t Trigger) hears(e Event) bool {
 // any case and with or without accents; an empty phrase is in every text.
 func has(text string, phrases []string) bool {
 	said := " " + strings.Join(wordsOf(text), " ") + " "
-	return !slices.ContainsFunc(phrases, func(phrase string) bool {
+	for _, phrase := range phrases {
 		words := wordsOf(phrase)
-		return len(words) > 0 && !strings.Contains(said, " "+strings.Join(words, " ")+" ")
-	})
+		if len(words) > 0 && !strings.Contains(said, " "+strings.Join(words, " ")+" ") {
+			return false
+		}
+	}
+	return true
 }
 
 // hasWords reports whether text has words side by side, as has does.
@@ -121,7 +123,7 @@ func checkTrigger(t Trigger, now time.Time, hears []string) error {
 	case t.On == "signal" && strings.TrimSpace(t.Name) == "":
 		return errors.New(`A signal trigger names the signal, such as {"on":"signal","name":"leaving-home"}.`)
 	case !slices.Contains(always, t.On) && (!isEvent || !slices.Contains(hears, t.On)):
-		return fmt.Errorf("This device can't hear %q; besides at, run, reply, signal and presence, it hears %s.", t.On, orNothing(hears))
+		return fmt.Errorf("This device can't hear %q; besides at, %s, it hears %s.", t.On, strings.Join(always, ", "), orNothing(hears))
 	case wanted != nil && !slices.Contains(wanted, t.State):
 		return fmt.Errorf("%s has the state %s.", t.On, strings.Join(wanted, ", "))
 	case t.On == "place" && (t.Lat < -90 || t.Lat > 90 || t.Lon < -180 || t.Lon > 180 || t.Metres < 100 || t.Metres > 10000):
