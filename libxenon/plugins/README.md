@@ -201,8 +201,7 @@ of another one, when the list may be the same. The app loads
 `plugins.everywhere` again each time it hears it. The event `notify` is a notice to show:
 `{"id","plugin"?,"title","text","buttons"?,"reply"?}`. The app shows it with
 its buttons and reply box, and calls `plugin.answer` with its `plugin`
-once the person answers; Go takes an answer with no `plugin`, to a chat's
-notice, quietly.
+once the person answers.
 
 `Event` is `{"kind", …}`, with the fields in the table above, as the app
 hears them:

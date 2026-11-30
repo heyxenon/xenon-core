@@ -270,9 +270,6 @@ func (p *Plugins) RunNow(ctx context.Context, name string) error {
 // answered, even within thinkSoonest, since the person asked. An answer
 // heard while the plugin runs waits for that run to end.
 func (p *Plugins) Answer(ctx context.Context, a Answer) error {
-	if a.Plugin == "" {
-		return nil // a notice from a chat is nobody's to hear
-	}
 	plugin, err := p.Get(a.Plugin)
 	if err != nil {
 		return err

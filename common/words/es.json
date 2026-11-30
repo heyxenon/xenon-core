@@ -27,8 +27,7 @@
         "stop": "Detener",
         "try_again": "Reintentar",
         "turn_on": "Activar",
-        "start": "Iniciar",
-        "send": "Enviar"
+        "start": "Iniciar"
     },
     "join": {
         "about_computer": "Pide lo que quieras que se haga. xenon lo hace en tu computadora, como lo harías tú.",
