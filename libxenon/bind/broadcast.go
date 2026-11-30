@@ -48,6 +48,14 @@ func (x *Xenon) answers(device string) bool {
 	return err == nil && (device == node.Name || slices.Contains(node.Linked(), device))
 }
 
+// inFront says whether xenon on device answers and is the app in front,
+// where iOS lets it offer its broadcast: a paused xenon doesn't answer, and
+// one iOS keeps running behind other apps can't offer it.
+func (x *Xenon) inFront(device string) bool {
+	node, err := x.node()
+	return err == nil && x.answers(device) && node.StateOf(device).Front
+}
+
 // bringUp gets device ready to show its screen by its keyboard when it is an
 // iPhone that may need it: it opens xenon there if it doesn't answer,
 // and returns start, which starts the broadcast xenon offers once a watch
@@ -76,12 +84,13 @@ func (x *Xenon) wake(ctx context.Context, device string) {
 	}
 }
 
-// openXenon opens xenon on device, among devices, unless it answers already.
-// Its keyboard's doorbell wakes xenon to show a notification, the keyboard
-// taps it, and xenon answers within onlineWait. With no doorbell to ring,
+// openXenon brings xenon on device, among devices, to the front, unless it
+// is there already. Its keyboard's doorbell wakes xenon to show a
+// notification, the keyboard taps it, and xenon is in front within
+// onlineWait. With no doorbell to ring,
 // only its person can open it, which the error says at once.
 func (x *Xenon) openXenon(ctx context.Context, device string, devices []network.Peer) error {
-	if x.answers(device) {
+	if x.inFront(device) {
 		return nil
 	}
 	bell := control.Doorbell(device, devices)
@@ -104,7 +113,7 @@ func (x *Xenon) openXenon(ctx context.Context, device string, devices []network.
 	}
 	ctx, cancel := context.WithTimeout(ctx, onlineWait)
 	defer cancel()
-	if x.waitUntil(ctx, func() bool { return x.answers(device) }) != nil {
+	if x.waitUntil(ctx, func() bool { return x.inFront(device) }) != nil {
 		return &words.Word{Key: "watching.locked", Args: words.Args{"device": device}}
 	}
 	return nil

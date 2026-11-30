@@ -274,7 +274,9 @@ func (x *Xenon) Start() error {
 	x.net, x.buddy, x.screen = node, buddy, screen
 	x.controller = control.NewController(node, buddy, func(target string) { x.send("released", map[string]string{"target": target}) })
 	app := x.config.State // what the app set while joining, not the buddy's own fields
-	node.SetState(func(s *network.State) { s.Buddy, s.Presses, s.Model = app.Buddy, app.Presses, app.Model })
+	node.SetState(func(s *network.State) {
+		s.Buddy, s.Presses, s.Model, s.Front, s.Offering = app.Buddy, app.Presses, app.Model, app.Front, app.Offering
+	})
 	x.mu.Unlock()
 
 	x.send("up", node)
@@ -381,6 +383,16 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	if do := chatCall(x.ctx, name, x.chats); do != nil {
 		return do(args)
 	}
+	if name == "set" { // changes only the fields given, e.g. {"label":"My Mac"}, also before joining
+		var err error
+		x.setState(func(s *network.State) {
+			next := *s
+			if err = json.Unmarshal([]byte(args), &next); err == nil {
+				*s = next
+			}
+		})
+		return "{}", err
+	}
 	x.mu.Lock()
 	node, buddy, controller, screen := x.net, x.buddy, x.controller, x.screen
 	x.mu.Unlock()
@@ -388,15 +400,6 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return "", &words.Word{Key: "devices.not_joined"}
 	}
 	switch name {
-	case "set": // changes only the fields given, e.g. {"label":"My Mac"}
-		var err error
-		node.SetState(func(s *network.State) {
-			next := *s
-			if err = json.Unmarshal([]byte(args), &next); err == nil {
-				*s = next
-			}
-		})
-		return "{}", err
 	case "leave":
 		return "{}", x.leave(node, args)
 	}

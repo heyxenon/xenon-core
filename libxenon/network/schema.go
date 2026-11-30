@@ -20,6 +20,7 @@ type State struct {
 
 	// Offering: an iPhone shows the sheet that starts its broadcast now, for its keyboard to press Start Sharing.
 	Offering bool `json:"offering"`
+	Front    bool `json:"front"` // an iPhone's xenon is the app in front, where iOS lets it offer the sheet
 
 	Model string `json:"model"` // the ID of the model it answers chats with, or "" when it has none
 }
