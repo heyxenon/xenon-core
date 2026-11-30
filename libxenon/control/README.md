@@ -143,7 +143,8 @@ A keyboard report is 8 bytes: `[modifiers, 0, up to six keys]`.
 
 For a device that can't run xenon, such as a TV or a tablet, the model pairs a device of the
 network as its Bluetooth keyboard, mouse and touchscreen, then presses on it, with Go tools
-(`tools/bluetooth.go`) on Android and Linux:
+(`tools/bluetooth.go`) on Android, Macs, Windows and Linux. A device that can't be a keyboard, such as
+a Mac, presses through one of the network that is:
 
 | Tool | Takes | Does |
 |---|---|---|

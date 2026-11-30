@@ -13,5 +13,5 @@
     "required": ["device", "from_x", "from_y", "to_x", "to_y"],
     "additionalProperties": false,
   },
-  "platforms": ["android", "linux"],
+  "platforms": ["android", "macos", "windows", "linux"],
 }
