@@ -214,18 +214,19 @@ func (p *Plugins) claim(name string) bool {
 	p.live.Lock()
 	defer p.live.Unlock()
 	if p.running == nil {
-		p.running = map[string]bool{}
+		p.running = map[string]chan struct{}{}
 	}
-	if p.running[name] {
+	if _, running := p.running[name]; running {
 		return false
 	}
-	p.running[name] = true
+	p.running[name] = make(chan struct{})
 	return true
 }
 
 // release marks a plugin as no longer running.
 func (p *Plugins) release(name string) {
 	p.live.Lock()
+	close(p.running[name])
 	delete(p.running, name)
 	p.live.Unlock()
 }
