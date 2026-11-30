@@ -87,7 +87,8 @@ func (x *Xenon) changeOn(device, method, path string, in any) error {
 // everywhere is every device's plugins, for the person's one Plugins page.
 type everywhere struct {
 	Paused  bool            `json:"paused"`
-	Devices []devicePlugins `json:"devices"` // this device first
+	Devices []devicePlugins `json:"devices"`           // this device first
+	Problem string          `json:"problem,omitempty"` // a Word, as JSON, when the other devices couldn't be listed
 }
 
 type devicePlugins struct {
@@ -112,7 +113,8 @@ func (x *Xenon) everywhere(ctx context.Context) (everywhere, error) {
 	}
 	peers, err := node.Peers(ctx)
 	if err != nil {
-		return all, err
+		all.Problem = (&words.Word{Key: "plugins.others_unknown"}).Error()
+		return all, nil
 	}
 	listed := make([]devicePlugins, len(peers))
 	for i, peer := range peers {

@@ -3,7 +3,6 @@ package plugins
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -25,60 +24,41 @@ var never = []string{"write_plugin", "remove_plugin", "bluetooth_pair", "bluetoo
 // limits are what one run of a plugin may do. A plugin that thinks carries
 // them in its message, so the device whose model answers it checks them too.
 type limits struct {
-	Plugin  string   `json:"plugin"`
-	Title   string   `json:"title"`
-	Tools   []string `json:"tools"`
-	Private []string `json:"private,omitempty"` // what the notice that set it off said, which never leaves this device
-	Hop     int      `json:"hop"`               // how many plugins in a row set this run off
-	Device  string   `json:"device,omitempty"`  // where the plugin lives, which a model on another device answers for
+	Plugin     string   `json:"plugin"`
+	Title      string   `json:"title"`
+	Tools      []string `json:"tools"`
+	Hop        int      `json:"hop"`                  // how many plugins in a row set this run off
+	FromNotice bool     `json:"fromNotice,omitempty"` // a notice set it off, so nothing it does reaches another device
+	Device     string   `json:"device,omitempty"`     // where the plugin lives, which a model on another device answers for
 }
 
-// limitsOf is what a run of plugin for t may do. What a notice said stays
-// private, and so does what a signal carries from a run that was private.
+// limitsOf is what a run of plugin for t may do. A run that a notice set
+// off, or a signal from such a run, keeps to this device.
 func limitsOf(plugin Plugin, t trigger) limits {
-	l := limits{Plugin: plugin.Name, Title: plugin.Title, Tools: plugin.Tools, Hop: t.Hop, Private: t.Private}
-	if t.Event.fromNotice() {
-		for _, field := range []string{"title", "text"} {
-			if said := t.Event.text(field); said != "" {
-				l.Private = append(l.Private, said)
-			}
-		}
-	}
-	return l
+	fromNotice := t.Event.fromNotice() || t.FromNotice
+	return limits{Plugin: plugin.Name, Title: plugin.Title, Tools: plugin.Tools, Hop: t.Hop, FromNotice: fromNotice}
 }
 
-// check says why the run may not call tool with args, if it may not.
+// check says why the run may not call tool with args, if it may not: a tool
+// it doesn't list, also through use_device, one no plugin may use, or, set
+// off by a notice, another device at all, so what the notice said stays here.
 func (l limits) check(tool string, args map[string]any) error {
-	used := tool
-	if tool == "use_device" {
-		used, _ = args["tool"].(string)
-	}
+	inner, _ := args["tool"].(string)
 	switch {
-	case slices.Contains(never, used):
-		return fmt.Errorf("A plugin never pays, unlocks or changes security settings, so %s can't use %s.", l.Title, used)
+	case slices.Contains(never, tool):
+		return fmt.Errorf("A plugin never pays, unlocks or changes security settings, so %s can't use %s.", l.Title, tool)
 	case !slices.Contains(l.Tools, tool):
 		return fmt.Errorf("%s isn't one of the tools %s may use.", tool, l.Title)
-	case sendsAway(tool, args) && leaks(l.Private, args):
-		return errors.New("A plugin sends only its own words to another device, never what a notice said.")
+	case tool != "use_device":
+		return nil
+	case l.FromNotice:
+		return fmt.Errorf("%s was set off by a notice, so it doesn't use another device, and what the notice said stays on this one.", l.Title)
+	case slices.Contains(never, inner):
+		return fmt.Errorf("A plugin never pays, unlocks or changes security settings, so %s can't use %s.", l.Title, inner)
+	case !slices.Contains(l.Tools, inner):
+		return fmt.Errorf("%s isn't one of the tools %s may use, on any device.", inner, l.Title)
 	}
 	return nil
-}
-
-// sendsAway reports whether a call of tool with args reaches another device.
-func sendsAway(tool string, args map[string]any) bool {
-	device, _ := args["device"].(string)
-	return tool == "use_device" || tool == "signal" && device != ""
-}
-
-// leaks reports whether args carry any of private, ignoring words too short
-// to tell apart from the plugin's own.
-func leaks(private []string, args map[string]any) bool {
-	sent, _ := json.Marshal(args)
-	return slices.ContainsFunc(private, func(said string) bool {
-		quoted, _ := json.Marshal(strings.TrimSpace(said))
-		bare := strings.Trim(string(quoted), `"`)
-		return len(bare) >= 10 && strings.Contains(string(sent), bare)
-	})
 }
 
 // The limits ride at the end of a thinking plugin's message, where JSON's
@@ -110,12 +90,12 @@ func limitsIn(said string) (limits, bool) {
 // Guard checks a tool call in a chat whose latest message is said: a turn a
 // plugin started may make only the calls its plugin may, as intercept
 // says.
-func (p *Plugins) Guard(said, tool string, args map[string]any) (map[string]any, error) {
+func (p *Plugins) Guard(ctx context.Context, said, tool string, args map[string]any) (map[string]any, error) {
 	l, ok := limitsIn(said)
 	if !ok {
 		return nil, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), guardWait)
+	ctx, cancel := context.WithTimeout(ctx, guardWait)
 	defer cancel()
 	return p.intercept(ctx, l, tool, args)
 }
@@ -130,7 +110,9 @@ func (p *Plugins) intercept(ctx context.Context, l limits, tool string, args map
 		return nil, err
 	}
 	p.chain.acted(l.Hop)
-	p.used(l.Plugin, tool)
+	if p.isHere(l.Device) {
+		p.used(l.Plugin, tool) // a plugin on another device keeps its runs there
+	}
 	switch tool {
 	case "notify":
 		return p.notifyHome(ctx, l, args)

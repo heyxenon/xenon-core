@@ -33,22 +33,25 @@ names, without AI or with it:
   runs at most once every 5 minutes, and anything that sets it off sooner is
   skipped. Each plugin runs one at a time. Code that runs 5 seconds without
   calling a tool stops, and a whole run stops after two minutes.
-- **Guarded.** Either kind uses only the tools it lists. None may use
-  `write_plugin`, `remove_plugin`, `bluetooth_pair`, `bluetooth_forget`,
-  `share_screen`, `run_command` or `run_shortcut`, here or through
-  `use_device`, since nobody watches a plugin run: it never pays, unlocks or
-  changes a security setting. Nor does it send what a notice said to another
-  device, through `use_device` or a signal. An event heard within 10 seconds
-  of a plugin's tool call counts as set off by that plugin, and after 3
-  plugins in a row set each other off, the next one doesn't run.
+- **Guarded.** Either kind uses only the tools it lists, here or through
+  `use_device` on another device. None may use `write_plugin`,
+  `remove_plugin`, `bluetooth_pair`, `bluetooth_forget`, `share_screen`,
+  `run_command` or `run_shortcut`, since nobody watches a plugin run: it
+  never pays, unlocks or changes a security setting. A run that a notice set
+  off may not use `use_device` at all, nor send a signal to another device,
+  and neither may a run that its signal sets off here, so what a notice said
+  never leaves the device. An event heard within 10 seconds of a plugin's tool call
+  counts as set off by that plugin, and after 3 plugins in a row set each
+  other off, the next one doesn't run.
 - **Runs while xenon runs.** On an iPhone, that means while xenon is open,
   except for places: iOS wakes xenon when the phone crosses one.
 - **Keeps its own things.** Code has `xenon.storage`: `get(key)`, which is
   undefined for a key never set, `set(key, value)` for any JSON value, and
   `remove(key)`. What a run stores is kept once the run succeeds. Each
   plugin keeps up to 1 MB, which only it reads and which goes when it is
-  removed; writing it again keeps it. If what it kept can't be read, it
-  starts again empty, and that run's problem says so.
+  removed; writing it again keeps it. If what it kept isn't JSON any more,
+  it starts again empty, and that run's problem says so; any other trouble
+  reading it fails the run.
 - **Kept as files** in the device's folder: each plugin in
   `plugins/<name>/plugin.json`, with what it stores in `storage.json` and
   its runs in `runs.json` beside it, and Pause all in `plugins/paused.json`.
@@ -83,21 +86,23 @@ doesn't say. `category` is one of `message`, `call`, `missed`, `email`,
 has for what it is.
 
 Every plugin can use `at`, `run`, `reply` or `signal`. The app hears the other
-events, and each app says in its settings, under `hears`, which ones it can:
+events, and each app says in its settings, under `hears`, which ones it can,
+and under `noticeReply` whether its notices can show a reply box:
 
-| | notice | notice_removed | power | screen | place | bluetooth | focus |
-|---|---|---|---|---|---|---|---|
-| Android | ✓ Notification access, with `from` and `category` | ✓ | ✓ | ✓ | ✓ Location all the time | ✓ Nearby devices | ✓ Notification access |
-| iPhone | ✗ iOS shows no app another's notices | ✗ | ✓ while open | ✗ iOS doesn't tell a suspended app | ✓ Location Always | ✗ | ✗ |
-| Mac | ✗ macOS shows no app another's notices | ✗ | ✓ | ✓ | ✓ Location Always | ✗ | ✗ |
-| Linux | ✓ the session bus, with `category` | ✗ the bus doesn't say | ✓ UPower | ✓ logind | ✗ no location | ✗ | ✗ |
-| Windows | ✗ only packaged apps may read notices | ✗ | ✓ | ✓ | ✗ no location | ✗ | ✗ |
+| | notice | notice_removed | power | screen | place | bluetooth | focus | reply box |
+|---|---|---|---|---|---|---|---|---|
+| Android | ✓ Notification access, with `from` and `category` | ✓ | ✓ | ✓ | ✓ Location all the time | ✓ Nearby devices | ✓ Notification access | ✓ |
+| iPhone | ✗ iOS shows no app another's notices | ✗ | ✓ while open | ✗ iOS doesn't tell a suspended app | ✓ Location Always | ✗ | ✗ | ✓ |
+| Mac | ✗ macOS shows no app another's notices | ✗ | ✓ | ✓ | ✓ Location Always | ✗ | ✗ | ✓ |
+| Linux | ✓ the session bus, with `category` | ✗ the bus doesn't say | ✓ UPower | ✓ logind | ✗ no location | ✗ | ✗ | only where the notification server offers inline reply, such as KDE, not GNOME |
+| Windows | ✗ only packaged apps may read notices | ✗ | ✓ | ✓ | ✗ no location | ✗ | ✗ | ✓ toasts |
 
 ## Notices
 
 The tool `notify` posts a notice on the device: `{title, text, buttons?,
 reply?}`, with up to 3 buttons and a reply box whose hint is `reply`, and
-answers `{"notice": its ID}`. Posted by a plugin, the person's answer sets
+answers `{"notice": its ID}`. A device whose app can't show a reply box
+refuses `reply`. Posted by a plugin, the person's answer sets
 off that plugin's `reply` trigger with the button they pressed or the text
 they typed. Posted from a chat, through `use_device` too, it gets no answer
 back. A plugin's notice shows on the device the plugin lives on, even when
@@ -143,7 +148,7 @@ Each device tells its `hears` in its state.
 | `plugin.run` | `{"device"?,"name"}` | `{}`; runs it once now, even when it is off, since the person asked |
 | `plugin.remove` | `{"device"?,"name"}` | `{}` |
 | `plugin.event` | `Event` | `{}`; something the app heard, which sets off the plugins that wait for it |
-| `plugins.everywhere` | `{}` | `{"paused","devices":[{"device","online","plugins","problem"?}]}`, this device first; an away device lists none, and `problem`, a Word, says why one online listed none |
+| `plugins.everywhere` | `{}` | `{"paused","devices":[{"device","online","plugins","problem"?}],"problem"?}`, this device first; an away device lists none, a device's `problem`, a Word, says why one online listed none, and the outer `problem`, a Word, says the other devices couldn't be known |
 | `plugins.pause` | `{"on"}` | `{}`; Pause all, on every device. Only the person's Run now runs while it is on |
 | `plugin.runs` | `{"device"?,"name"}` | `[Ran]`, newest first |
 | `plugin.signal` | `{"name","text"?,"from"}` | `{}`; a signal from a Shortcut, another app or the command line on this device; `from` is its name, or a Word as JSON |
@@ -167,7 +172,8 @@ Word, or as what its code threw.
 - `when` is the list above. An app watches the circle of each place
   plugin that is on.
 - `ran` is when it last ran, as RFC 3339.
-- `problem` is why its last run failed, either as a Word or as plain text.
+- `problem` is why its last run failed: a Word, as JSON, when xenon
+  stopped it, or the plain text its code threw.
 
 The event `plugins` carries the same list, once for each change: whenever
 it changes, including after each run, and after a change this device asked
@@ -182,7 +188,7 @@ hears them:
 - A notice also has its `key`, if the system gives one. Go drops a notice it
   heard already, so an update to it doesn't set plugins off again until it
   is removed: the same key saying the same, or, without a key, the same app,
-  title and text.
+  title and text within a minute.
 - A place event names the `plugin` whose circle the device crossed.
 - For power, the app sends `{"kind":"power","plugged","percent"}` each time
   it hears the power, repeats included, and Go works out what changed.

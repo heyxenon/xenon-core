@@ -14,7 +14,7 @@ type Signal struct {
 	Text    string   `json:"text,omitempty"`
 	From    string   `json:"from,omitempty"`    // the device that sent it, or a Word, as JSON, for what on it did
 	Hop     int      `json:"hop,omitempty"`     // how many plugins in a row led to it
-	Private []string `json:"private,omitempty"` // what the run that sent it may not send to another device, which the runs it sets off keep
+	FromNotice bool `json:"fromNotice,omitempty"` // a run that a notice set off sent it, so the runs it sets off keep to this device
 }
 
 func (s Signal) check() error {
@@ -34,7 +34,7 @@ func (p *Plugins) Hear(ctx context.Context, s Signal) error {
 		e["text"] = s.Text
 	}
 	// The plugins it sets off outlive whoever sent it.
-	return p.startAll(context.WithoutCancel(ctx), []Event{e}, trigger{Hop: max(s.Hop, p.chain.hopNow()), Private: s.Private})
+	return p.startAll(context.WithoutCancel(ctx), []Event{e}, trigger{Hop: max(s.Hop, p.chain.hopNow()), FromNotice: s.FromNotice})
 }
 
 // SendSignal sends s to device's plugins: here when device is this one or
@@ -60,5 +60,5 @@ func (p *Plugins) signalFor(ctx context.Context, l limits, args map[string]any) 
 	if device == "" {
 		device = l.Device
 	}
-	return p.SendSignal(ctx, device, Signal{Name: name, Text: text, Hop: l.Hop + 1, Private: l.Private})
+	return p.SendSignal(ctx, device, Signal{Name: name, Text: text, Hop: l.Hop + 1, FromNotice: l.FromNotice})
 }

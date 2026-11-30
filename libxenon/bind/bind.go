@@ -98,6 +98,8 @@ type device struct {
 	Model whoAnswers `json:"model"`
 	Tools []string   `json:"tools"` // what this app runs, from the tools folder
 	Hears []string   `json:"hears"` // the events this app tells plugins of, such as "notice"
+	// NoticeReply is whether this app's notices can show a reply box.
+	NoticeReply bool `json:"noticeReply"`
 }
 
 // New reads the app's settings, e.g.
@@ -126,7 +128,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
-	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Hears: d.Hears, Tell: x.send, Think: x.think, Self: x.deviceName, Call: x.callPeer}
+	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Hears: d.Hears, NoticeReply: d.NoticeReply, Tell: x.send, Tools: ownTools{x}, Think: x.think, Self: x.deviceName, Call: x.callPeer}
 	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send})
 	if err != nil {
 		cancel()
@@ -162,7 +164,6 @@ func New(settings string, host Host) (*Xenon, error) {
 		return nil, err
 	}
 	x.startWith(d.Model)
-	x.plugins.Tools = x.tools
 	go x.plugins.Run(ctx)
 	x.answered = make(chan struct{})
 	go func() {
