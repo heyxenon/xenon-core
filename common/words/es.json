@@ -243,6 +243,7 @@
         "never_ran": "Aún no se ha ejecutado",
         "none": "Aún no hay plugins",
         "none_how": "Pídele a xenon que haga uno, como “haz sonar mi teléfono cada noche a las 9”.",
+        "not_listed": "{device} no mostró sus plugins; puede que use otra versión de xenon.",
         "on_bluetooth": "Cuando un dispositivo Bluetooth se conecta o se va",
         "on_device": "En {device}",
         "on_focus": "Cuando cambia No molestar",

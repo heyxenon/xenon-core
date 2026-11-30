@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/plugins"
 )
@@ -80,7 +81,7 @@ type devicePlugins struct {
 	Device  string           `json:"device"`
 	Online  bool             `json:"online"`
 	Plugins []plugins.Plugin `json:"plugins"` // none while it is away
-	Problem string           `json:"problem,omitempty"`
+	Problem string           `json:"problem,omitempty"` // a Word, as JSON
 }
 
 func (x *Xenon) everywhere(ctx context.Context) everywhere {
@@ -114,7 +115,8 @@ func (d *devicePlugins) list(ctx context.Context, node *network.Node) {
 	defer cancel()
 	if err := node.Call(ctx, d.Device, "GET", "/plugins", nil, &d.Plugins); err != nil {
 		// A list half read, as from a device on another version, isn't shown.
-		d.Plugins, d.Problem = []plugins.Plugin{}, err.Error()
+		d.Plugins = []plugins.Plugin{}
+		d.Problem = (&words.Word{Key: "plugins.not_listed", Args: words.Args{"device": d.Device}}).Error()
 	}
 }
 
