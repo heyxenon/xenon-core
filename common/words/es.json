@@ -257,6 +257,9 @@
         "reply": "Responder",
         "run_now": "Ejecutar ahora",
         "runs_code": "Ejecuta código",
+        "stopped_long": "Se detuvo tras {minutes} minutos.",
+        "stopped_loop": "Otros plugins lo activaron {times} veces seguidas, lo que parece un bucle.",
+        "stopped_slow": "Su código se ejecutó {seconds} segundos sin llamar a una herramienta, así que se detuvo.",
         "thinks": "Piensa",
         "title": "Plugins",
         "uses": "Usa {tools}"

@@ -296,6 +296,9 @@
     "reply": "Reply",
     "run_now": "Run now",
     "runs_code": "Runs code",
+    "stopped_long": "It stopped after {minutes} minutes.",
+    "stopped_loop": "Other plugins set it off {times} times in a row, which looks like a loop.",
+    "stopped_slow": "Its code ran {seconds} seconds without calling a tool, so it stopped.",
     "thinks": "Thinks",
     "title": "Plugins",
     "uses": "Uses {tools}"

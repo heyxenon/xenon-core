@@ -311,7 +311,7 @@ func (c Config) guard(ctx agent.Context, t tool.Tool, args map[string]any) (map[
 	if c.Guard == nil {
 		return nil, nil
 	}
-	return c.Guard(latestSaid(ctx.Session()), t.Name(), args)
+	return c.Guard(ctx, latestSaid(ctx.Session()), t.Name(), args)
 }
 
 // latestSaid is the text of the messages the chat got last.

@@ -2,7 +2,9 @@ package plugins
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"slices"
 )
 
 // Routes adds to routes what the other devices call on this one for the
@@ -12,7 +14,8 @@ func (p *Plugins) Routes(routes *http.ServeMux) {
 }
 
 // serveNotice posts the notice of a plugin kept here whose model answered on
-// the calling device, so the answer comes back to the plugin here.
+// the calling device, so the answer comes back to the plugin here. Only a
+// plugin that lists notify posts one.
 func (p *Plugins) serveNotice(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	args := map[string]any{}
@@ -20,8 +23,13 @@ func (p *Plugins) serveNotice(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if _, err := p.Get(name); err != nil {
-		answer(w, nil, err)
+	plugin, err := p.Get(name)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	if !slices.Contains(plugin.Tools, "notify") {
+		http.Error(w, fmt.Sprintf("notify isn't one of the tools %s may use.", plugin.Title), http.StatusForbidden)
 		return
 	}
 	posted, err := p.notifyFor(name, args)
