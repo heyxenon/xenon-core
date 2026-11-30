@@ -50,8 +50,22 @@ func TestPointed(t *testing.T) {
 	}
 
 	pointer := handOn(true, network.IOS)
-	if got := fmt.Sprint(pointer.pointed(0.5, 0.25, 1)); got != "[{[{5 [0 0 64 0 32]} {5 [1 0 64 0 32]}] 80000000 0}]" {
+	if got := fmt.Sprint(pointer.pointed(0.5, 0.25, 1)); got != "[{[{5 [0 0 64 0 32 0]}] 80000000 0} {[{5 [1 0 64 0 32 0]}] 8000000 0}]" {
 		t.Errorf("pointer at 0.5, 0.25 = %s", got)
+	}
+	// held from y 8192 to 8847: three steps of at most glideStep, then let go there
+	if got := fmt.Sprint(pointer.pointed(0.5, 0.27, 1)); got != "[{[{5 [1 0 64 218 32 0]} {5 [1 0 64 180 33 0]} {5 [1 0 64 143 34 0]}] 8000000 0}]" {
+		t.Errorf("pointer held to 0.5, 0.27 = %s", got)
+	}
+	if got := fmt.Sprint(pointer.pointed(0.5, 0.27, 0)); got != "[{[] 8000000 0} {[{5 [0 0 64 143 34 0]}] 80000000 0}]" {
+		t.Errorf("pointer let go at 0.5, 0.27 = %s", got)
+	}
+	if got := pointer.pointed(0.5, 0.27, 0); got != nil {
+		t.Errorf("pointer left at 0.5, 0.27 = %v, want nothing", got)
+	}
+	// 2 notches down go as +2, since an iPhone's content follows the wheel
+	if got := fmt.Sprint(pointer.wheeled(-100)); got != "[{[{5 [0 0 64 143 34 2]}] 8000000 0}]" {
+		t.Errorf("pointer wheel by -100 = %s", got)
 	}
 
 	mouse := handOn(false, network.IOS)
