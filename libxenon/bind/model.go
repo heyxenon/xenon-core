@@ -30,7 +30,7 @@ func (x *Xenon) models() (string, error) {
 	for _, p := range providers {
 		list = append(list, p)
 	}
-	list = append(list, offeredHere{ID: local.Provider, Name: "On this device", Models: x.thinking.LocalModels})
+	list = append(list, offeredHere{ID: local.Provider, Models: x.thinking.LocalModels})
 	return reply(list, nil)
 }
 
@@ -38,7 +38,7 @@ func (x *Xenon) models() (string, error) {
 // provider, with the size and use catwalk's Model has no room for.
 type offeredHere struct {
 	ID     string                `json:"id"`
-	Name   string                `json:"name"`
+	Name   string                `json:"name"` // "", as the apps read every provider's name
 	Models []thinking.LocalModel `json:"models"`
 }
 

@@ -62,14 +62,14 @@
     "sign_in_failed": "{provider} sign-in didn't finish.",
     "sign_in_first": "Sign in with {provider} first.",
     "sign_in_on_phone": "Sign in on your phone.",
+    "sign_in_with": "Sign in with {provider}",
     "sign_out": "Sign out of {provider}",
     "signed_in": "Signed in to {provider} as {email}",
     "signed_out": "{provider} signed xenon out. Sign in with {provider} again.",
     "unknown": "There is no account provider named {provider}.",
     "use": "Use {provider}",
     "use_plan": "Use your {provider} plan. No API key needed.",
-    "waiting_for": "Waiting for {provider}…",
-    "sign_in_with": "Sign in with {provider}"
+    "waiting_for": "Waiting for {provider}…"
   },
   "start": {
     "cloud_line": "A cloud service sees what you ask and what xenon reads.",

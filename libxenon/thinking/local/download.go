@@ -56,8 +56,9 @@ func Download(ctx context.Context, dir, name string, progress func(percent int))
 }
 
 // Folder is where Download keeps the model named name, or "" for a name
-// that isn't owner/name:QUANT: a ".." or an empty part that cleaning would
-// fold away could point it at another model's folder, or all of them.
+// that isn't repo:QUANT, such as owner/name:Q4_0: a ".." or an empty part
+// that cleaning would fold away could point it at another model's folder,
+// or all of them.
 func Folder(dir, name string) string {
 	repo, quant, _ := strings.Cut(name, ":")
 	in := filepath.Join(repo, quant)

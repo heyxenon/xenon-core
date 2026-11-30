@@ -138,10 +138,8 @@ func (x *Xenon) have() have {
 	}
 	for _, m := range x.thinking.LocalModels {
 		h.local = append(h.local, m.Model)
-	}
-	for _, m := range h.local {
 		if _, err := os.Stat(local.Folder(x.dir, m.ID)); err == nil {
-			h.downloaded = append(h.downloaded, m)
+			h.downloaded = append(h.downloaded, m.Model)
 		}
 	}
 	return h
@@ -194,10 +192,7 @@ func (x *Xenon) removeSource(args string) (string, error) {
 	case "cloud":
 		err = x.host.SetSecret(keyName(s.Provider), "")
 	case "local":
-		folder := local.Folder(x.dir, s.Model)
-		if folder == "" {
-			return "", errors.New("There is no source " + in.ID + ".")
-		}
+		folder := local.Folder(x.dir, s.Model) // a listed model not in use is downloaded, so its folder is found
 		err = errors.Join(os.RemoveAll(folder), os.RemoveAll(folder+".part"))
 	}
 	if err != nil {
