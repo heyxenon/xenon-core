@@ -47,9 +47,12 @@ func (x *Xenon) forgetKeyboard(ctx context.Context, device, via string) error {
 	return buddy.Forget(ctx, device, via)
 }
 
-// pressForTool presses inputs on device for the bluetooth tools, taking
-// control of it first when this device doesn't have it.
-func (x *Xenon) pressForTool(ctx context.Context, device string, inputs []control.Input) error {
+// pressForTool presses inputs on device, taking control of it first when
+// this device doesn't have it. With keep, control it took lasts toolIdle after
+// the last press, so the tools' presses in a row don't connect Bluetooth again
+// each time; without, it ends with these presses, as for a tap on an iPhone it
+// wakes, whose own model presses next through the same keyboard.
+func (x *Xenon) pressForTool(ctx context.Context, device string, inputs []control.Input, keep bool) error {
 	_, controller, err := x.controlNow()
 	if err != nil {
 		return err
@@ -61,7 +64,11 @@ func (x *Xenon) pressForTool(ctx context.Context, device string, inputs []contro
 		}
 		tookIt = true
 	}
-	x.keepToolControl(device, tookIt)
+	if keep {
+		x.keepToolControl(device, tookIt)
+	} else if tookIt {
+		defer controller.Release(device)
+	}
 	for _, in := range inputs {
 		if err := controller.Press(ctx, device, in); err != nil {
 			return err
@@ -89,28 +96,6 @@ func (x *Xenon) keepToolControl(device string, tookIt bool) {
 		x.mu.Unlock()
 		controller.Release(device)
 	})
-}
-
-// pressOnce presses inputs on device and lets go after, unless this device
-// controlled it already: whoever presses next takes control, as the model
-// on an iPhone it just woke does, through the same keyboard.
-func (x *Xenon) pressOnce(ctx context.Context, device string, inputs []control.Input) error {
-	_, controller, err := x.controlNow()
-	if err != nil {
-		return err
-	}
-	if !controller.Controls(device) {
-		if err := controller.Control(ctx, device); err != nil {
-			return err
-		}
-		defer controller.Release(device)
-	}
-	for _, in := range inputs {
-		if err := controller.Press(ctx, device, in); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // controlNow is this device's buddy and controller, once it has joined the

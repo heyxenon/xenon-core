@@ -10,6 +10,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
@@ -66,7 +67,8 @@ func (b *Buddy) ring(w http.ResponseWriter, r *http.Request) {
 func (b *Buddy) serve(w http.ResponseWriter, r *http.Request) {
 	target, controller := r.PathValue("target"), network.Caller(r)
 	if target != b.node.Name && !slices.Contains(b.node.StateOf(b.node.Name).BuddyFor, target) {
-		http.Error(w, "This device isn't paired with "+target+".", http.StatusNotFound)
+		notPaired := &words.Word{Key: "bluetooth.not_paired", Args: words.Args{"device": target}}
+		http.Error(w, notPaired.Error(), http.StatusNotFound)
 		return
 	}
 	// Opened before answering, so a buddy that can't reach target or a device

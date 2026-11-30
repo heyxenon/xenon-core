@@ -29,42 +29,15 @@ var (
 	startSharing     = tap(0.5, 0.6)
 )
 
-// broadcastable says whether device, this one included, is an iPhone or iPad
-// that a Bluetooth keyboard of the network can bring the screen of up. Its
-// platform is in its state only while online, but its OS always shows.
-func (x *Xenon) broadcastable(ctx context.Context, device string) bool {
-	peers, err := x.peers(ctx)
-	if err != nil {
+// broadcastable says whether device is an iPhone or iPad that a Bluetooth
+// keyboard among devices can bring the screen of up. A device's platform is
+// in its state only while it is online, but its OS always shows.
+func broadcastable(device string, devices []network.Peer) bool {
+	i := slices.IndexFunc(devices, func(p network.Peer) bool { return p.Name == device })
+	if i < 0 || devices[i].OS != "iOS" && devices[i].State.Platform != network.IOS {
 		return false
 	}
-	me := network.Peer{State: x.ownState()}
-	keyboard := slices.ContainsFunc(append(peers, me), func(p network.Peer) bool {
-		return slices.Contains(p.State.BuddyFor, device)
-	})
-	if !keyboard {
-		return false
-	}
-	if self, _ := x.selfName(); device == self {
-		return me.State.Platform == network.IOS
-	}
-	i := slices.IndexFunc(peers, func(p network.Peer) bool { return p.Name == device })
-	return i >= 0 && peers[i].OS == "iOS"
-}
-
-// doorbellFor names the online keyboard of device that serves a doorbell,
-// this device included, or "" when none does.
-func (x *Xenon) doorbellFor(ctx context.Context, device string) string {
-	peers, err := x.peers(ctx)
-	if err != nil {
-		return ""
-	}
-	self, _ := x.selfName()
-	for _, p := range append(peers, network.Peer{Name: self, Online: true, State: x.ownState()}) {
-		if p.Online && p.State.Doorbell && slices.Contains(p.State.BuddyFor, device) {
-			return p.Name
-		}
-	}
-	return ""
+	return slices.ContainsFunc(devices, func(p network.Peer) bool { return slices.Contains(p.State.BuddyFor, device) })
 }
 
 // answers says whether xenon on device answers now, as it does on this
@@ -80,10 +53,14 @@ func (x *Xenon) answers(device string) bool {
 // and returns start, which starts the broadcast xenon offers once a watch
 // asked for its screen; start is nil for any other device.
 func (x *Xenon) bringUp(ctx context.Context, device string) (start func(context.Context), err error) {
-	if !x.broadcastable(ctx, device) {
+	devices, err := x.everyone(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !broadcastable(device, devices) {
 		return nil, nil
 	}
-	if err := x.openXenon(ctx, device); err != nil {
+	if err := x.openXenon(ctx, device, devices); err != nil {
 		return nil, err
 	}
 	return func(ctx context.Context) { x.startBroadcast(ctx, device) }, nil
@@ -93,45 +70,40 @@ func (x *Xenon) bringUp(ctx context.Context, device string) (start func(context.
 // iPhone that has one, so a chat it thinks for reaches it. One it can't wake
 // is left to the chat's own handing on.
 func (x *Xenon) wake(ctx context.Context, device string) {
-	if x.broadcastable(ctx, device) && x.doorbellFor(ctx, device) != "" {
-		x.openXenon(ctx, device)
+	devices, err := x.everyone(ctx)
+	if err == nil && broadcastable(device, devices) && control.Doorbell(device, devices) != "" {
+		x.openXenon(ctx, device, devices)
 	}
 }
 
-// openXenon opens xenon on device, unless it answers already, and returns
-// once it does: through the doorbell of its keyboard when one serves it,
-// else as its person opens it.
-func (x *Xenon) openXenon(ctx context.Context, device string) error {
+// openXenon opens xenon on device, among devices, unless it answers already.
+// Its keyboard's doorbell wakes xenon to show a notification, the keyboard
+// taps it, and xenon answers within onlineWait. With no doorbell to ring,
+// only its person can open it, which the error says at once.
+func (x *Xenon) openXenon(ctx context.Context, device string, devices []network.Peer) error {
 	if x.answers(device) {
 		return nil
 	}
-	notOpened := &words.Word{Key: "watching.open_xenon", Args: words.Args{"device": device}}
-	if bell := x.doorbellFor(ctx, device); bell != "" {
-		if err := x.ring(ctx, device, bell); err != nil {
-			return err
-		}
-		if err := x.pressOnce(ctx, device, openNotification); err != nil {
-			return err
-		}
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, onlineWait)
-		defer cancel()
-		notOpened = &words.Word{Key: "watching.locked", Args: words.Args{"device": device}}
+	bell := control.Doorbell(device, devices)
+	if bell == "" {
+		return &words.Word{Key: "watching.open_xenon", Args: words.Args{"device": device}}
 	}
-	if x.waitUntil(ctx, func() bool { return x.answers(device) }) != nil {
-		return notOpened
-	}
-	return nil
-}
-
-// ring rings the doorbell bell serves for device, and returns once xenon
-// there, woken, shows its notification.
-func (x *Xenon) ring(ctx context.Context, device, bell string) error {
 	buddy, _, err := x.controlNow()
 	if err != nil {
 		return err
 	}
-	return buddy.Ring(ctx, device, bell)
+	if err := buddy.Ring(ctx, device, bell); err != nil {
+		return err
+	}
+	if err := x.pressForTool(ctx, device, openNotification, false); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, onlineWait)
+	defer cancel()
+	if x.waitUntil(ctx, func() bool { return x.answers(device) }) != nil {
+		return &words.Word{Key: "watching.locked", Args: words.Args{"device": device}}
+	}
+	return nil
 }
 
 // startBroadcast taps Start Sharing once device offers its broadcast's
@@ -143,7 +115,7 @@ func (x *Xenon) startBroadcast(ctx context.Context, device string) {
 		return
 	}
 	if x.waitUntil(ctx, func() bool { return node.StateOf(device).Offering }) == nil {
-		x.pressForTool(ctx, device, startSharing)
+		x.pressForTool(ctx, device, startSharing, true)
 	}
 }
 

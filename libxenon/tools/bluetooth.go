@@ -110,12 +110,11 @@ func (d Device) bluetoothTap(ctx context.Context, _ *mcp.CallToolRequest, in blu
 	if err := d.press(ctx, in.Device, down); err != nil {
 		return nil, nil, err
 	}
-	held := pause(ctx, time.Duration(in.Seconds*float64(time.Second)))
-	result, out, err := d.pressed(context.WithoutCancel(ctx), in.Device, up)
-	if held != nil {
-		return nil, nil, held
+	if err := pause(ctx, time.Duration(in.Seconds*float64(time.Second))); err != nil {
+		d.press(context.WithoutCancel(ctx), in.Device, up) // the finger lifts even when the call ends
+		return nil, nil, err
 	}
-	return result, out, err
+	return d.pressed(ctx, in.Device, up)
 }
 
 func (d Device) bluetoothSwipe(ctx context.Context, _ *mcp.CallToolRequest, in bluetoothSwipeArgs) (*mcp.CallToolResult, any, error) {

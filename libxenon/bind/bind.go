@@ -147,8 +147,10 @@ func New(settings string, host Host) (*Xenon, error) {
 		},
 		Bluetooth: tools.Bluetooth{
 			Forget: x.forgetKeyboard,
-			Press:  x.pressForTool,
-			State:  x.ownState,
+			Press: func(ctx context.Context, device string, inputs []control.Input) error {
+				return x.pressForTool(ctx, device, inputs, true)
+			},
+			State: x.ownState,
 		},
 	})
 	if err != nil {

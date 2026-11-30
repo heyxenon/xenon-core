@@ -169,21 +169,25 @@ every press do, or to think, when the iPhone answers for it.
 ```
 watch iphone, or hand it a chat
 ├─ xenon there doesn't answer (no link)
-│  ├─ a keyboard serves a doorbell ──► Ring ──► xenon, woken, shows a notification and answers the bell ──► tap its banner
-│  ├─ none does ──► the person opens xenon
-│  └─ then waits for xenon's link, or says it may be locked
+│  ├─ a keyboard serves a doorbell ──► Ring ──► xenon, woken, shows a notification and writes the ring back
+│  │  └─ tap its banner ──► xenon's link within 15 s, or "may be locked"
+│  └─ none does ──► "open xenon on iphone", at once (a chat isn't held up)
 └─ watch asks for frames ──► xenon offers iOS's broadcast sheet ──► state "offering" ──► tap Start Sharing ──► the picture
 ```
 
 - **The doorbell** is a small Bluetooth LE service an Android keyboard serves beside its keys
-  (`Doorbell.kt`), once it is someone's keyboard; its state says `doorbell`. Its bell reads as the
-  keyboard's address on the network, and xenon on the iPhone (`Doorbell.swift`) subscribes only to
-  its own keyboards'. iOS wakes xenon for every ring, even after ending it to free memory.
+  (`Doorbell.kt`) once it is someone's keyboard, from its start and whenever Bluetooth turns on; its
+  state says `doorbell`. Its "whose" reads as the keyboard's address on the network, so xenon on the
+  iPhone (`Doorbell.swift`) finds its own keyboards' doorbells without pairing with a stranger's. Its
+  bell takes only an encrypted link from a bonded device, which the keyboard and the iPhone are.
+  iOS wakes xenon for every ring, even after ending it to free memory.
 - **Ring** (`Buddy.Ring`, `POST /ring/{target}` on another keyboard) takes no control. It says
-  `"<iphone> <keyboard>"` and returns once that iPhone writes its name back: its notification shows,
-  "pixel-10 wants to use this iPhone", as iOS lets no app come to the front by itself.
+  `"<iphone> <keyboard>"`, the keyboard adds the ring's number, and it returns once that iPhone
+  writes the very ring back: its notification shows, "pixel-10 wants to use this iPhone", as iOS lets
+  no app come to the front by itself.
 - **Taps** go where iOS puts things on every iPhone: the banner at the top, Start Sharing just below
-  the middle of the sheet. The pointer needs AssistiveTouch on.
+  the middle of the sheet. The pointer needs AssistiveTouch on. The banner's tap lets go after it, so
+  the model on the iPhone, which presses next, can take control.
 - **Waits** follow the network (`Node.Changed`): xenon's link, its `offering` state. None is a timer.
 - **An iPhone watching itself,** for its own model's tools, has its own broadcast's frames, with no
   connection. Its keyboard then goes Home, so typing lands in other apps, not in xenon's chat, and the

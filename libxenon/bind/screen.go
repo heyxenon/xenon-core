@@ -3,7 +3,6 @@ package bind
 import (
 	"context"
 
-	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/screen"
 )
 
@@ -62,8 +61,8 @@ func (x *Xenon) watchScreen(ctx context.Context, device string, takeControl bool
 	if err := s.WatchShown(ctx, device, 0); err != nil {
 		return err
 	}
-	if device == self && x.ownState().Platform == network.IOS {
-		return x.pressForTool(ctx, device, keys("home"))
+	if device == self && start != nil { // an iPhone with a keyboard
+		return x.pressForTool(ctx, device, keys("home"), true)
 	}
 	if !takeControl {
 		return nil

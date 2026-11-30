@@ -45,3 +45,14 @@ func route(me, target string, devices []network.Peer) (tries [][]string, control
 	}
 	return tries, ""
 }
+
+// Doorbell names the online keyboard of target that serves a doorbell, among
+// devices, this one included, or "" when none does.
+func Doorbell(target string, devices []network.Peer) string {
+	for _, d := range devices {
+		if d.Online && d.State.Doorbell && slices.Contains(d.State.BuddyFor, target) {
+			return d.Name
+		}
+	}
+	return ""
+}
