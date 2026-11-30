@@ -43,7 +43,7 @@ func (x *Xenon) pluginCall(name string) func(args string) (string, error) {
 			err = x.onDevice(ctx, a.Device, "GET", a.path("/runs"), nil, &runs, func() error { runs, err = p.Runs(a.Name); return err })
 			return runs, err
 		})
-	case "plugin.answer": // e.g. {"plugin":"drink-water","notice":"…","button":"Done"}
+	case "plugin.answer": // e.g. {"plugin":"drink-water","button":"Done"}
 		return with(func(a plugins.Answer) error { return p.Answer(ctx, a) })
 	case "plugin.event": // e.g. {"kind":"screen","state":"locked"}
 		return with(func(e plugins.Event) error { return p.Heard(ctx, e) })
