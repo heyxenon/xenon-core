@@ -263,7 +263,11 @@ func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) err
 		}
 		return answer
 	}
-	if err := vm.Set("xenon", map[string]any{"call": call}); err != nil {
+	kept, err := openStorage(p.storageFile(plugin.Name))
+	if err != nil {
+		return err
+	}
+	if err := vm.Set("xenon", map[string]any{"call": call, "storage": kept.js(vm)}); err != nil {
 		return err
 	}
 	if err := vm.Set("event", map[string]any(e)); err != nil {

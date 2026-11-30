@@ -44,7 +44,12 @@ work in one of two ways:
   the next one doesn't run.
 - **Runs while xenon runs.** On an iPhone, that means while xenon is open,
   except for places: iOS wakes xenon when the phone crosses one.
-- **Kept as files:** `plugins/<name>.json` in the device's folder.
+- **Keeps its own things.** Code has `xenon.storage`: `get(key)`, which is
+  undefined for a key never set, `set(key, value)` for any JSON value, and
+  `remove(key)`. Each plugin keeps up to 1 MB, which only it reads and which
+  goes when it is removed; writing it again keeps it.
+- **Kept as files:** `plugins/<name>.json` in the device's folder, and what
+  it keeps in `plugins/storage/<name>.json`.
 
 The JS engine is [goja](https://github.com/dop251/goja) and the schedule is a
 cron line read by [gronx](https://github.com/adhocore/gronx).

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -134,6 +135,7 @@ func TestThink(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-asked
+	waitRun(p, text.Name)
 	if len(asked) != 0 {
 		t.Error("it thought again within thinkSoonest")
 	}
@@ -351,5 +353,36 @@ func waitRun(p *Plugins, name string) {
 			return
 		}
 		time.Sleep(time.Millisecond)
+	}
+}
+
+// What a plugin keeps lasts from run to run, up to storageMost, and goes
+// with the plugin.
+func TestStorage(t *testing.T) {
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: fakeTools(t), Tell: func(string, any) {}}
+	plugin := Plugin{Text: Text{Name: "count", Title: "Count", About: "Counts.", When: []Trigger{{On: "run"}}, Code: "1"}}
+	if err := p.Write(plugin.Text); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ code, want string }{
+		{`xenon.storage.set("n", (xenon.storage.get("n") || 0) + 1); xenon.storage.set("gone", 1); xenon.storage.remove("gone")`, ""},
+		{`if (xenon.storage.get("n") !== 1 || xenon.storage.get("gone") !== undefined) throw new Error("kept " + xenon.storage.get("n"))`, ""},
+		{`xenon.storage.set("big", "x".repeat(2 << 20))`, "A plugin keeps 1 MB at most."},
+	} {
+		code, want := c.code, c.want
+		plugin.Code = code
+		got := ""
+		if err := p.run(t.Context(), plugin, Event{}, limits{}); err != nil {
+			got = err.Error()
+		}
+		if got != want {
+			t.Errorf("%s failed with %q; want %q", code, got, want)
+		}
+	}
+	if err := p.Remove(plugin.Name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(p.storageFile(plugin.Name)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("what it kept stays: %v", err)
 	}
 }

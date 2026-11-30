@@ -117,10 +117,13 @@ func (p *Plugins) SetOn(name string, on bool) error {
 	return p.change(name, func(plugin *Plugin) { plugin.On = on })
 }
 
-// Remove removes a plugin.
+// Remove removes a plugin, and what it keeps.
 func (p *Plugins) Remove(name string) error {
 	p.mu.Lock()
 	err := os.Remove(p.file(name))
+	if err == nil {
+		err = os.RemoveAll(p.storageFile(name))
+	}
 	p.mu.Unlock()
 	if errors.Is(err, os.ErrNotExist) {
 		return noPlugin(name)
