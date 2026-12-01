@@ -23,6 +23,15 @@ func (n *Node) StateOf(device string) State {
 	return n.table.states[device]
 }
 
+// Label is what people call device: the label it gave itself, or its
+// network name until it tells one.
+func (n *Node) Label(device string) string {
+	if label := n.StateOf(device).Label; label != "" {
+		return label
+	}
+	return device
+}
+
 // SetState changes this device's state and tells each linked device, e.g.
 // SetState(func(s *State) { s.Label = "My Mac" }).
 func (n *Node) SetState(change func(*State)) {
