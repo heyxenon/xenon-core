@@ -18,12 +18,70 @@ type pluginName struct {
 	Name string `json:"name"`
 }
 
-// writePlugin keeps a plugin, off until the person turns it on.
-func (d Device) writePlugin(_ context.Context, _ *mcp.CallToolRequest, in plugins.Text) (*mcp.CallToolResult, any, error) {
+// writePlugin keeps a plugin, off until the person turns it on. An iPhone
+// runs xenon only while it is open, so a plugin that only keeps a schedule,
+// written there, goes to a device that keeps time, if one is online.
+func (d Device) writePlugin(ctx context.Context, _ *mcp.CallToolRequest, in plugins.Text) (*mcp.CallToolResult, any, error) {
+	if in.OnlySchedules() {
+		if keeper := d.timeKeeper(ctx); keeper != "" {
+			return d.writeOn(ctx, keeper, in)
+		}
+	}
 	if err := d.Plugins.Write(in); err != nil {
 		return nil, nil, err
 	}
 	return said("Wrote the plugin %s. It is off until the person turns it on in Plugins.", in.Title), nil, nil
+}
+
+// timeKeeper is the device an iPhone's schedules run on: an Android phone
+// online, or else a computer, or "" on any other device or with none online.
+func (d Device) timeKeeper(ctx context.Context) string {
+	if d.Platform != network.IOS {
+		return ""
+	}
+	peers, err := d.Peers(ctx)
+	if err != nil {
+		return ""
+	}
+	keeper, best := "", 0
+	for _, p := range peers {
+		if rank := keepsTime(p.State.Platform); p.Online && rank > best {
+			keeper, best = p.Name, rank
+		}
+	}
+	return keeper
+}
+
+// keepsTime ranks how well a platform keeps a schedule: an Android phone,
+// always with the person, before a computer, and 0 for one that can't.
+func keepsTime(platform network.Platform) int {
+	switch platform {
+	case network.Android:
+		return 2
+	case network.MacOS, network.Windows, network.Linux:
+		return 1
+	}
+	return 0
+}
+
+// writeOn writes a plugin on keeper with its own write_plugin, and removes
+// a copy of it kept here, which would run as well.
+func (d Device) writeOn(ctx context.Context, keeper string, in plugins.Text) (*mcp.CallToolResult, any, error) {
+	session, err := d.open(ctx, keeper)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer session.Close()
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "write_plugin", Arguments: in})
+	if err != nil || result.IsError {
+		return result, nil, err
+	}
+	if _, err := d.Plugins.Get(in.Name); err == nil {
+		if err := d.Plugins.Remove(in.Name); err != nil {
+			return nil, nil, err
+		}
+	}
+	return said("This iPhone runs plugins only while xenon is open, so %s is on %s, which keeps time; it uses %s's tools, and reaches this iPhone's through use_device. It is off until the person turns it on in Plugins.", in.Title, keeper, keeper), nil, nil
 }
 
 // listPlugins lists the plugins with their code, so one can be written again.

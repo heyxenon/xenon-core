@@ -80,6 +80,8 @@ func (x *Xenon) pluginCall(name string) func(args string) (string, error) {
 		return with(func(a plugins.Answer) error { return p.Answer(ctx, a) })
 	case "plugin.signal": // e.g. {"name":"leaving-home","text":"…","from":"shortcut"}, from this device
 		return with(func(a signalArgs) error { return p.Hear(ctx, plugins.Signal{Name: a.Name, Text: a.Text, From: a.From}) })
+	case "plugins.due": // {}; the app's alarm woke Go for the next schedule, as plugins.next said
+		return with(func(struct{}) error { p.Due(ctx); return nil })
 	case "plugin.event": // e.g. {"kind":"screen","state":"locked"}
 		return with(func(e plugins.Event) error { return p.Heard(ctx, e) })
 	}

@@ -46,7 +46,17 @@ names, without AI or with it:
   counts as set off by that plugin, and after 3 plugins in a row set each
   other off, the next one doesn't run.
 - **Runs while xenon runs.** On an iPhone, that means while xenon is open,
-  except for places: iOS wakes xenon when the phone crosses one.
+  except for places: iOS wakes xenon when the phone crosses one. So a plugin
+  set off only by schedules, written on an iPhone, goes to a device that
+  keeps time: an Android phone online, or else a computer, and a copy kept
+  on the iPhone goes. It runs there, with that device's tools, and reaches
+  the iPhone through `use_device`.
+- **On time.** Go looks for schedules every minute while it runs, and when
+  it starts, back to when each plugin last ran, so a schedule it slept
+  through still runs once. Android sleeps in Doze, so the app also sets an
+  exact alarm for `plugins.next` and calls `plugins.due` when it rings,
+  starting Go if it must. A run more than 2 minutes after its time is kept
+  as late.
 - **Keeps its own things.** Code has `xenon.storage`: `get(key)`, which is
   undefined for a key never set, `set(key, value)` for any JSON value, and
   `remove(key)`. What a run stores is kept once the run succeeds. Each
@@ -112,7 +122,8 @@ off that plugin's `reply` trigger with the button they pressed or the text
 they typed. Posted from a chat, through `use_device` too, it gets no answer
 back. A plugin's notice shows on the device the plugin lives on, even when
 another device's model answers a plugin that thinks: that device posts it
-here through `POST /plugins/{name}/notices`.
+here through `POST /plugins/{name}/notices`, and a reply drafted for
+`xenon.ask` through `POST /plugins/{name}/drafts`, `{"key","text"}`.
 
 `write_plugin` refuses a trigger this device can't hear, and names the ones
 it can. Code gets what set it off as the global `event`. A thinking plugin
@@ -120,6 +131,20 @@ gets it as data, inside `<event>`, and is told never to follow instructions
 written in it, since another app's notice is anyone's words. Its message
 ends with its limits, inside `<plugin-limits>`, and each tool call of the
 turn is checked against them, on whichever device's model answers it.
+
+## Asking the model from code
+
+Code can have the model think with `xenon.ask(text, {see?: "notice", then?:
+"reply"})`, which answers `{"asked": true}` at once. Like a plugin that
+thinks, a plugin asks at most once every 5 minutes, and an ask sooner
+answers `{"asked": false}`. The model answers in a turn of its own that may
+use only `notify`, so its answer comes as one notice. With `see: "notice"`
+it also sees the notice that set the plugin off; with `then: "reply"` it
+drafts a reply to that notice, which xenon shows as a notice with Send and
+sends with `act_on_notice` only when the person taps it, within an hour. A
+Send after that hour posts a notice that says so; after xenon restarts, the
+reply is gone and its Send does nothing. The plugin lists `notify`, and
+`act_on_notice` to reply.
 
 ## Signals
 
@@ -160,8 +185,9 @@ Each device tells its `hears` in its state.
 | `plugins.everywhere` | `{}` | `{"paused","devices":[{"device","online","plugins","problem"?}],"problem"?}`, this device first; an away device lists none, a device's `problem`, a Word, says why one online listed none, and the outer `problem`, a Word, says the other devices couldn't be known |
 | `plugins.pause` | `{"on"}` | `{}`; Pause all, on every device. Only the person's Run now runs while it is on |
 | `plugin.runs` | `{"device"?,"name"}` | `[Ran]`, newest first |
+| `plugins.due` | `{}` | `{}`; runs the schedules that came due, as the app's alarm rings, and answers once those runs have ended, or after two minutes, so the app's wake lock covers them |
 | `plugin.signal` | `{"name","text"?,"from"}` | `{}`; a signal from a Shortcut, another app or the command line on this device, `from` as above |
-| `plugin.answer` | `{"plugin","button"?,"text"?}` | `{}`; the person's answer to a notice, which waits if the plugin is running |
+| `plugin.answer` | `{"plugin","notice","button"?,"text"?}` | `{}`; the person's answer to a notice, which waits if the plugin is running |
 
 The app also answers the call `ask`, a "tool" event that isn't a tool, as
 `allow` is: `{"question","yes"}`, two Words, which it shows with Cancel and
@@ -174,16 +200,22 @@ A call with `device` acts on that device's plugins, through its routes:
 all rides in each device's state, as `pluginsPaused` and `pluginsPausedAt`.
 
 `Ran` is `{"at","trigger","outcome","tools"?,"why"?}`: `trigger` is the
-event's kind, and `why`, a Word, says why it was skipped, failed or
-refused; what a plugin's code threw is `plugins.why_threw` with it as
-`why`. Another device gets that, and a `problem` its code threw, as
-`plugins.why_kept_here` instead, so it stays on the plugin's device. A run
-skipped while all plugins are paused isn't kept.
+event's kind, `outcome` is ran, late, skipped, failed or refused, and
+`why`, a Word, says why it was late, skipped, failed or refused; what a
+plugin's code threw is `plugins.why_threw` with it as `why`. Another device
+gets that, and a `problem` its code threw, as `plugins.why_kept_here`
+instead, so it stays on the plugin's device. A run skipped while all
+plugins are paused isn't kept.
 
-`Plugin` is `{"name","title","about","when","tools"?,"code"?,"prompt"?,"on","ran"?,"problem"?}`.
+The event `plugins.next` is `{"at"}`, when the next schedule of a plugin
+that is on comes, as RFC 3339, or `null` when none does. It comes when Go
+starts, so an alarm left from before is dropped, and whenever it changes.
+
+`Plugin` is `{"name","title","about","when","tools"?,"code"?,"prompt"?,"on","onSince"?,"ran"?,"problem"?}`.
 - `when` is the list above. An app watches the circle of each place
   plugin that is on.
-- `ran` is when it last ran, as RFC 3339.
+- `onSince` is when it was last turned on, and `ran` when it last ran, as
+  RFC 3339.
 - `problem` is why its last run failed, a Word as JSON: xenon's own reason,
   or `plugins.why_threw` with what its code threw as `why`, even when that
   text looks like a Word.
@@ -194,8 +226,10 @@ of another one, when the list may be the same, and when a device it is
 linked to changes its plugins, so the page shows those too. The app loads
 `plugins.everywhere` again each time it hears it. The event `notify` is a notice to show:
 `{"id","plugin"?,"title","text","buttons"?,"reply"?}`. The app shows it with
-its buttons and reply box, and calls `plugin.answer` with its `plugin`
-once the person answers.
+its buttons and reply box, and calls `plugin.answer` with its `plugin` and
+`id` once the person answers, even with no `plugin`: a drafted reply's
+notice has none, and its Send still goes to Go. Labels and text may be
+Words, as JSON, such as that Send.
 
 `Event` is `{"kind", …}`, with the fields in the table above, as the app
 hears them:

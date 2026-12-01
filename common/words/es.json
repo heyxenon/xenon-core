@@ -27,7 +27,8 @@
         "stop": "Detener",
         "try_again": "Reintentar",
         "turn_on": "Activar",
-        "start": "Iniciar"
+        "start": "Iniciar",
+        "send": "Enviar"
     },
     "join": {
         "about_computer": "Pide lo que quieras que se haga. xenon lo hace en tu computadora, como lo harías tú.",
@@ -207,6 +208,7 @@
         "click_and_type_about": "Tu computadora te preguntará si xenon puede usar el teclado y el mouse, y recordará tu respuesta.",
         "contacts": "Contactos",
         "contacts_about": "Permite que xenon busque en tus contactos.",
+        "exact_alarms": "Alarmas exactas",
         "files": "Archivos",
         "files_about": "Permite que xenon lea y guarde tus archivos.",
         "local_network": "Red local",
@@ -240,6 +242,7 @@
     },
     "plugins": {
         "away": "{device} no está conectado",
+        "draft_gone": "Esa respuesta esperó demasiado, o xenon se reinició, así que no se envió.",
         "failed": "La última ejecución falló: {why}",
         "needs": "Necesita {permission}",
         "never_ran": "Aún no se ha ejecutado",
@@ -274,6 +277,7 @@
         "remove_ask": "¿Quitar {title}?",
         "reply": "Responder",
         "run_failed": "Falló {when}",
+        "run_late": "Se ejecutó tarde {when}",
         "run_now": "Ejecutar ahora",
         "run_ran": "Se ejecutó {when}",
         "run_refused": "Se rechazó {when}",
@@ -296,6 +300,7 @@
         "unreadable": "No se pudieron leer los plugins de {device}.",
         "uses": "Usa {tools}",
         "why_kept_here": "Falló; lo que lanzó su código solo se ve en su propio dispositivo.",
+        "why_late": "El dispositivo estaba en reposo cuando tocaba.",
         "why_running": "Aún se estaba ejecutando.",
         "why_thought": "Pensó hace menos de {minutes} minutos.",
         "why_threw": "Su código lanzó: {why}"
