@@ -3,7 +3,7 @@ package network
 import "github.com/heyxenon/xenon/libxenon/internal/secrets"
 
 // Config says how to join. The last four differ per device, so the app
-// sets them; the rest comes from xenon.json.
+// sets them; the rest comes from xenon.jsonc.
 type Config struct {
 	ControlURL  string `json:"controlUrl"`
 	JoinSeconds int    `json:"joinSeconds"`

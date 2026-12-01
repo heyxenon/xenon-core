@@ -40,7 +40,7 @@ llama-server   a child process; on iPhone the app runs it. Reached through <dir>
 | `agent.go` | `Agent`: one model's llmagent and runner over the chats store; `Answer` runs a turn; `Warm` reads the prompt in ahead |
 | `local.go` | `Local`: an `Agent` for the model a `local.Server` runs, its reply capped, with `persona-small.md`; `gone` turns a broken connection into `chat.model_gone` |
 | `model.go` | `Models`: catwalk's providers that take a key; `find`, `modelFor` |
-| `config.go` | `Config` (xenon.json's `thinking`, with `localModels`, plus per-device fields), `toolsFor`, `Model` |
+| `config.go` | `Config` (xenon.jsonc's `thinking`, with `localModels`, plus per-device fields), `toolsFor`, `Model` |
 | `pictures.go` | keeps the images tool results carry and adds them to the next model call |
 
 ## What exists when

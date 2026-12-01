@@ -9,7 +9,7 @@ import (
 )
 
 // Config holds the thinking settings: Chats, Zone, Model and Accounts come
-// from the app, per device, and the rest from xenon.json.
+// from the app, per device, and the rest from xenon.jsonc.
 type Config struct {
 	CompactTokens   int     `json:"compactTokens"`   // compact once a chat is this long
 	CompactAt       float64 `json:"compactAt"`       // or this fraction of the context window, if smaller

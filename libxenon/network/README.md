@@ -111,7 +111,7 @@ leaves no copy behind.
 | `Proxy()` | proxy.go | a SOCKS5 proxy on 127.0.0.1, for apps not written in Go |
 | `Peers()` | peers.go | the other devices, online or not, each with the State it told (empty while offline) |
 
-`Config` (`config.go`) comes from `xenon.json` (`controlUrl`, `joinSeconds`, `peerPort`), except
+`Config` (`config.go`) comes from `xenon.jsonc` (`controlUrl`, `joinSeconds`, `peerPort`), except
 `Hostname`, `Dir`, `Secrets` and the first `State`, which the app sets.
 
 The device's keys are tsnet's state, kept in the app's `Secrets` under `network.state`

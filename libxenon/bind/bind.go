@@ -65,7 +65,7 @@ type Xenon struct {
 	answered chan struct{} // closed when chats.Run returns
 	accounts []*providers.Account
 	tools    *tools.Tools
-	thinking thinking.Config // xenon.json's, which every model's agent starts from
+	thinking thinking.Config // xenon.jsonc's, which every model's agent starts from
 	zone     string          // the device's time zone, e.g. "Asia/Kolkata"
 	dir      string          // the device's folder, where local models are kept
 	libs     string          // where the app ships llama-server, if it does

@@ -2,7 +2,7 @@ package providers
 
 import "golang.org/x/oauth2"
 
-// Config is a provider the person signs in to with their own account, from xenon.json.
+// Config is a provider the person signs in to with their own account, from xenon.jsonc.
 type Config struct {
 	ID     string    `json:"id"`   // the model provider it is, e.g. "chatgpt"
 	Name   string    `json:"name"` // shown to the person, e.g. "ChatGPT"
