@@ -40,7 +40,6 @@
         "joining": "Uniéndose a tu red…",
         "joining_short": "Uniéndose…",
         "sign_in": "Iniciar sesión",
-        "sign_in_on_phone": "Iniciar sesión en el celular",
         "sign_in_to_join": "Inicia sesión para unirte a tu red",
         "waiting": "Esperando al navegador…"
     },
@@ -418,11 +417,9 @@
     },
     "watch": {
         "add_title": "Agregar este reloj",
-        "get_xenon": "¿Todavía no tienes xenon? Consíguelo en heyxenon.com",
         "offline": "Este reloj está sin conexión. Activa el Wi-Fi o acerca tu celular.",
         "offline_short": "Este reloj está sin conexión.",
         "removed": "Este reloj ya no está en tus dispositivos.",
-        "sign_in_how": "Inicia sesión en tu celular para agregarlo a tu red.",
         "try_now": "Intentar ahora",
         "wifi": "Configuración de Wi-Fi"
     }

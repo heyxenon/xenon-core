@@ -43,7 +43,6 @@
     "joining": "Joining your network…",
     "joining_short": "Joining…",
     "sign_in": "Sign in",
-    "sign_in_on_phone": "Sign in on phone",
     "sign_in_to_join": "Sign in to join your network",
     "waiting": "Waiting for the browser…"
   },
@@ -475,11 +474,10 @@
   },
   "watch": {
     "add_title": "Add this watch",
-    "get_xenon": "No xenon yet? Get it at heyxenon.com",
+    "code_how": "On another device, open Devices › Add a device.",
     "offline": "Offline. Turn on Wi-Fi or bring your phone close.",
     "offline_short": "This watch is offline.",
     "removed": "This watch isn't in your devices any more.",
-    "sign_in_how": "Sign in on your phone to add it.",
     "try_now": "Try now",
     "wifi": "Wi-Fi settings"
   }
