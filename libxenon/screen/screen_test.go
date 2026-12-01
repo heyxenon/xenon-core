@@ -20,12 +20,18 @@ import (
 	"github.com/heyxenon/xenon/libxenon/network/networktest"
 )
 
+// TestMain makes a sharer stop encoding soon after its last watcher left,
+// before any test runs, so no watch still closing reads it as it is set.
+func TestMain(m *testing.M) {
+	idleShare = 100 * time.Millisecond
+	m.Run()
+}
+
 // One device shares its screen and another watches it over the network, on a
 // control server inside the test: the watcher gets the frames the sharer's
 // app encodes, the sharer's app hears who watches, and the sharer stops
 // encoding once nobody watches.
 func TestShareAndWatch(t *testing.T) {
-	idleShare = 100 * time.Millisecond
 	control := networktest.Control(t)
 	told := make(chan news, 10)
 	sharer, _ := start(t, control, "sharer", func(topic string, v any) { told <- news{topic, v} }, nil)
@@ -61,6 +67,36 @@ func TestShareAndWatch(t *testing.T) {
 			return
 		case <-timeout:
 			t.Fatal("the watcher never got a frame")
+		case <-time.After(33 * time.Millisecond):
+		}
+	}
+}
+
+// Two devices watch each other at once, and each gets the other's frames.
+func TestWatchEachOther(t *testing.T) {
+	control := networktest.Control(t)
+	aFrames, bFrames := make(chan []byte, 10), make(chan []byte, 10)
+	a, _ := start(t, control, "a", func(string, any) {}, func(_ string, frame []byte) { aFrames <- frame })
+	b, _ := start(t, control, "b", func(string, any) {}, func(_ string, frame []byte) { bFrames <- frame })
+	if err := a.Watch(context.Background(), "b", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Watch(context.Background(), "a", 0); err != nil {
+		t.Fatal(err)
+	}
+	key := []byte{0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1f, 0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80, 0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21, 0xa0}
+	timeout := time.After(20 * time.Second)
+	var aGot, bGot bool
+	for micros := int64(0); !aGot || !bGot; micros += 33_000 {
+		a.Frame(key, micros)
+		b.Frame(key, micros)
+		select {
+		case <-aFrames:
+			aGot = true
+		case <-bFrames:
+			bGot = true
+		case <-timeout:
+			t.Fatalf("a got a frame: %v, b got one: %v", aGot, bGot)
 		case <-time.After(33 * time.Millisecond):
 		}
 	}
@@ -319,11 +355,14 @@ func start(t *testing.T, control *testcontrol.Server, hostname string, told func
 // startOn is start on a device whose packets leave through link.
 func startOn(t *testing.T, control *testcontrol.Server, hostname string, link func(net.PacketConn) net.PacketConn, told func(string, any), shown func(string, []byte)) (*Screen, *network.Node) {
 	node := networktest.Join(t, control, hostname)
-	conn, err := node.ListenPacket()
-	if err != nil {
-		t.Fatal(err)
+	listen := func() (net.PacketConn, error) {
+		conn, err := node.ListenPacket()
+		if err != nil {
+			return nil, err
+		}
+		return link(conn), nil
 	}
-	s, err := newScreen(node, link(conn), told, shown)
+	s, err := newScreen(node, listen, told, shown)
 	if err != nil {
 		t.Fatal(err)
 	}

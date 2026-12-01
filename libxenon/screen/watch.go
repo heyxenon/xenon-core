@@ -63,7 +63,7 @@ func (s *Screen) WatchShown(ctx context.Context, device string, size int) error 
 
 // watch is Watch, returning the watch it opened.
 func (s *Screen) watch(ctx context.Context, device string, size int) (*watch, error) {
-	pc, err := s.api.NewPeerConnection(webrtc.Configuration{})
+	pc, err := s.watchAPI.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		return nil, err
 	}

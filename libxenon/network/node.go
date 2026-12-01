@@ -197,7 +197,7 @@ func (n *Node) Forget(c Config) error {
 }
 
 // OnRemoved calls removed if the server stops accepting this device: it was
-// removed or signed out elsewhere, also when that is only found out just
+// removed or signed out, here or elsewhere, also when that is only found out just
 // after Up. It returns at once; removed is called from a background
 // goroutine.
 func (n *Node) OnRemoved(removed func()) {
