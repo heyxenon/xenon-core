@@ -58,11 +58,10 @@ Controller.Control(target)
       3. its other buddies, the linked one first: race, the first to answer wins ── socket ──► its serve
 
 serve (far end) or local (this device)
-└─ serve only: not the target, nor paired with it ──► "This device isn't paired with iphone."
-   └─ open: take ── busy ──► "Another device is pressing here now."
-      └─ press(Input{}): links Bluetooth, or checks the Presser ── fails ──► refuses; the next try goes on
-         └─ each Input ──► press, until Release, stopControl, the socket closes, 15 s without pongs, or 64 behind
-            └─ letGo: every key and finger up, unlink, ControlledBy = ""
+└─ open: take ── busy ──► "Another device is pressing here now."
+   └─ press(Input{}): links Bluetooth, or checks the Presser ── fails ──► refuses; the next try goes on
+      └─ each Input ──► press, until Release, stopControl, the socket closes, 15 s without pongs, or 64 behind
+         └─ letGo: every key and finger up, unlink, ControlledBy = ""
 ```
 
 - **Self press**: the device that presses is this one, on itself (`self`, its Presser) or as the target's
