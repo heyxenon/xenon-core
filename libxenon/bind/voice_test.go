@@ -31,10 +31,14 @@ func TestTalkAsksAndSpeaks(t *testing.T) {
 	}
 }
 
-// A recording that isn't there says so.
+// A recording that isn't there says so, and the app says whether its mic
+// cancels echo.
 func TestHearingCalls(t *testing.T) {
 	x, _, _ := onThisDevice(t)
 	failsWith(t, x, "hear_file", `{"path":"nowhere.wav"}`, "voice.cant_play")
+	if call(t, x, "hearing", `{"cancelsEcho":true}`); !x.hearing.cancelsEcho {
+		t.Fatal("the app's mic cancels echo, but hearing doesn't know it")
+	}
 }
 
 // failsWith makes the call name, which must fail with the word key.

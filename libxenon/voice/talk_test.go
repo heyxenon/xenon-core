@@ -82,8 +82,10 @@ func waitFor(t *testing.T, what string, done func() bool) {
 }
 
 // waits are the settings these tests count on: a turn is over after a
-// second, or 8 s for an open line, and a reply's first words are spoken early.
-var waits = Config{TurnOverSeconds: 1, LineOpenSeconds: 8, BehindSeconds: 0.1, EarlyClauseLetters: 12, EarlyWords: 8}
+// second, or 8 s for an open line, a reply's first words are spoken early,
+// and two words cut in unless 70% of them are xenon's from the last 4 s.
+var waits = Config{TurnOverSeconds: 1, LineOpenSeconds: 8, BehindSeconds: 0.1, EarlyClauseLetters: 12, EarlyWords: 8,
+	CutInWords: 2, OwnWordsPercent: 70, OwnWordsSeconds: 4}
 
 func newTalk(a *app) *Talk {
 	return &Talk{Ask: a.ask, Stop: a.stop, Tell: a.tell, Speech: a.Speech, Played: a.Played, Config: waits}
@@ -123,7 +125,7 @@ func TestTalkStops(t *testing.T) {
 
 // The reply is spoken in the device voice as it is written, without its
 // thoughts or markdown: first sentence by sentence while hearing waits, and
-// talk hears again once the person has heard it all.
+// a mic that doesn't cancel echo hears again once the person has heard it all.
 func TestTalkSpeaks(t *testing.T) {
 	a := &app{}
 	talk := newTalk(a)
@@ -137,13 +139,13 @@ func TestTalkSpeaks(t *testing.T) {
 	if spoken := a.told("speak"); strings.Join(spoken, " ") != strings.Join(want, " ") {
 		t.Fatalf("spoke %q, want %q", spoken, want)
 	}
-	if talk.Listens() {
+	if talk.Listens(false) {
 		t.Fatal("talk listens while xenon speaks")
 	}
 	a.mu.Lock()
 	a.played = int64(len("Sure.The weather in Paris is sunny and warm today.Tomorrow brings"))
 	a.mu.Unlock()
-	if !talk.Listens() {
+	if !talk.Listens(false) {
 		t.Fatal("talk doesn't listen once the reply was heard")
 	}
 }
@@ -158,8 +160,8 @@ func TestTalkHushes(t *testing.T) {
 	talk.Hush()
 	talk.Told("step", []byte(`{"chat":"c1","parts":[{"text":". Three."}]}`))
 	talk.Told("turn", []byte(`{"chat":"c1","state":"done"}`))
-	if spoken := a.told("speak"); len(spoken) != 1 || !talk.Listens() {
-		t.Fatalf("spoke %q, and listens: %v", spoken, talk.Listens())
+	if spoken := a.told("speak"); len(spoken) != 1 || !talk.Listens(false) {
+		t.Fatalf("spoke %q, and listens: %v", spoken, talk.Listens(false))
 	}
 }
 
@@ -191,11 +193,18 @@ func TestTalkNaturalVoice(t *testing.T) {
 	if spoken, want := a.told("speak"), []string{`{"text":"Sure."}`, `{"text":"Hello there."}`}; strings.Join(spoken, " ") != strings.Join(want, " ") {
 		t.Fatalf("the device voice spoke %q, want %q", spoken, want)
 	}
-	if talk.Listens() {
-		t.Fatal("talk listens while the natural voice speaks")
+	if !speaking(talk) {
+		t.Fatal("the natural voice's sound isn't waited for")
 	}
 	a.playedAll(int64(len("Sure.Hello there.")))
-	waitFor(t, "talk to listen once the natural voice was heard", talk.Listens)
+	waitFor(t, "the natural voice to be heard", func() bool { return !speaking(talk) })
+}
+
+// speaking says whether the person is still hearing what xenon said.
+func speaking(talk *Talk) bool {
+	talk.mu.Lock()
+	defer talk.mu.Unlock()
+	return talk.speaking()
 }
 
 // If the natural voice fails, the device voice says the piece, and the rest.
@@ -215,5 +224,70 @@ func TestTalkNaturalVoiceFails(t *testing.T) {
 	talk.Told("turn", []byte(`{"chat":"c1","state":"done"}`))
 	if spoken, want := a.told("speak"), []string{`{"text":"Sure."}`, `{"text":"Hello there."}`}; strings.Join(spoken, " ") != strings.Join(want, " ") || a.speech != 0 {
 		t.Fatalf("the device voice spoke %q, want %q; the natural voice %d samples", spoken, want, a.speech)
+	}
+}
+
+// The reply is spoken as it is written; xenon's own words heard back don't
+// stop it, two words of the person's do, and their next ask stops the reply
+// and tells the model what they missed: the rest of what was said, and of
+// what was still being written.
+func TestTalkCutIn(t *testing.T) {
+	a := &app{}
+	talk := newTalk(a)
+	talk.Set("c1", true)
+	talk.Told("turn", []byte(`{"chat":"c1","state":"running"}`))
+	talk.Told("step", []byte(`{"chat":"c1","parts":[{"text":"thinking","thought":true},{"text":"Sure. The weather in Paris is sunny and warm today. "}]}`))
+	talk.Told("step", []byte(`{"chat":"c1","parts":[{"text":"Tomorrow brings rain."}]}`))
+	if spoken := a.told("speak"); len(spoken) != 3 || spoken[0] != `{"text":"Sure."}` {
+		t.Fatalf("spoke %q", spoken)
+	}
+	talk.Heard(Heard{Words: "the weather in paris is"})
+	if hushes := a.told("hush"); len(hushes) != 0 {
+		t.Fatal("xenon's own words heard back stopped it")
+	}
+	a.mu.Lock()
+	a.played = int64(len("Sure. The weather")) // the device voice is that far along
+	a.mu.Unlock()
+	talk.Heard(Heard{Words: "hold on"})
+	if hushes := a.told("hush"); len(hushes) != 1 {
+		t.Fatal("two of the person's words didn't stop xenon")
+	}
+	talk.Told("step", []byte(`{"chat":"c1","parts":[{"text":" And **wind**."}]}`))
+	talk.Heard(Heard{Words: "hold on what about Rome", Done: true})
+	waitFor(t, "the ask", func() bool { return len(a.asks()) > 0 })
+	want := "c1: (I stopped you before I heard: \"in Paris is sunny and warm today. Tomorrow brings rain. And wind.\")\n\nhold on what about Rome"
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.asked[0] != want || a.stops != 1 {
+		t.Fatalf("asked %q after %d stops, want %q after 1", a.asked[0], a.stops, want)
+	}
+}
+
+// A mic that cancels echo hears the person over xenon's voice. One that
+// doesn't is deaf while the device voice, or its echo just after, may be
+// heard, but hears over the natural voice, whose own words Turn tells apart.
+func TestTalkListensOverItsVoice(t *testing.T) {
+	tts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(make([]byte, 4*SpeechRate/10))
+	}))
+	defer tts.Close()
+	a := &app{}
+	talk := newTalk(a)
+	talk.Config.EchoTailSeconds = 0.2
+	talk.Set("c1", true)
+	talk.Told("turn", []byte(`{"chat":"c1","state":"running"}`))
+	talk.Told("step", []byte(`{"chat":"c1","parts":[{"text":"Sure. "}]}`))
+	if !talk.Listens(true) || talk.Listens(false) {
+		t.Fatal("over the device voice, only a mic that cancels echo listens")
+	}
+	a.playedAll(int64(len("Sure.")))
+	if talk.Listens(false) {
+		t.Fatal("a mic that doesn't cancel echo listens before the echo ends")
+	}
+	waitFor(t, "the echo to end", func() bool { return talk.Listens(false) })
+	talk.SetVoice(to(tts))
+	talk.Told("step", []byte(`{"chat":"c1","parts":[{"text":"Hello there. "}]}`))
+	if !speaking(talk) || !talk.Listens(false) {
+		t.Fatal("over the natural voice, a mic that doesn't cancel echo doesn't listen")
 	}
 }

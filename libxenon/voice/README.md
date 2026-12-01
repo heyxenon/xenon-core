@@ -2,8 +2,8 @@
 
 Talk to xenon out loud, on the device. You tap the mic and talk; xenon asks your words in the chat as
 if you had typed them and speaks the reply as it is written, in a natural voice once it is ready and
-the device's own voice until then. Hearing runs on sherpa-onnx, the natural voice on a second
-`llama-server`. Nothing leaves the device.
+the device's own voice until then. Talk over it and it stops to listen. Hearing runs on sherpa-onnx,
+the natural voice on a second `llama-server`. Nothing leaves the device.
 
 ## What it does
 
@@ -13,6 +13,7 @@ the device's own voice until then. Hearing runs on sherpa-onnx, the natural voic
 | [Hearing your turn](#hearing-your-turn) | Your words show as you say them; it knows when you're done | `ears.go`, `turn.go` |
 | [Talk mode](#talk-mode) | Your turn is asked in the chat, as if you had typed it | `talk.go` |
 | [Speaking](#speaking) | The reply is spoken while it is still being written, in a natural voice | `spoken.go`, `reply.go`, `speak.go` |
+| [Cutting in](#cutting-in) | Talk over it to stop it; it doesn't hear itself | `turn.go`, `talk.go`, `reply.go` |
 
 ## How it fits together
 
@@ -40,19 +41,21 @@ Who does what:
  │ mic  16 kHz              │ ───────────▶ │ ears    voice detection,       │
  │ speaker 24 kHz           │   Played     │         speech to text         │
  │ device voice             │ ◀─────────── │ turn    when your turn is over │
- │ mic button, heard line   │   Speech     │ talk    ask in the chat, speak │◀─▶ chats, as typing does
+ │ mic button, heard line   │   Speech     │ talk    ask, speak, cut-in     │◀─▶ chats, as typing does
  └──────────────────────────┘   events     └───────────────────────────────┘
                                                            │ POST /tts
                                                            ▼
                                            voice.sock: Pocket on its own llama-server
   desktop apps (Windows, Linux) have no sound code: Go opens their mic and speaker
-  (internal/desktop/audio.go); until the natural voice is ready they show the reply without speaking it
+  (internal/desktop/audio.go), with no echo cancelling; until the natural voice is ready they show the
+  reply without speaking it
 ```
 
 The apps own the mic, the speaker and the screen. Go owns every decision.
 
 | From the app | |
 |---|---|
+| `hearing` | `cancelsEcho: true`: the app's mic cancels the echo of xenon's voice |
 | `talk` | The mic button: talk in this chat, or stop |
 | `stop` | The chat's Stop button also hushes xenon |
 | `hear_file` | Hear a `.wav` or `.f32` as if from the mic, at its pace |
@@ -81,6 +84,7 @@ The apps own the mic, the speaker and the screen. Go owns every decision.
     │                                                                      │
     │                                                                      ▼
     │                                                         reply spoken as it is written
+    │                                                          (you can cut in at any time)
     │                                                                      │ all of it heard
     │                                                                      ▼
     └──── mic button again ("talk" off, "hush") ◀──────────── listening for your next turn
@@ -157,15 +161,43 @@ Files: `talk.go`.
 - **Until Pocket is ready, and if it stops or fails,** the device's own voice speaks (the `speak`
   event: Android TextToSpeech, AVSpeechSynthesizer). The switch to Pocket waits until you have heard
   all the device voice said, so it never cuts it off. The iPhone always uses its own voice for now.
-- **While xenon speaks, talk doesn't listen:** the mic would hear its voice as yours. `Played` says how
-  much you have heard; once you have heard it all, talk listens again.
-- **Hushed** by "stop" said out loud, the Stop button, or turning talk off: what is said stops at once,
-  and the rest of the reply isn't spoken.
+- **`Played` says how much you have heard;** xenon is speaking until you have heard it all.
+- **Hushed** by cutting in, "stop" said out loud, the Stop button, or turning talk off: what is said
+  stops at once, and the rest of the reply isn't spoken.
 - **Windows and Linux** have no device voice: Go plays Pocket on their speaker, and until it is ready
   what `speak` would say counts as heard at once.
 
 Files: `spoken.go` (the reply cut into pieces), `reply.go` (speaking the reply in either voice,
 hushing), `speak.go` (Pocket's streamed `/tts`), `internal/desktop/audio.go` (the desktop speaker).
+
+## Cutting in
+
+```
+ xenon says:      "Sure. The weather in Paris is sunny and warm today. Tomorrow brings rain."
+                                    ▲ Played: heard up to here
+ you, over it:    "hold on" ─▶ two words, not xenon's own ─▶ "hush"
+ your turn:       "hold on, what about Rome?" ─▶ the reply's turn stopped, then asked as
+                  (I stopped you before I heard: "in Paris is sunny and warm today. Tomorrow brings rain. <the rest written>")
+
+                  hold on, what about Rome?
+```
+
+- **Two words while xenon speaks** that aren't its own words cut it off (`hush`). The reply they cut
+  off, if it is still being written, is stopped first, so your ask is answered now.
+- **Own words:** a line is xenon's own echo if at least 70% of its words were spoken by xenon in the
+  last 4 s; it is dropped. For its echo, xenon counts as speaking until 350 ms after its voice stops.
+- **What you missed:** `Played` says how much was actually heard. The unheard rest of what was said,
+  from the word being said, and of the reply still being written goes with your next ask, so the model
+  knows what you missed.
+- **Echo cancelling:** the app says whether its mic cancels echo (`hearing`). One that does hears you
+  over xenon's voice. One that doesn't pauses hearing while the device's own voice, or its echo, may be
+  heard; over the natural voice, own words are enough. Android opens the mic through the call echo
+  canceller while talking and plays xenon's voice as a call, so the canceller hears it; Apple turns on
+  voice processing and plays both voices through the same audio engine. The desktops' mic, Go's own,
+  doesn't cancel echo.
+
+Files: `turn.go` (own words, cut-in, what was missed), `talk.go` (cut-in, the missed told with the next
+ask), `reply.go` (what was heard, the echo), `bind/voice.go` (the `hearing` call).
 
 ---
 
@@ -189,6 +221,10 @@ xenon.jsonc's `voice`, read into `Config` (`config.go`).
 | `fileQuietSeconds` | 1.5 | then this much quiet, more than `turnOverSeconds`, so the recording's turn ends |
 | `earlyClauseLetters` | 12 | while xenon is quiet, a first clause at least this long is spoken before its sentence ends, so you hear the reply sooner; a shorter one ("Well,") is too short to stand alone |
 | `earlyWords` | 8 | or the first this many words, if they come first, for a reply with no early comma |
+| `cutInWords` | 2 | the words, heard over xenon's voice and not its own, that cut it off: one is too often a stray sound; a finished line of one word still cuts in |
+| `ownWordsPercent` | 70 | speech to text hears xenon's echo with some words wrong, so most of a line's words, not all, make it xenon's own |
+| `ownWordsSeconds` | 4 | its echo comes back well within this; words older than this, said back, are the person's |
+| `echoTailSeconds` | 0.35 | a room's echo of xenon's voice dies down within this after it stops |
 
 `vad`, Silero VAD v5 as sherpa-onnx runs it:
 
@@ -227,23 +263,25 @@ long it may take to load, come from `thinking.local` (`thinking/local/README.md#
 
 | File | Feature | What it does |
 |---|---|---|
-| `bind/voice.go` | all | The door: the calls, the mic queue, getting ready, starting Pocket |
+| `bind/voice.go` | all | The door: the calls, the mic queue, getting ready, starting Pocket, whether the mic cancels echo |
 | `download.go` | Getting ready | The pinned model files, and downloading them |
 | `sherpa.go` | Getting ready | sherpa-onnx's C API, opened at run time |
 | `ears.go` | Hearing | 30 s of sound; voice detection and speech to text |
-| `turn.go` | Hearing | When the turn is over; stop words |
-| `talk.go` | Talk mode | Ask in the chat, or stop it; not while xenon speaks |
+| `turn.go` | Hearing, cutting in | When the turn is over; stop words; own words, cut-in, what was missed |
+| `talk.go` | Talk mode, cutting in | Ask in the chat, or stop it; cut-in; whether hearing listens over xenon's voice |
 | `spoken.go` | Speaking | The reply cut into pieces to speak |
-| `reply.go` | Speaking | Speak the reply in the natural voice once it is ready, the device's own voice until then; hush |
+| `reply.go` | Speaking, cutting in | Speak the reply in the natural voice once it is ready, the device's own voice until then; hush; what was heard of it, and its echo |
 | `speak.go` | Speaking | Pocket's streamed `/tts` |
-| `config.go` | all | xenon.jsonc's `voice`: the models, how hearing hears, how soon a reply is spoken, the natural voice |
+| `config.go` | all | xenon.jsonc's `voice`: the models, how hearing hears, how soon a reply is spoken, the natural voice, cutting in |
 | `internal/desktop/audio.go` | all, desktop | The desktop mic and speaker (malgo) |
 | `internal/sound` | all | Reading a recording; the apps' float32 samples, both ways |
 | `internal/libs` | Getting ready | Where an app ships a shared library |
 
 ## Tests
 
-No sound is played: speakers are fakes and mics are files. Tests that need the models skip unless `XENON_VOICE` (the
+No sound is played: speakers are fakes and mics are files. Cutting in is tested on words and a fake
+speaker's `Played`: xenon's own words heard back, the person's two words, what they missed, and when a
+mic without echo cancelling listens. Tests that need the models skip unless `XENON_VOICE` (the
 models) and `XENON_VOICE_LIBS` (ONNX Runtime, sherpa-onnx) are set. With `XENON_CLIPS` (recorded asks
 and their words) they log the word error rate and how soon each line is ready. Pocket on a real
 llama-server logs its first sound and speed, never played (`go test -tags real -run TestPocket` with

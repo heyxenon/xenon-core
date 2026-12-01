@@ -44,17 +44,17 @@ func TestTurnWaitsForYouToFinish(t *testing.T) {
 	}{
 		{"nothing heard, nothing to send", func(*Turn) {}, []over{{0, "", 0}}},
 		{"a pause under a second joins two halves into one turn", func(tn *Turn) {
-			tn.Heard("what is the capital", at(0))
-			tn.Hearing("of", at(800))
-			tn.Heard("of France", at(1600))
+			tn.Heard("what is the capital", false, at(0))
+			tn.Hearing("of", false, at(800))
+			tn.Heard("of France", false, at(1600))
 		}, []over{{2500, "", 100 * time.Millisecond}, {2600, "what is the capital of France", 0}, {2700, "", 0}}},
 		{"an open line holds the turn up to eight seconds", func(tn *Turn) {
-			tn.Heard("open the", at(0))
-			tn.Hearing("weather", at(100))
+			tn.Heard("open the", false, at(0))
+			tn.Hearing("weather", false, at(100))
 		}, []over{{8099, "", time.Millisecond}, {8100, "open the", 0}}},
 		{"an empty line starts the second again", func(tn *Turn) {
-			tn.Heard("hi there", at(0))
-			tn.Heard("", at(900))
+			tn.Heard("hi there", false, at(0))
+			tn.Heard("", false, at(900))
 		}, []over{{1500, "", 400 * time.Millisecond}, {1900, "hi there", 0}}},
 	} {
 		tn := NewTurn(waits)
@@ -67,6 +67,66 @@ func TestTurnWaitsForYouToFinish(t *testing.T) {
 	}
 }
 
+func TestCutIn(t *testing.T) {
+	story := "Once upon a time there was a fox who lived by the river."
+	for _, c := range []struct {
+		name     string
+		heard    string
+		open     bool
+		speaking bool
+		ms       int
+		cut      bool
+		held     string
+	}{
+		{"two words of the person stop xenon", "tell me a joke instead", true, true, 500, true, ""},
+		{"one word on an open line does not", "tell", true, true, 500, false, ""},
+		{"nothing to stop while quiet", "tell me a joke", true, false, 500, false, ""},
+		{"xenon's own words heard back do not", "upon a time there was", true, true, 500, false, ""},
+		{"seven in ten of its own words still count as its own", "once upon a time there was a cat dog cow", true, true, 500, false, ""},
+		{"six in ten do not", "once upon a time there was cat dog cow pig", true, true, 500, true, ""},
+		{"a finished line of one word stops xenon", "wait", false, true, 500, true, "wait"},
+		{"a finished line of its own words is dropped", "a fox by the river", false, true, 500, false, ""},
+		{"its own words four seconds on are still its own", "a fox by the river", false, false, 4000, false, ""},
+		{"after that they are the person's", "a fox by the river", false, false, 4001, false, "a fox by the river"},
+	} {
+		tn := NewTurn(waits)
+		tn.Spoke(story, at(0))
+		var cut bool
+		if c.open {
+			cut = tn.Hearing(c.heard, c.speaking, at(c.ms))
+		} else {
+			cut = tn.Heard(c.heard, c.speaking, at(c.ms))
+		}
+		if cut != c.cut {
+			t.Errorf("%s: cut = %v", c.name, cut)
+		}
+		if c.open {
+			tn.Heard("", false, at(c.ms))
+		}
+		if got := tn.Said(); got != c.held {
+			t.Errorf("%s: held %q, want %q", c.name, got, c.held)
+		}
+	}
+}
+
+// Pieces said one after the other are words apart, not run together.
+func TestOwnWordsAcrossPieces(t *testing.T) {
+	tn := NewTurn(waits)
+	tn.Spoke("Hello there", at(0))
+	tn.Spoke("How are you?", at(100))
+	if tn.Hearing("there how", true, at(200)) {
+		t.Fatal("xenon's own words across two pieces cut it off")
+	}
+}
+
+func TestOwnWordsWhileALongReplyIsSpoken(t *testing.T) {
+	tn := NewTurn(waits)
+	tn.Spoke("Here is the whole recipe for bread.", at(0))
+	if tn.Hearing("the whole recipe", true, at(10000)) {
+		t.Fatal("its own words cut it off while it was still speaking them")
+	}
+}
+
 func TestStops(t *testing.T) {
 	for said, want := range map[string]bool{
 		"stop": true, "Stop.": true, "  never mind  ": true, "Cancel that!": true, "Hold on, ": true, "That's enough": true,
@@ -75,5 +135,14 @@ func TestStops(t *testing.T) {
 		if got := Stops(said); got != want {
 			t.Errorf("Stops(%q) = %v, want %v", said, got, want)
 		}
+	}
+}
+
+func TestMissedComesFirst(t *testing.T) {
+	if got := Missed(" the rest ", "Go on"); got != "(I stopped you before I heard: \"the rest\")\n\nGo on" {
+		t.Fatalf("missed: %q", got)
+	}
+	if got := Missed(" ", "Go on"); got != "Go on" {
+		t.Fatalf("nothing missed: %q", got)
 	}
 }

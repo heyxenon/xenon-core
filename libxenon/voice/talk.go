@@ -12,7 +12,8 @@ import (
 // Talk is talk mode in one chat: it hears the person's turn out, asks it in
 // the chat as typing does, and speaks the reply as it is written (reply.go):
 // in the natural voice once it is ready, and the device's own voice until
-// then.
+// then. The person cuts in by talking over it, and their next ask is told
+// what they missed.
 type Talk struct {
 	Ask    func(chat, text string) error // asks text in chat, as the composer's send does
 	Stop   func(chat string)             // stops chat's turn, as its Stop button does
@@ -22,13 +23,17 @@ type Talk struct {
 	Behind func() bool                   // sound has come that hearing hasn't heard yet
 	Config Config
 
-	mu    sync.Mutex
-	chat  string // talk is on in it; "" while off
-	turn  Turn
-	over  *time.Timer // ends the turn once the person has finished
-	aloud bool        // the reply being written is spoken
-	reply string      // what is written of it and not yet spoken
-	said  int64       // handed to the app since the last "hush", as Played counts it
+	mu        sync.Mutex
+	chat      string // talk is on in it; "" while off
+	turn      Turn
+	over      *time.Timer // ends the turn once the person has finished
+	writing   bool        // a reply in the chat is being written
+	aloud     bool        // the reply being written is spoken
+	reply     string      // what is written of it and not yet spoken
+	cutOff    bool        // the person cut the reply off: the rest of it is what they missed
+	missed    string      // what the person didn't hear of what was said, told with their next ask
+	said      []said      // pieces handed to the app since the last "hush"
+	quietFrom time.Time   // when xenon's voice, and its echo, end or ended
 
 	voice  *http.Client       // the natural voice it speaks in; nil: the device voice
 	next   *http.Client       // the natural voice, once ready, until the device voice is heard out
@@ -68,9 +73,10 @@ func (t *Talk) off() {
 	if t.chat == "" {
 		return
 	}
-	t.hush()
+	t.hush(false)
 	t.Tell("talk", map[string]any{"chat": t.chat, "on": false})
 	t.chat, t.turn = "", Turn{}
+	t.writing, t.reply, t.cutOff, t.missed = false, "", false, ""
 	if t.over != nil {
 		t.over.Stop()
 	}
@@ -83,26 +89,33 @@ func (t *Talk) On() string {
 	return t.chat
 }
 
-// Listens says whether hearing listens now: while talk is on, but not while
-// xenon speaks, as the mic would hear its voice as the person's.
-func (t *Talk) Listens() bool {
+// Listens says whether hearing listens now: while talk is on. A mic that
+// doesn't cancel echo is deaf while the device voice, or its echo, may be
+// heard; the natural voice's own words are told apart by Turn.
+func (t *Talk) Listens(cancelsEcho bool) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.chat != "" && !t.speaking()
+	return t.chat != "" && (cancelsEcho || t.voice != nil || !t.echoing())
 }
 
-// Heard takes a line speech to text heard, Done once it is finished; the
-// turn is asked once the person has finished.
+// Heard takes a line speech to text heard, Done once it is finished. Words
+// that cut in stop xenon, and the turn is asked once the person has
+// finished.
 func (t *Talk) Heard(h Heard) {
 	t.mu.Lock()
 	if t.chat == "" {
 		t.mu.Unlock()
 		return
 	}
+	now, speaking := time.Now(), t.echoing()
+	var cut bool
 	if h.Done {
-		t.turn.Heard(h.Words, time.Now())
+		cut = t.turn.Heard(h.Words, speaking, now)
 	} else {
-		t.turn.Hearing(h.Words, time.Now())
+		cut = t.turn.Hearing(h.Words, speaking, now)
+	}
+	if cut {
+		t.hush(true)
 	}
 	t.mu.Unlock()
 	t.end()
@@ -125,16 +138,35 @@ func (t *Talk) end() {
 			t.over.Reset(left)
 		}
 	}
-	chat := t.chat
+	chat, stopFirst := t.chat, t.writing && t.cutOff
+	ask = strings.TrimSpace(ask)
+	stops := Stops(ask)
+	if ask != "" && !stops {
+		ask = t.prompt(ask)
+	}
 	t.mu.Unlock()
-	switch ask = strings.TrimSpace(ask); {
+	switch {
 	case ask == "" || chat == "":
-	case Stops(ask):
+	case stops:
 		t.Hush()
 		t.Stop(chat)
 	default:
+		if stopFirst {
+			t.Stop(chat) // the reply they cut off, so their ask is answered now
+		}
 		if err := t.Ask(chat, ask); err != nil {
 			t.Tell("talk", map[string]any{"chat": chat, "on": true, "why": err.Error()})
 		}
 	}
+}
+
+// prompt is the person's ask as it is asked, told what they missed of
+// what xenon said and of a reply they cut off. t.mu is held.
+func (t *Talk) prompt(ask string) string {
+	missed := t.missed
+	if t.cutOff {
+		missed += " " + Speakable(t.reply)
+	}
+	t.missed, t.cutOff, t.reply = "", false, ""
+	return Missed(missed, ask)
 }

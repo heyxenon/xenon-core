@@ -24,13 +24,14 @@ type hearing struct {
 
 	pending []float32 // sound that came while hearing got ready
 
-	mu      sync.Mutex
-	ears    *voice.Ears // nil until open
-	opening bool
-	failed  bool   // hearing didn't open: not tried again until a call asks for it
-	fresh   bool   // the mic was closed and opened again: start over
-	playing bool   // hear_file plays a recording: the mic's sound is not heard
-	micOff  func() // closes the mic Go opened itself, on desktops
+	mu          sync.Mutex
+	ears        *voice.Ears // nil until open
+	opening     bool
+	failed      bool   // hearing didn't open: not tried again until a call asks for it
+	fresh       bool   // the mic was closed and opened again: start over
+	playing     bool   // hear_file plays a recording: the mic's sound is not heard
+	cancelsEcho bool   // the app's mic cancels the echo of xenon's voice; Go's own, on desktops, doesn't
+	micOff      func() // closes the mic Go opened itself, on desktops
 }
 
 func newHearing(x *Xenon) *hearing {
@@ -62,6 +63,13 @@ func (h *hearing) push(pcm []float32) {
 // voiceCall is the voice call named name, or nil if there's none.
 func voiceCall(name string, h *hearing) func(args string) (string, error) {
 	switch name {
+	case "hearing": // {"cancelsEcho":true}: the app's mic cancels the echo of xenon's voice
+		return with(func(a struct{ CancelsEcho bool }) error {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.cancelsEcho = a.CancelsEcho
+			return nil
+		})
 	case "talk": // {"chat":"…","on":true}, the mic button; chat "" starts one, which the event "talk" names
 		return with(func(a struct {
 			Chat string
@@ -136,10 +144,10 @@ func (h *hearing) behind() bool { return h.busy.Load() || len(h.frames) > 0 }
 
 func (h *hearing) hear(pcm []float32) {
 	h.mu.Lock()
-	ears, fresh := h.ears, h.fresh
+	ears, fresh, cancelsEcho := h.ears, h.fresh, h.cancelsEcho
 	h.fresh = false
 	h.mu.Unlock()
-	if !h.talk.Listens() {
+	if !h.talk.Listens(cancelsEcho) {
 		h.pending = nil
 		return
 	}

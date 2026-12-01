@@ -62,6 +62,10 @@
     "fileQuietSeconds": 1.5, // and this much quiet after it, to end the turn
     "earlyClauseLetters": 12, // while xenon is quiet, a reply's first clause this long is spoken early
     "earlyWords": 8, // and so are its first words, this many, if they come first
+    "cutInWords": 2, // the person's words, heard over xenon's voice, that stop it
+    "ownWordsPercent": 70, // a line heard with this much of xenon's words is its own echo
+    "ownWordsSeconds": 4, // xenon's words count as its own this long after it said them
+    "echoTailSeconds": 0.35, // xenon's echo may be heard this long after its voice stops
     // Silero VAD tells speech from quiet.
     "vad": {
       "threads": 1,
