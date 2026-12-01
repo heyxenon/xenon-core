@@ -18,7 +18,7 @@ Node
 ├─ Serve(routes) on the peer port (8790), inside the network only
 │  ├─ another network's device ───────────────► 403   (WhoIs, in case the server's rules are ever wrong)
 │  ├─ GET /link ──────────────────────────────► this package's Routes (serve.go)
-│  └─ the other packages' Routes ─────────────► /press/ /pair/ /forget/ /screen /chats /mcp
+│  └─ the other packages' Routes ─────────────► /press/ /screen /chats /mcp
 ├─ OnRemoved: the server stops accepting it ──► Forget the keys ──► "removed" ──► the app joins again
 ├─ Remove(device): cmd/xenon-join deletes another device of this network, which then hears "removed"
 └─ Close (keys kept) · SignOut (the server drops the keys) · Forget (keys gone)
@@ -75,7 +75,6 @@ What stays HTTP, because it asks and waits for an answer, or carries a lot:
 | `POST /chats/pull` | a device leaving waits for each other device to copy its chats, or why not |
 | `POST /chats/{chat}/messages`, `POST /chats/{chat}/stop`, `DELETE /chats/{chat}/queue/{message}` | the device running the chat answers yes or why not |
 | `POST /screen` | a WebRTC offer, answered by the device that shares |
-| `POST /pair/{target}`, `POST /forget/{target}` | waits for the person on both devices |
 | `GET /press/{target}` | its own WebSocket, to a device or through its buddy |
 | `/mcp` | the model's tools, in MCP's own protocol |
 
