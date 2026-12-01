@@ -38,6 +38,12 @@ type Text struct {
 	Prompt string    `json:"prompt,omitempty"` // what the model does each time, in the person's words
 }
 
+// OnlySchedules reports whether t is set off only by schedules, so it can
+// run on any device that keeps time.
+func (t Text) OnlySchedules() bool {
+	return len(t.When) > 0 && !slices.ContainsFunc(t.When, func(trigger Trigger) bool { return trigger.At == "" })
+}
+
 // hears reports whether e sets plugin off.
 func (plugin Plugin) hears(e Event) bool {
 	return slices.ContainsFunc(plugin.When, func(t Trigger) bool { return t.hears(e) })
@@ -47,6 +53,7 @@ func (plugin Plugin) hears(e Event) bool {
 type Plugin struct {
 	Text
 	On      bool      `json:"on"`
+	OnSince time.Time `json:"onSince,omitzero"` // when it was last turned on
 	Ran     time.Time `json:"ran,omitzero"`
 	Problem string    `json:"problem,omitempty"` // why its last run failed
 }
@@ -72,10 +79,16 @@ type Plugins struct {
 	// notice there.
 	Call func(ctx context.Context, device, method, path string, in, out any) error
 
-	mu      sync.Mutex         // one change to the files at a time
-	live    sync.Mutex         // guards what follows
-	running map[string]bool    // by name, the plugins running now
-	waiting map[string]trigger // by name, the person's latest answer to a running plugin, which runs next
+	mu       sync.Mutex           // one change to the files at a time
+	live     sync.Mutex           // guards what follows
+	running  map[string]bool      // by name, the plugins running now
+	waiting  map[string]trigger   // by name, the person's latest answer to a running plugin, which runs next
+	tools    map[string][]string  // by name, the tools each run under way used, in the order it first used them
+	looked   time.Time            // when Due last looked for schedules
+	next     time.Time            // when the app was last told the next schedule comes
+	toldNext bool                 // whether the app was told it yet
+	asked    map[string]time.Time // by plugin, when its code last had the model think with xenon.ask
+	drafts   map[string]draft     // by their notices' IDs, the replies waiting for Send
 
 	power   power // the power as the app last told it
 	notices seen  // the notices heard, so one told again sets nothing off
@@ -84,7 +97,7 @@ type Plugins struct {
 
 // List lists the plugins by title.
 func (p *Plugins) List() ([]Plugin, error) {
-	files, err := filepath.Glob(filepath.Join(p.Dir, "*.json"))
+	files, err := filepath.Glob(filepath.Join(p.Dir, "*", "plugin.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +129,7 @@ func (p *Plugins) Write(t Text) error {
 	if err != nil {
 		return err
 	}
-	p.changed()
+	p.Changed()
 	return nil
 }
 
@@ -135,19 +148,24 @@ func (p *Plugins) Get(name string) (Plugin, error) {
 
 // SetOn turns a plugin on or off.
 func (p *Plugins) SetOn(name string, on bool) error {
-	return p.change(name, func(plugin *Plugin) { plugin.On = on })
+	return p.change(name, func(plugin *Plugin) {
+		if on && !plugin.On {
+			plugin.OnSince = time.Now()
+		}
+		plugin.On = on
+	})
 }
 
-// Remove removes a plugin, and what it keeps.
+// Remove removes a plugin, with what it stored and its runs.
 func (p *Plugins) Remove(name string) error {
 	file, err := p.file(name)
 	if err != nil {
 		return err
 	}
 	p.mu.Lock()
-	err = os.Remove(file)
+	_, err = os.Stat(file)
 	if err == nil {
-		err = os.RemoveAll(p.storageFile(name))
+		err = os.RemoveAll(filepath.Dir(file))
 	}
 	p.mu.Unlock()
 	if errors.Is(err, os.ErrNotExist) {
@@ -156,7 +174,7 @@ func (p *Plugins) Remove(name string) error {
 	if err != nil {
 		return err
 	}
-	p.changed()
+	p.Changed()
 	return nil
 }
 
@@ -165,7 +183,7 @@ func (p *Plugins) change(name string, edit func(*Plugin)) error {
 	if err := p.edit(name, edit); err != nil {
 		return err
 	}
-	p.changed()
+	p.Changed()
 	return nil
 }
 
@@ -188,11 +206,13 @@ func (p *Plugins) edit(name string, edit func(*Plugin)) error {
 	return err
 }
 
-// changed tells the app the plugins now.
-func (p *Plugins) changed() {
+// Changed tells the app the plugins now, as after each change here, or one
+// on another device that this one asked for, and when the next is due.
+func (p *Plugins) Changed() {
 	list, err := p.List()
 	if err == nil {
 		p.Tell("plugins", list)
+		p.tellNext(list, time.Now().In(p.Zone))
 	}
 }
 
@@ -210,13 +230,19 @@ func (p *Plugins) here() string {
 	return p.Self()
 }
 
-// file is where the plugin called name is kept. A name that breaks
-// nameRule names no plugin, so it never reaches outside Dir.
+// IsHere reports whether device names this device: "", or its own name.
+func (p *Plugins) IsHere(device string) bool {
+	return device == "" || device == p.here()
+}
+
+// file is where the plugin called name is kept, in a folder of its own with
+// what it stores and its runs. A name that breaks nameRule names no plugin,
+// so it never reaches outside Dir.
 func (p *Plugins) file(name string) (string, error) {
 	if !nameRule.MatchString(name) {
 		return "", noPlugin(name)
 	}
-	return filepath.Join(p.Dir, name+".json"), nil
+	return filepath.Join(p.Dir, name, "plugin.json"), nil
 }
 
 func read(file string) (Plugin, error) {
