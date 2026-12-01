@@ -1,0 +1,191 @@
+package voice
+
+/*
+#cgo CFLAGS: -I${SRCDIR}/../third_party/sherpa-onnx
+#cgo linux LDFLAGS: -ldl
+#include <stdlib.h>
+#include <string.h>
+#include "c-api.h"
+#ifdef _WIN32
+#include <windows.h>
+static void *openLib(const char *path) { return (void *)LoadLibraryA(path); }
+static void *symbol(void *lib, const char *name) { return (void *)GetProcAddress((HMODULE)lib, name); }
+#else
+#include <dlfcn.h>
+static void *openLib(const char *path) { return dlopen(path, RTLD_NOW | RTLD_GLOBAL); }
+static void *symbol(void *lib, const char *name) { return dlsym(lib, name); }
+#endif
+
+#define SHERPA(X) \
+	X(SherpaOnnxCreateVoiceActivityDetector) X(SherpaOnnxDestroyVoiceActivityDetector) \
+	X(SherpaOnnxVoiceActivityDetectorAcceptWaveform) X(SherpaOnnxVoiceActivityDetectorEmpty) \
+	X(SherpaOnnxVoiceActivityDetectorDetected) X(SherpaOnnxVoiceActivityDetectorFront) \
+	X(SherpaOnnxVoiceActivityDetectorPop) X(SherpaOnnxDestroySpeechSegment) X(SherpaOnnxVoiceActivityDetectorReset) \
+	X(SherpaOnnxCreateOfflineRecognizer) X(SherpaOnnxDestroyOfflineRecognizer) \
+	X(SherpaOnnxCreateOfflineStream) X(SherpaOnnxDestroyOfflineStream) X(SherpaOnnxAcceptWaveformOffline) \
+	X(SherpaOnnxDecodeOfflineStream) X(SherpaOnnxGetOfflineStreamResult) X(SherpaOnnxDestroyOfflineRecognizerResult)
+
+#define POINTER(f) static __typeof__(&f) p_##f;
+SHERPA(POINTER)
+#define FIND(f) if (!(p_##f = (__typeof__(&f))symbol(lib, #f))) return #f;
+
+static const char *openSherpa(const char *path) {
+	void *lib = openLib(path);
+	if (!lib) return "the library";
+	SHERPA(FIND)
+	return NULL;
+}
+
+typedef const SherpaOnnxVoiceActivityDetector *VAD;
+typedef const SherpaOnnxOfflineRecognizer *Recognizer;
+typedef const SherpaOnnxOfflineStream *Line;
+
+static VAD vadOpen(const SherpaOnnxVadModelConfig *c, float buffer) { return p_SherpaOnnxCreateVoiceActivityDetector(c, buffer); }
+static void vadClose(VAD v) { p_SherpaOnnxDestroyVoiceActivityDetector(v); }
+static void vadHear(VAD v, const float *s, int n) { p_SherpaOnnxVoiceActivityDetectorAcceptWaveform(v, s, n); }
+static int vadDone(VAD v) { return !p_SherpaOnnxVoiceActivityDetectorEmpty(v); }
+static int vadSpeech(VAD v) { return p_SherpaOnnxVoiceActivityDetectorDetected(v); }
+static const SherpaOnnxSpeechSegment *vadLine(VAD v) { return p_SherpaOnnxVoiceActivityDetectorFront(v); }
+static void vadNext(VAD v, const SherpaOnnxSpeechSegment *s) { p_SherpaOnnxDestroySpeechSegment(s); p_SherpaOnnxVoiceActivityDetectorPop(v); }
+static void vadReset(VAD v) { p_SherpaOnnxVoiceActivityDetectorReset(v); }
+
+static Recognizer sttOpen(const SherpaOnnxOfflineRecognizerConfig *c) { return p_SherpaOnnxCreateOfflineRecognizer(c); }
+static void sttClose(Recognizer r) { p_SherpaOnnxDestroyOfflineRecognizer(r); }
+static char *sttWords(Recognizer r, const float *s, int n) {
+	Line l = p_SherpaOnnxCreateOfflineStream(r);
+	p_SherpaOnnxAcceptWaveformOffline(l, 16000, s, n);
+	p_SherpaOnnxDecodeOfflineStream(r, l);
+	const SherpaOnnxOfflineRecognizerResult *res = p_SherpaOnnxGetOfflineStreamResult(l);
+	char *words = strdup(res->text);
+	p_SherpaOnnxDestroyOfflineRecognizerResult(res);
+	p_SherpaOnnxDestroyOfflineStream(l);
+	return words;
+}
+*/
+import "C"
+
+import (
+	"errors"
+	"unsafe"
+)
+
+// openSherpa loads sherpa-onnx's C library; ONNX Runtime must be loaded
+// first, from the same folder.
+func openSherpa(path string) error {
+	p := C.CString(path)
+	defer C.free(unsafe.Pointer(p))
+	if missing := C.openSherpa(p); missing != nil {
+		return errors.New("sherpa-onnx didn't load: " + C.GoString(missing) + " is missing in " + path)
+	}
+	return nil
+}
+
+// cStrings keeps C copies of Go strings until free.
+type cStrings []*C.char
+
+func (s *cStrings) of(v string) *C.char {
+	c := C.CString(v)
+	*s = append(*s, c)
+	return c
+}
+
+func (s cStrings) free() {
+	for _, c := range s {
+		C.free(unsafe.Pointer(c))
+	}
+}
+
+type vad struct {
+	p      C.VAD
+	window int
+}
+
+func openVAD(model string, vc VADConfig) (*vad, error) {
+	var s cStrings
+	defer s.free()
+	var c C.SherpaOnnxVadModelConfig
+	c.silero_vad.model = s.of(model)
+	c.silero_vad.threshold = C.float(vc.Threshold)
+	c.silero_vad.min_silence_duration = C.float(vc.MinSilenceSeconds)
+	c.silero_vad.min_speech_duration = C.float(vc.MinSpeechSeconds)
+	c.silero_vad.window_size = C.int32_t(vc.Window)
+	c.silero_vad.max_speech_duration = C.float(vc.MaxSpeechSeconds)
+	c.sample_rate, c.num_threads, c.provider = Rate, C.int32_t(vc.Threads), s.of("cpu")
+	if v := C.vadOpen(&c, C.float(vc.BufferSeconds)); v != nil {
+		return &vad{v, vc.Window}, nil
+	}
+	return nil, errors.New("voice detection didn't open " + model)
+}
+
+// hear takes sound and gives the lines finished in it: where each starts
+// and ends, in samples since the last reset. It is fed a window at a time,
+// as sherpa-onnx dates a line's start from the end of the sound it was
+// given last.
+func (v *vad) hear(pcm []float32) (lines [][2]int64) {
+	for at := 0; at < len(pcm); at += v.window {
+		piece := pcm[at:min(at+v.window, len(pcm))]
+		C.vadHear(v.p, (*C.float)(&piece[0]), C.int(len(piece)))
+		for C.vadDone(v.p) != 0 {
+			seg := C.vadLine(v.p)
+			lines = append(lines, [2]int64{int64(seg.start), int64(seg.start) + int64(seg.n)})
+			C.vadNext(v.p, seg)
+		}
+	}
+	return lines
+}
+
+func (v *vad) speech() bool { return C.vadSpeech(v.p) != 0 }
+func (v *vad) reset()       { C.vadReset(v.p) }
+func (v *vad) close()       { C.vadClose(v.p) }
+
+type stt struct {
+	p     C.Recognizer
+	quiet float32 // STTConfig's QuietPeak
+	pad   int     // and PadSeconds, in samples
+}
+
+func openSTT(encoder, decoder, tokens string, sc STTConfig) (*stt, error) {
+	var s cStrings
+	defer s.free()
+	var c C.SherpaOnnxOfflineRecognizerConfig
+	c.feat_config.sample_rate, c.feat_config.feature_dim = 16000, 80
+	c.model_config.moonshine.encoder = s.of(encoder)
+	c.model_config.moonshine.merged_decoder = s.of(decoder)
+	c.model_config.tokens = s.of(tokens)
+	c.model_config.num_threads, c.model_config.provider = C.int32_t(sc.Threads), s.of("cpu")
+	c.decoding_method = s.of("greedy_search")
+	if r := C.sttOpen(&c); r != nil {
+		return &stt{r, sc.QuietPeak, int(samples(sc.PadSeconds))}, nil
+	}
+	return nil, errors.New("speech to text didn't open " + encoder)
+}
+
+func (r *stt) words(pcm []float32) string {
+	if len(pcm) == 0 {
+		return ""
+	}
+	pcm = r.forSpeech(pcm)
+	w := C.sttWords(r.p, (*C.float)(&pcm[0]), C.int(len(pcm)))
+	defer C.free(unsafe.Pointer(w))
+	return C.GoString(w)
+}
+
+func (r *stt) close() { C.sttClose(r.p) }
+
+// forSpeech is pcm as Moonshine hears it best: quiet speech brought up to
+// a normal level, then a moment of quiet.
+func (r *stt) forSpeech(pcm []float32) []float32 {
+	var peak float32
+	for _, s := range pcm {
+		peak = max(peak, s, -s)
+	}
+	gain := float32(1)
+	if peak > 0 && peak < r.quiet {
+		gain = r.quiet / peak
+	}
+	out := make([]float32, len(pcm)+r.pad)
+	for i, s := range pcm {
+		out[i] = s * gain
+	}
+	return out
+}

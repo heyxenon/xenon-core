@@ -30,7 +30,7 @@ The socket, a file in the app's own folder: no TCP port, no key.
 | `config.go` | xenon.jsonc's `local` | `Config`, `seconds` |
 | `process.go` | run llama-server as a child process or through the app; name its build; ask it for its chips | `programs`, `Settings.run`, `child`, `Settings.build`, `program`, `command`, `exitWhy`, `listed` |
 | `process_linux.go`, `process_windows.go`, `process_other.go` | how the child starts on each system (see [device/README.md](device/README.md#per-os)) | `startChild`; on Windows `job` |
-| `download.go` | Hugging Face: download a model once, search, list quantizations | `hub`, `quant`, `Files`, `file`, `Download`, `filesIn`, `fetch`, `isPicture`, `counter`, `get`, `getJSON`, `repoFiles`, `SearchModels`, `Quants` |
+| `download.go` | Hugging Face: download a model once, search, list quantizations; `Get`, one file checked by its SHA-256, which voice downloads with too | `hub`, `quant`, `Files`, `file`, `Download`, `filesIn`, `fetch`, `Get`, `isPicture`, `counter`, `get`, `getJSON`, `repoFiles`, `SearchModels`, `Quants` |
 | `device/` | memory, phone window, threads, chips | [device/README.md](device/README.md) |
 
 ## Types

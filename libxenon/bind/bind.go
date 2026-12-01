@@ -29,6 +29,7 @@ import (
 	"github.com/heyxenon/xenon/libxenon/screen"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 	"github.com/heyxenon/xenon/libxenon/tools"
+	"github.com/heyxenon/xenon/libxenon/voice"
 )
 
 // Host is what the app gives Go to hear from it.
@@ -66,10 +67,12 @@ type Xenon struct {
 	accounts []*providers.Account
 	tools    *tools.Tools
 	thinking thinking.Config // xenon.jsonc's, which every model's agent starts from
+	voice    voice.Config    // xenon.jsonc's
 	zone     string          // the device's time zone, e.g. "Asia/Kolkata"
 	dir      string          // the device's folder, where local models are kept
 	libs     string          // where the app ships llama-server, if it does
 	local    localModel      // the model this device runs, if it runs one
+	hearing  *hearing        // the mic and talk mode
 
 	mu       sync.Mutex
 	net      *network.Node   // nil until Start joins
@@ -118,11 +121,12 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
+	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, voice: c.Voice, zone: d.Zone, dir: d.Dir, libs: d.Libs, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
 	x.accounts = providers.Open(c.Accounts, host, func(s providers.Status) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
+	x.hearing = newHearing(x)
 	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send})
 	if err != nil {
 		cancel()
@@ -358,6 +362,9 @@ func (x *Xenon) Call(name, args string) (string, error) {
 			return "", err
 		}
 		return "{}", a.SignOut()
+	}
+	if do := voiceCall(name, x.hearing); do != nil {
+		return do(args)
 	}
 	if do := chatCall(x.ctx, name, x.chats); do != nil {
 		return do(args)

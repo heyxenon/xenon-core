@@ -72,3 +72,9 @@ func meminfo() (free, total int64) {
 	}
 	return free, total
 }
+
+// Total is all the memory this device has, or 0 where the system doesn't say.
+func Total() int64 {
+	_, total := memory()
+	return total
+}

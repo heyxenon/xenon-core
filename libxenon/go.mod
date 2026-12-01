@@ -5,6 +5,7 @@ go 1.27.3
 require (
 	charm.land/catwalk/v3 v3.3.1
 	github.com/coder/websocket v1.8.15
+	github.com/gen2brain/malgo v0.11.28
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/google/jsonschema-go v0.4.3
 	github.com/google/uuid v1.6.0
@@ -17,6 +18,7 @@ require (
 	github.com/pion/rtp v1.10.6
 	github.com/pion/webrtc/v4 v4.2.29
 	github.com/tailscale/hujson v0.0.0-20260727124030-b80ff77dac4f
+	github.com/yalue/onnxruntime_go v1.32.0
 	github.com/zalando/go-keyring v0.2.8
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sys v0.50.0

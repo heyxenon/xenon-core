@@ -46,6 +46,51 @@
     },
   },
 
+  // Talking to xenon out loud (voice/README.md#settings).
+  "voice": {
+    "lowEndGB": 6, // less memory hears with the smaller models
+    "micQueue": 100, // pieces of the mic's sound held, then dropped
+    "whileReadySeconds": 5, // heard once hearing is ready
+    "heldSeconds": 30, // sound kept for a line being heard
+    "partSeconds": 0.5, // a line being said is read this often
+    "preRollSeconds": 0.3, // read before a line's start, so its first word is whole
+    "detectedSeconds": 0.6, // voice detection hears speech this late
+    "turnOverSeconds": 1, // quiet that ends the person's turn
+    "lineOpenSeconds": 8, // the longest a turn waits on a line still being said
+    "behindSeconds": 0.1, // while sound is still queued, the turn looks again this soon
+    "filePieceSeconds": 0.1, // hear_file hands over a recording in pieces this long
+    "fileQuietSeconds": 1.5, // and this much quiet after it, to end the turn
+    // Silero VAD tells speech from quiet.
+    "vad": {
+      "threads": 1,
+      "threshold": 0.5,
+      "minSilenceSeconds": 0.3,
+      "minSpeechSeconds": 0.25,
+      "maxSpeechSeconds": 20,
+      "window": 512, // samples at a time, as Silero v5 wants at 16 kHz
+      "bufferSeconds": 30,
+      "model": {"repo": "csukuangfj/vad", "commit": "fba88cd2e921609e7675c3aaf51e0b9b295da4bc", "files": [
+        {"name": "silero_vad_v5.onnx", "size": 2313101, "sha256": "6b99cbfd39246b6706f98ec13c7c50c6b299181f2474fa05cbc8046acc274396"},
+      ]},
+    },
+    // Moonshine hears the words; the tiny one on a low-end device.
+    "speechToText": {
+      "threads": 2,
+      "quietPeak": 0.2, // -14 dBFS: quieter speech is brought up to it
+      "padSeconds": 0.25, // quiet added after a line
+      "model": {"repo": "csukuangfj2/sherpa-onnx-moonshine-base-en-quantized-2026-02-27", "commit": "8f4d6c58c03d40bcea40043bb7120a878f2bbef6", "files": [
+        {"name": "encoder_model.ort", "size": 31326816, "sha256": "7c66495948d0d08ec1af454cd4b5514862ae6511e94712a60e6d83eaec8dc8cf"},
+        {"name": "decoder_model_merged.ort", "size": 109424400, "sha256": "d9d7b333af34bc552580576ddcf248a1c6c839e0d3b43b09afb9376ed009899d"},
+        {"name": "tokens.txt", "size": 549350, "sha256": "2870d843e14c1e187bf1913a521562a63b53933814bd7f2145120468f494a049"},
+      ]},
+      "lowEndModel": {"repo": "csukuangfj2/sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27", "commit": "d1e6c30921780b8508d04b492dfb3ce8a51605d4", "files": [
+        {"name": "encoder_model.ort", "size": 13281600, "sha256": "94e90a4654fc45cdfedb77c4c08e1739f48862998e58fada384b25118134f221"},
+        {"name": "decoder_model_merged.ort", "size": 30412256, "sha256": "cf524c4862d36e9e5ab032eddc73637efd822d70e868ac575cf1a46e1e4708a0"},
+        {"name": "tokens.txt", "size": 549350, "sha256": "2870d843e14c1e187bf1913a521562a63b53933814bd7f2145120468f494a049"},
+      ]},
+    },
+  },
+
   // Accounts the person signs in to with their own subscription (providers/README.md).
   "accounts": [
     {

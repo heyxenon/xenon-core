@@ -449,5 +449,17 @@
     "sign_in_how": "Sign in on your phone to add it.",
     "try_now": "Try now",
     "wifi": "Wi-Fi settings"
+  },
+  "voice": {
+    "talk": "Talk",
+    "stop_talking": "Stop talking",
+    "listening": "Listening…",
+    "getting_ready": "Getting ready to hear you… {percent}%",
+    "no_mic": "xenon can't hear you without the microphone. Allow it in Settings.",
+    "mic_busy": "The microphone didn't open. Another app may be using it.",
+    "cant_hear": "xenon can't hear you through this microphone.",
+    "cant_hear_through": "xenon can't hear you through {mic}.",
+    "not_ready": "I couldn't get ready to hear you: {why}",
+    "cant_play": "I couldn't play that recording: {why}"
   }
 }

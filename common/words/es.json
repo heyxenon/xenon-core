@@ -401,5 +401,17 @@
         "sign_in_how": "Inicia sesión en tu celular para agregarlo a tu red.",
         "try_now": "Intentar ahora",
         "wifi": "Configuración de Wi-Fi"
-    }
+    },
+  "voice": {
+    "talk": "Hablar",
+    "stop_talking": "Dejar de hablar",
+    "listening": "Escuchando…",
+    "getting_ready": "Preparándose para oírte… {percent} %",
+    "no_mic": "xenon no puede oírte sin el micrófono. Permítelo en Ajustes.",
+    "mic_busy": "El micrófono no se abrió. Puede que otra app lo esté usando.",
+    "cant_hear": "xenon no puede oírte por este micrófono.",
+    "cant_hear_through": "xenon no puede oírte por {mic}.",
+    "not_ready": "No pude prepararme para oírte: {why}",
+    "cant_play": "No pude reproducir esa grabación: {why}"
+  }
 }

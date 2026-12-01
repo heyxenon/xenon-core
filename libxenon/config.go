@@ -10,12 +10,14 @@ import (
 	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/providers"
 	"github.com/heyxenon/xenon/libxenon/thinking"
+	"github.com/heyxenon/xenon/libxenon/voice"
 )
 
 // Config is xenon.jsonc, one section per feature.
 type Config struct {
 	Network  network.Config     `json:"network"`
 	Thinking thinking.Config    `json:"thinking"`
+	Voice    voice.Config       `json:"voice"`
 	Accounts []providers.Config `json:"accounts"`
 }
 
