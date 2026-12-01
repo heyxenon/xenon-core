@@ -1,0 +1,16 @@
+// Runs in Go, in plugins.go.
+{
+  "description": "Post a notice on this device, with up to 3 buttons and a reply box if asked. A plugin hears the person's answer to its own notice with its reply trigger; a notice from a chat gets no answer back.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "title": {"type": "string", "description": "A short title, such as Drink water."},
+      "text": {"type": "string", "description": "What it says, such as Time for a glass."},
+      "buttons": {"type": "array", "items": {"type": "string"}, "maxItems": 3, "description": "Up to 3 short labels, such as [\"Done\"]."},
+      "reply": {"type": "string", "description": "The hint in a reply box, such as How many glasses?; leave it out for no box."},
+    },
+    "additionalProperties": false,
+  },
+  "whileLocked": true,
+  "platforms": ["android", "ios", "macos", "windows", "linux"],
+}

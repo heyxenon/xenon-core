@@ -26,6 +26,7 @@ import (
 
 	"github.com/heyxenon/xenon/libxenon/files"
 	"github.com/heyxenon/xenon/libxenon/internal/wait"
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/plugins"
 )
@@ -102,6 +103,8 @@ type Device struct {
 
 	// Allow asks the app's gate for an access, e.g. "files".
 	Allow func(ctx context.Context, access string) error
+	// Ask asks the person question, which yes answers, such as Remove.
+	Ask func(ctx context.Context, question, yes *words.Word) (bool, error)
 
 	Screens   Screens
 	Bluetooth Bluetooth
@@ -151,6 +154,9 @@ func (d Device) goTools(folder files.Folder) map[string]func(*mcp.Server, *mcp.T
 		"write_plugin":     add(d.writePlugin),
 		"list_plugins":     add(d.listPlugins),
 		"remove_plugin":    add(d.removePlugin),
+		"notify":           add(d.notify),
+		"signal":           add(d.signal),
+		"list_triggers":    add(d.listTriggers),
 		"share_screen":     add(d.shareScreen),
 		"bluetooth_status": add(d.bluetoothStatus),
 		"bluetooth_tap":    add(d.bluetoothTap),

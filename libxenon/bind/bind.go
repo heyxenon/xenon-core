@@ -99,6 +99,9 @@ type device struct {
 	Libs  string     `json:"libs"` // where the app ships llama-server, if it does
 	Model whoAnswers `json:"model"`
 	Tools []string   `json:"tools"` // what this app runs, from the tools folder
+	Hears []string   `json:"hears"` // the events this app tells plugins of, such as "notice"
+	// NoticeReply is whether this app's notices can show a reply box.
+	NoticeReply bool `json:"noticeReply"`
 
 	JoinWithCode bool `json:"joinWithCode"` // e.g. a watch, which has no browser
 }
@@ -130,7 +133,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
-	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Tell: x.send}
+	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Hears: d.Hears, NoticeReply: d.NoticeReply, Tell: x.tellPlugins, Tools: ownTools{x}, Think: x.think, Self: x.deviceName, ThinksHere: x.thinksHere, Call: x.callPeer}
 	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send, Wake: x.wake})
 	if err != nil {
 		cancel()
@@ -147,6 +150,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		Skills:   filepath.Join(d.Dir, "skills"),
 		Plugins:  x.plugins,
 		Allow:    x.allow,
+		Ask:      x.ask,
 		Screens: tools.Screens{
 			StopShowing: x.stopShowing,
 			Watch:       x.watchScreen,
@@ -165,13 +169,26 @@ func New(settings string, host Host) (*Xenon, error) {
 		return nil, err
 	}
 	x.startWith(d.Model)
-	go x.plugins.Run(ctx, x.tools)
+	go x.plugins.Run(ctx)
 	x.answered = make(chan struct{})
 	go func() {
 		defer close(x.answered)
 		x.chats.Run(ctx)
 	}()
 	return x, nil
+}
+
+// think starts a chat with text, which the device's model answers as it
+// answers the person.
+func (x *Xenon) think(ctx context.Context, text string) error {
+	_, err := x.chats.Send(ctx, "", text, "")
+	return err
+}
+
+// thinksHere reports whether this device's own model answers its chats.
+func (x *Xenon) thinksHere() bool {
+	on := x.answererName()
+	return on == "" || on == x.deviceName()
 }
 
 // zoneOf is the device's time zone, or the system's when Go can't read it.
@@ -201,6 +218,7 @@ func (x *Xenon) agentConfig(m thinking.Model) (thinking.Config, error) {
 	c := x.thinking
 	c.Chats, c.Zone, c.Model, c.Accounts = x.chats.Service(), zone, m, x.thinkingAccounts()
 	c.Tools = ownTools{x}
+	c.Guard = x.plugins.Guard
 	c.EssentialTools = tools.Names(tools.Essential)
 	c.StandardTools = tools.Names(tools.Essential, tools.Standard)
 	return c, nil
@@ -278,7 +296,9 @@ func (x *Xenon) Start() error {
 	screen.Routes(routes)
 	x.chats.Routes(routes)
 	x.tools.Routes(routes)
+	x.plugins.Routes(routes)
 	x.chats.Join(x.ctx, node)
+	node.Handle(pluginsKind, x.pluginsChangedElsewhere)
 	if err := node.Serve(routes); err != nil {
 		node.Close()
 		return err
@@ -292,19 +312,25 @@ func (x *Xenon) Start() error {
 	x.net, x.buddy, x.screen = node, buddy, screen
 	x.controller = control.NewController(node, buddy, func(target string) { x.send("released", map[string]string{"target": target}) })
 	app := x.config.State // what the app set while joining, not the buddy's own fields
+	paused := x.plugins.Paused()
 	node.SetState(func(s *network.State) {
 		s.Buddy, s.Presses, s.Model, s.Front, s.Offering = app.Buddy, app.Presses, app.Model, app.Front, app.Offering
+		s.PluginsPaused, s.PluginsPausedAt = paused.On, paused.At
+		s.Hears = x.plugins.Hears
 	})
 	x.mu.Unlock()
 	go buddy.Show()
 
 	x.send("up", node)
+	presence := &presence{x: x}
 	node.OnPeers(func(peers []network.Peer) {
 		own := node.StateOf(node.Name)
 		x.send("peers", peers)
 		x.send("state", own)
 		x.send("control", control.ViewOf(node.Name, own, peers))
 		x.send("status", x.status(peers))
+		x.followPause(peers)
+		presence.heard(peers)
 		go x.learnBells(peers)
 	})
 	node.OnRemoved(func() {
@@ -415,9 +441,8 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		})
 		return "{}", err
 	}
-	if do := pluginCall(name, x.plugins); do != nil {
+	if do := x.pluginCall(name); do != nil {
 		return do(args)
-
 	}
 	x.mu.Lock()
 	node, buddy, controller, screen := x.net, x.buddy, x.controller, x.screen
