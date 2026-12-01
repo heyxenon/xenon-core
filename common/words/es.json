@@ -27,7 +27,8 @@
         "stop": "Detener",
         "try_again": "Reintentar",
         "turn_on": "Activar",
-        "start": "Iniciar"
+        "start": "Iniciar",
+        "send": "Enviar"
     },
     "join": {
         "about_computer": "Pide lo que quieras que se haga. xenon lo hace en tu computadora, como lo harías tú.",
@@ -241,6 +242,7 @@
     },
     "plugins": {
         "away": "{device} no está conectado",
+        "draft_gone": "Esa respuesta esperó demasiado, o xenon se reinició, así que no se envió.",
         "failed": "La última ejecución falló: {why}",
         "needs": "Necesita {permission}",
         "never_ran": "Aún no se ha ejecutado",

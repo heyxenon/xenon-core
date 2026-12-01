@@ -31,7 +31,8 @@
     "turn_on": "Turn on",
     "why": "Why?",
     "remove": "Remove",
-    "start": "Start"
+    "start": "Start",
+    "send": "Send"
   },
   "join": {
     "about_computer": "Ask, and xenon does it on your computer.",
@@ -280,6 +281,7 @@
   },
   "plugins": {
     "away": "{device} is away",
+    "draft_gone": "That reply waited too long, or xenon restarted, so it wasn't sent.",
     "failed": "Last run failed: {why}",
     "needs": "Needs {permission}",
     "never_ran": "Hasn’t run yet",

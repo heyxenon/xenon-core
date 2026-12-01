@@ -35,6 +35,7 @@ type limits struct {
 	Hop        int      `json:"hop"`                  // how many plugins in a row set this run off
 	FromNotice bool     `json:"fromNotice,omitempty"` // a notice set it off, so nothing it does reaches another device
 	Device     string   `json:"device,omitempty"`     // where the plugin lives, which a model on another device answers for
+	Draft      string   `json:"draft,omitempty"`      // the notice whose reply its notify drafts, for xenon.ask
 }
 
 // limitsOf is what a run of plugin for t may do. A run that a notice set
@@ -157,14 +158,21 @@ func (p *Plugins) intercept(ctx context.Context, l limits, tool string, args map
 	return nil, nil
 }
 
-// notifyHome posts a thinking plugin's notice on the device it lives on,
-// which may not be the one whose model answers it.
+// notifyHome posts a thinking plugin's notice, or the reply it drafts, on
+// the device it lives on, which may not be the one whose model answers it.
 func (p *Plugins) notifyHome(ctx context.Context, l limits, args map[string]any) (map[string]any, error) {
-	if p.IsHere(l.Device) {
+	path := "/plugins/" + url.PathEscape(l.Plugin) + "/notices"
+	switch {
+	case p.IsHere(l.Device) && l.Draft != "":
+		return p.draftFor(l, args)
+	case p.IsHere(l.Device):
 		return p.notifyFor(l.Plugin, args)
+	case l.Draft != "":
+		path = "/plugins/" + url.PathEscape(l.Plugin) + "/drafts"
+		args = map[string]any{"key": l.Draft, "text": args["text"]}
 	}
 	var posted map[string]any
-	err := p.Call(ctx, l.Device, "POST", "/plugins/"+url.PathEscape(l.Plugin)+"/notices", args, &posted)
+	err := p.Call(ctx, l.Device, "POST", path, args, &posted)
 	return posted, err
 }
 
