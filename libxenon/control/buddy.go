@@ -163,9 +163,27 @@ func (b *Buddy) link(linked, target string) error {
 	if err := b.radio(Op{Do: "link", Name: name, Descriptor: descriptor(touch)}); err != nil {
 		return err
 	}
-	b.keys, b.hand = held{}, handOn(touch, b.node.StateOf(target).Platform)
+	b.keys, b.hand = held{}, handOn(touch, b.platformOf(target))
 	b.node.SetState(func(s *network.State) { s.LinkedTo = target })
 	return b.send(target, stroke{cleared, keyPause, linkRest})
+}
+
+// platformOf is target's platform: from its state while it tells one, else
+// from the system the network knows it by, as an iPhone whose xenon iOS
+// paused tells nothing and still needs the pointer, not a finger.
+func (b *Buddy) platformOf(target string) network.Platform {
+	if platform := b.node.StateOf(target).Platform; platform != "" {
+		return platform
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	peers, _ := b.node.Peers(ctx)
+	for _, p := range peers {
+		if p.Name == target && p.OS == "iOS" {
+			return network.IOS
+		}
+	}
+	return ""
 }
 
 func (b *Buddy) unlink(linked string) error {

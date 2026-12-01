@@ -49,7 +49,7 @@ type Touch struct {
 }
 
 // modifiers are the keys a key press may hold down first.
-var modifiers = []string{"ctrl", "shift", "alt", "cmd"}
+var modifiers = []string{"ctrl", "shift", "alt", "cmd", "globe"}
 
 // KeyPress is a key, such as "ctrl+a", pressed and let go: its modifiers go
 // down first and come up last.
