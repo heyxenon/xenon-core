@@ -4,7 +4,8 @@
     "joinSeconds": 60,
     "peerPort": 8790,
     "joinUrl": "https://heyxenon.store/add-device",
-    "memberUrl": "http://xenon-join:8791"
+    "memberUrl": "http://xenon-join:8791",
+    "relayUrl": "https://heyxenon.store/relay"
   },
   "thinking": {
     "compactTokens": 20000,
