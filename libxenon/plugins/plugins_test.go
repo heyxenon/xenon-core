@@ -215,6 +215,23 @@ func TestNext(t *testing.T) {
 	}
 }
 
+// The list says when an on plugin's schedule comes next, and keeps none of it.
+func TestListNext(t *testing.T) {
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC}
+	for name, on := range map[string]bool{"a": true, "b": false} {
+		if err := save(filepath.Join(p.Dir, name, "plugin.json"), Plugin{Text: Text{Name: name, When: []Trigger{{At: "0 8 * * *"}}}, On: on}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, _ := p.List()
+	if list[0].Next.IsZero() || !list[1].Next.IsZero() {
+		t.Errorf("next is %v and %v", list[0].Next, list[1].Next)
+	}
+	if again, _ := p.Get("a"); !again.Next.IsZero() {
+		t.Error("next was kept")
+	}
+}
+
 // A schedule run long after its time is kept as late.
 func TestLate(t *testing.T) {
 	tools, _ := fakeTools(t)
