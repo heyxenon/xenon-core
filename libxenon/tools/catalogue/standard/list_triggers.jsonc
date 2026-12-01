@@ -1,0 +1,6 @@
+// Runs in Go, in plugins.go.
+{
+  "description": "List what sets plugins off on each of the person's devices, and the tools each has, to plan a plugin across devices: every device has at, run, reply, signal and presence, the person's other devices coming online or going away, and each hears its own events, such as notice on an Android phone.",
+  "whileLocked": true,
+  "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux"],
+}

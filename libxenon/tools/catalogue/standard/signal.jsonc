@@ -1,0 +1,16 @@
+// Runs in Go, in plugins.go.
+{
+  "description": "Send a signal, which sets off the plugins waiting for its name with {on: signal, name}, on this device or another of the person's devices; a plugin gets {name, text?, from}.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "name": {"type": "string", "description": "The signal's name, such as leaving-home."},
+      "device": {"type": "string", "description": "The device whose plugins hear it, as devices names it; this one when left out."},
+      "text": {"type": "string", "description": "Anything the plugins should get with it."},
+    },
+    "required": ["name"],
+    "additionalProperties": false,
+  },
+  "whileLocked": true,
+  "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux"],
+}
