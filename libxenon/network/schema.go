@@ -1,5 +1,7 @@
 package network
 
+import "time"
+
 // State is what a device tells the others about itself. A feature that has
 // more to tell adds a field here.
 type State struct {
@@ -24,6 +26,13 @@ type State struct {
 	Front    bool `json:"front"` // an iPhone's xenon is the app in front, where iOS lets it offer the sheet
 
 	Model string `json:"model"` // the ID of the model it answers chats with, or "" when it has none
+
+	Hears []string `json:"hears"` // the events its app tells plugins of, such as "notice"
+
+	// Pause all for plugins, and when it last changed, which every device
+	// follows once it hears of a later change.
+	PluginsPaused   bool      `json:"pluginsPaused"`
+	PluginsPausedAt time.Time `json:"pluginsPausedAt"`
 }
 
 // Kind is the shape of a device: what it can be used for.
