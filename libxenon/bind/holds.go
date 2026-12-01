@@ -29,14 +29,15 @@ func newHolds(idle time.Duration, release func(device string)) *holds {
 func (h *holds) keep(device string, tookIt bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if timer := h.timers[device]; timer != nil {
+	timer := h.timers[device]
+	if timer != nil && timer.Stop() {
 		timer.Reset(h.idle)
 		return
 	}
-	if !tookIt {
+	if timer == nil && !tookIt {
 		return
 	}
-	var timer *time.Timer
+	// A timer that fired already lets go unless it finds itself replaced here.
 	timer = time.AfterFunc(h.idle, func() {
 		h.mu.Lock()
 		mine := h.timers[device] == timer // not let go of since, nor taken again

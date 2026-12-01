@@ -15,7 +15,10 @@ import (
 func controlCall(ctx context.Context, name string, buddy *control.Buddy, controller *control.Controller, tools *holds) func(args string) (string, error) {
 	switch name {
 	case "control": // e.g. {"target":"iphone"}; the event "released" says when it ends
-		return with(func(a struct{ Target string }) error { return controller.Control(ctx, a.Target) })
+		return with(func(a struct{ Target string }) error {
+			tools.drop(a.Target)
+			return controller.Control(ctx, a.Target)
+		})
 	case "press": // e.g. {"target":"iphone","text":"hi"}
 		return with(func(a struct {
 			Target string
@@ -25,7 +28,11 @@ func controlCall(ctx context.Context, name string, buddy *control.Buddy, control
 			return controller.Press(ctx, a.Target, a.Input)
 		})
 	case "release": // e.g. {"target":"iphone"}
-		return with(func(a struct{ Target string }) error { controller.Release(a.Target); return nil })
+		return with(func(a struct{ Target string }) error {
+			tools.drop(a.Target)
+			controller.Release(a.Target)
+			return nil
+		})
 	case "stopControl": // {}; ends the control of this device by the one pressing on it now
 		return with(func(struct{}) error { buddy.StopControl(); return nil })
 	}
@@ -61,8 +68,7 @@ func (x *Xenon) pressOn(ctx context.Context, device string, inputs []control.Inp
 	return tookIt, nil
 }
 
-// releaseFromTools lets go of device for the tools; a device the person
-// controls isn't the tools' to let go of.
+// releaseFromTools lets go of device for the tools.
 func (x *Xenon) releaseFromTools(device string) {
 	if _, controller, err := x.controlNow(); err == nil {
 		controller.Release(device)
@@ -70,7 +76,7 @@ func (x *Xenon) releaseFromTools(device string) {
 }
 
 // toolTurn is an agent whose turns, as each ends, let go of every device
-// its tools took control of.
+// its tools took control of; a device runs one turn at a time.
 type toolTurn struct {
 	chats.Agent
 	holds *holds

@@ -97,8 +97,8 @@ func (x *Xenon) wake(ctx context.Context, device string) {
 }
 
 // ring rings the doorbells of devices for device, the nearest first, until
-// one answers: xenon there is awake then. With no doorbell, only its person
-// can open it, which the error says at once.
+// one answers: xenon there is awake then. When none does, only its person
+// can open it, which the error says.
 func (x *Xenon) ring(ctx context.Context, device string, devices []network.Peer) error {
 	buddy, _, err := x.controlNow()
 	if err != nil {
@@ -108,13 +108,12 @@ func (x *Xenon) ring(ctx context.Context, device string, devices []network.Peer)
 	if err != nil {
 		return err
 	}
-	err = &words.Word{Key: "watching.open_xenon", Args: words.Args{"device": device}}
 	for _, bell := range control.Doorbells(me, device, devices) {
-		if err = buddy.Ring(ctx, device, bell); err == nil {
+		if buddy.Ring(ctx, device, bell) == nil {
 			return nil
 		}
 	}
-	return err
+	return &words.Word{Key: "watching.open_xenon", Args: words.Args{"device": device}}
 }
 
 // openXenon brings xenon on device, among devices, to the front, unless it
