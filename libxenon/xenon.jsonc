@@ -27,6 +27,23 @@
       {"id": "Qwen/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M", "name": "Qwen3-VL 8B"},
       {"id": "prithivMLmods/inclusionAI-UI-Venus-2-9B-GGUF:Q4_0", "name": "UI-Venus 9B"},
     ],
+    // How llama-server runs them (thinking/local/README.md#flags).
+    "local": {
+      "slots": 1, // -np: one person talks to it
+      "cacheRam": 0, // --cache-ram: no copies of other talks
+      "checkpoints": 4, // --ctx-checkpoints, not llama.cpp's 32
+      "phoneWindow": 32768, // --fit-ctx-max on a phone
+      "pictureTokens": 1024, // --image-max-tokens
+      "healthPollSeconds": 0.1, // between /health asks while it loads
+      "listTimeoutSeconds": 10, // for listing the chips
+      "startTimeoutSeconds": 180, // for one chip to load the model
+      // What a phone keeps for the rest of it (thinking/local/device/README.md#settings).
+      "device": {
+        "marginMB": 256, // free on the CPU for reading a picture
+        "npuRoomMB": 1024, // kept out of what the NPU is told it has
+        "backgroundCores": 3, // the most threads, as Android gives an app behind Home
+      },
+    },
   },
 
   // Accounts the person signs in to with their own subscription (providers/README.md).

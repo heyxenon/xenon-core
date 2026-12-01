@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
+	"time"
 
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
@@ -112,8 +113,8 @@ func exitWhy(s *os.ProcessState) string {
 }
 
 // listed is what the llama-server in folder answers to --list-devices, or
-// nothing if it isn't there, fails or takes longer than listTimeout.
-func listed(ctx context.Context, folder string) []byte {
+// nothing if it isn't there, fails or takes longer than timeout.
+func listed(ctx context.Context, folder string, timeout time.Duration) []byte {
 	program, err := program(folder)
 	if err != nil {
 		return nil
@@ -125,7 +126,7 @@ func listed(ctx context.Context, folder string) []byte {
 	if err != nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, listTimeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	select {
 	case why := <-ended:

@@ -127,7 +127,7 @@ func (x *Xenon) runLocal(ctx context.Context, m thinking.Model) (*thinking.Agent
 	if err != nil {
 		return nil, nil, err
 	}
-	s := local.Settings{Folder: x.libs, Dir: x.dir, Think: m.Think}
+	s := local.Settings{Folder: x.libs, Dir: x.dir, Think: m.Think, Config: x.thinking.Local}
 	if runtime.GOOS == "ios" {
 		s.Serve, s.Dir = x.serveOnApp, os.TempDir()
 	}

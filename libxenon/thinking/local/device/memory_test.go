@@ -5,6 +5,9 @@ import (
 	"testing"
 )
 
+// phone is xenon.jsonc's "device", as the tests count on it.
+var phone = Config{MarginMB: 256, NPURoomMB: 1024, BackgroundCores: 3}
+
 func TestFit(t *testing.T) {
 	const files = 484<<20 + 195<<20
 	defer func(m func() (int64, int64)) { memory = m }(memory)
@@ -23,15 +26,15 @@ func TestFit(t *testing.T) {
 		{0, 0, true, nil, nil},
 	} {
 		memory = func() (int64, int64) { return c.free, c.total }
-		if got, _, err := Fit(files, c.cpu); !slices.Equal(got, c.want) || err != c.err {
+		if got, _, err := Fit(phone, files, c.cpu); !slices.Equal(got, c.want) || err != c.err {
 			t.Errorf("fit with %d of %d MiB free = %v, %v; want %v, %v", c.free>>20, c.total>>20, got, err, c.want, c.err)
 		}
 	}
 	memory = func() (int64, int64) { return 3233 << 20, 7680 << 20 }
-	if _, env, _ := Fit(files, false); !slices.Equal(env, []string{"GGML_HEXAGON_MBUF=,,2209M"}) {
+	if _, env, _ := Fit(phone, files, false); !slices.Equal(env, []string{"GGML_HEXAGON_MBUF=,,2209M"}) {
 		t.Errorf("the NPU is told %v", env)
 	}
-	if _, env, _ := Fit(files, true); env != nil {
+	if _, env, _ := Fit(phone, files, true); env != nil {
 		t.Errorf("the CPU alone is given %v", env)
 	}
 	if free, total := meminfo(); free > total {
@@ -50,7 +53,7 @@ func TestFitWaitsForMemory(t *testing.T) {
 		}
 		return free, 11 << 30
 	}
-	if _, env, _ := Fit(0, false); !slices.Equal(env, []string{"GGML_HEXAGON_MBUF=,,5676M"}) {
+	if _, env, _ := Fit(phone, 0, false); !slices.Equal(env, []string{"GGML_HEXAGON_MBUF=,,5676M"}) {
 		t.Errorf("the NPU is told %v, want the memory once it came back", env)
 	}
 }

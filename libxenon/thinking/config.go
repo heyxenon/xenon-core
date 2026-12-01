@@ -6,6 +6,8 @@ import (
 	"charm.land/catwalk/v3/pkg/catwalk"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/adk/v2/session"
+
+	"github.com/heyxenon/xenon/libxenon/thinking/local"
 )
 
 // Config holds the thinking settings: Chats, Zone, Model and Accounts come
@@ -23,6 +25,7 @@ type Config struct {
 	// LocalModels are the models xenon offers to run on the device, from a
 	// small phone up to a computer with a graphics card.
 	LocalModels []catwalk.Model `json:"localModels"`
+	Local       local.Config    `json:"local"` // how llama-server runs them
 
 	Chats          session.Service    `json:"-"` // where the chats are kept
 	Zone           *time.Location     `json:"-"` // Go's local zone is UTC on mobile

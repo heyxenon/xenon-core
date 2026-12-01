@@ -2,31 +2,39 @@
 
 Fits llama-server to this device: its memory, its CPU cores and its chips.
 It imports only the standard library (and cgo in `memory_ios.go`). Only `thinking/local` calls
-it: `local.go:64` (`Chips`), `flags.go:65` (`Fit`), `flags.go:79` (`Threads`). How those flags are used: [../README.md](../README.md).
+it: `local.go:64` (`Chips`), `flags.go:35` (`Fit`), `flags.go:49` (`Threads`). How those flags are used: [../README.md](../README.md).
 
 ## The three functions
 
 | Function | In -> out | Called by, when | Acts on |
 |---|---|---|---|
 | `Chips(listed []byte, appRuns bool) [][]string` `chips.go:26` | llama-server's `--list-devices` text, and whether the app runs it -> the tries in order, each as its flags: llama-server's own pick, then the CPU, where a chip is listed or the app runs it (iPhone); else the CPU alone | `local.Start`, once per start, only if the chip kept in `chip.json` fails or there is none | every OS, the same |
-| `Fit(files int64, cpu bool) (flags, env []string, err error)` `memory.go:33` | bytes of model + picture file, whether this try is the CPU -> `--fit-target <MiB>` or nothing, or `errNoRoom`; for a chip, `GGML_HEXAGON_MBUF` for llama-server's environment | `flags`, every try | where memory is known: Android, Linux, iPhone, Windows |
-| `Threads(sys fs.FS) int` `threads.go:22` | the file system at `/` -> the `-t` count, 1 to 3 | `flags`, every try | Android |
+| `Fit(c Config, files int64, cpu bool) (flags, env []string, err error)` `memory.go:29` | bytes of model + picture file, whether this try is the CPU -> `--fit-target <MiB>` or nothing, or `errNoRoom`; for a chip, `GGML_HEXAGON_MBUF` for llama-server's environment | `flags`, every try | where memory is known: Android, Linux, iPhone, Windows |
+| `Threads(c Config, sys fs.FS) int` `threads.go:19` | the file system at `/` -> the `-t` count, 1 to 3 | `flags`, every try | Android |
 
-`flags` passes `cpu` as `s.Serve != nil || slices.Contains(chip, "none")` (`flags.go:65`), so
+`flags` passes `cpu` as `s.Serve != nil || slices.Contains(chip, "none")` (`flags.go:35`), so
 every iPhone try counts as the CPU.
 
-## Constants and variables
+## Settings
+
+xenon.jsonc's `device`, under `thinking.local`, read into `Config` (`config.go`):
+
+| Setting | Value | Why |
+|---|---|---|
+| `marginMB` | 256 | left free on the CPU for reading a picture, which `--fit` doesn't count; Qwen3.5 0.8B's picture reader takes 78 MiB for a 1024-token screenshot |
+| `npuRoomMB` | 1024 | kept out of what the NPU is told it has: what llama.cpp holds on the CPU side, which `--fit` doesn't count, and room for the person's other apps; the S26 keeps 1.3-1.6 GB free with a 4B loaded (s26-npu-window.md) |
+| `backgroundCores` | 3 | the fewest cores Android gives an app behind Home on the phones measured (an A33, a Pixel 10); more threads than cores wait on each other |
+
+## Variables
 
 | Name | Value | Why | File |
 |---|---|---|---|
-| `margin` | `256 << 20` (256 MiB) | left free on the CPU for reading a picture, which `--fit` doesn't count; Qwen3.5 0.8B's picture reader takes 78 MiB for a 1024-token screenshot | `memory.go:12` |
-| `backgroundCores` | `3` | the fewest cores Android gives an app behind Home on the phones measured | `threads.go:13` |
-| `memory` (var) | `meminfo`; on iOS and Windows set in `init` | returns `(free, total)` bytes, 0 where the system doesn't say; tests replace it | `memory.go:18`, `memory_ios.go:9`, `memory_windows.go:18` |
-| `errNoRoom` | the word `model.no_room`: "This device doesn't have enough memory for this model. Pick a smaller one." | the only refusal | `memory.go:14` |
+| `memory` (var) | `meminfo`; on iOS and Windows set in `init` | returns `(free, total)` bytes, 0 where the system doesn't say; tests replace it | `memory.go:17`, `memory_ios.go:9`, `memory_windows.go:18` |
+| `errNoRoom` | the word `model.no_room`: "This device doesn't have enough memory for this model. Pick a smaller one." | the only refusal | `memory.go:13` |
 | `listedChip` (var) | a regexp for an indented `NAME: description` line | finds a chip in `--list-devices`; with none it says `(none)` | `chips.go:7` |
 
-Private helpers: `meminfo` (`memory.go:49`), `memoryStatus` and `globalMemoryStatusEx`
-(`memory_windows.go:9`, `:15`), `allowedCPUs` (`threads.go:47`), `cpuList` (`threads.go:58`).
+Private helpers: `meminfo` (`memory.go:57`), `memoryStatus` and `globalMemoryStatusEx`
+(`memory_windows.go:9`, `:15`), `allowedCPUs` (`threads.go:45`), `cpuList` (`threads.go:56`).
 
 ## Examples
 
@@ -36,7 +44,7 @@ Private helpers: `meminfo` (`memory.go:49`), `memoryStatus` and `globalMemorySta
 "  HTP0: Hexagon (0 MiB, 0 MiB free)"    (a chip listed)
   -> 1. -ngl all                            llama-server's own pick, every layer on it
      2. --device none --no-mmproj-offload   the CPU, always last
-"  (none)", or nothing (listing failed or took over listTimeout)
+"  (none)", or nothing (listing failed or took over listTimeoutSeconds)
   -> 1. --device none --no-mmproj-offload
 appRuns (iPhone)
   -> 1. -ngl all   2. --device none --no-mmproj-offload
@@ -65,8 +73,8 @@ came first, and it wrote garbled answers. The chip that loaded last goes before 
 
 ```
 chip try: env GGML_HEXAGON_MBUF=,,<max(free - 1 GiB, 0)>M      if free is known; --fit counts the weights
-CPU try:  files + margin > total            -> errNoRoom
-          else --fit-target total - (free - margin - files)   (MiB)
+CPU try:  files + marginMB > total          -> errNoRoom
+          else --fit-target total - (free - marginMB - files)   (MiB)
 ```
 
 ```
@@ -82,7 +90,7 @@ free   total  try     -> flags                 env GGML_HEXAGON_MBUF
 ```
 
 `--fit` counts all of the CPU's memory as free and an NPU's as none. `--fit-target` is the
-margin it leaves, so on the CPU it plans with `free - margin - files`; `GGML_HEXAGON_MBUF`,
+margin it leaves, so on the CPU it plans with `free - marginMB - files`; `GGML_HEXAGON_MBUF`,
 which `local` adds to llama-server's environment only, tells the NPU how much there is.
 
 **Threads** (`threads_test.go:15`). `Cpus_allowed_list: 0-7` from `proc/self/status`, then each
@@ -119,5 +127,5 @@ Only these files differ by system:
 - `../process_other.go` (macOS and iOS): starts it plainly, and a crash of xenon leaves it
   running until a restart.
 
-`Threads` is chosen by `runtime.GOOS` in `../flags.go:78`; the phone window cap, `--fit-ctx-max`, is a
-flag in `../flags.go:82`.
+`Threads` is chosen by `runtime.GOOS` in `../flags.go:48`; the phone window cap, `--fit-ctx-max`, is a
+flag in `../flags.go:52`.

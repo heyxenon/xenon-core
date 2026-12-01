@@ -10,6 +10,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/heyxenon/xenon/libxenon/thinking/local/device"
 )
 
 func TestQuant(t *testing.T) {
@@ -104,7 +106,7 @@ func asLlamaServer(t *testing.T, folder string) {
 // and says which chip it runs on and how long that took.
 func startOn(t *testing.T, dir, folder string) (string, time.Duration) {
 	began := time.Now()
-	server, err := Start(t.Context(), Files{Model: filepath.Join(dir, "stand-in.gguf")}, Settings{Folder: folder, Dir: dir})
+	server, err := Start(t.Context(), Files{Model: filepath.Join(dir, "stand-in.gguf")}, Settings{Folder: folder, Dir: dir, Config: limits})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,16 +131,23 @@ func standInWith(t *testing.T, list string) (dir, folder string) {
 	return dir, folder
 }
 
-func shorter(t *testing.T, limit *time.Duration, d time.Duration) {
+// limits are what startOn starts with: xenon.jsonc's, unless a test shortens a timeout.
+var limits = Config{Slots: 1, Checkpoints: 4, PhoneWindow: 32768, PictureTokens: 1024,
+	HealthPollSeconds: 0.1, ListTimeoutSeconds: 10, StartTimeoutSeconds: 180,
+	Device: device.Config{MarginMB: 256, NPURoomMB: 1024, BackgroundCores: 3}}
+
+// shorter sets a timeout of limits to seconds for this test, and returns it.
+func shorter(t *testing.T, limit *float64, s float64) time.Duration {
 	was := *limit
-	*limit = d
+	*limit = s
 	t.Cleanup(func() { *limit = was })
+	return seconds(s)
 }
 
-// Listing the chips that hangs is given up after listTimeout, and the CPU
+// Listing the chips that hangs is given up after its timeout, and the CPU
 // runs the model.
 func TestListHangs(t *testing.T) {
-	shorter(t, &listTimeout, 200*time.Millisecond)
+	listTimeout := shorter(t, &limits.ListTimeoutSeconds, 0.2)
 	dir, folder := standInWith(t, "")
 	if device, took := startOn(t, dir, folder); device != "none" || took < listTimeout {
 		t.Errorf("ran on %q after %v, want the CPU after %v", device, took, listTimeout)
@@ -147,17 +156,17 @@ func TestListHangs(t *testing.T) {
 
 // With no chip listed, as on an A33, the CPU runs the model at once.
 func TestNoChip(t *testing.T) {
-	shorter(t, &startTimeout, 2*time.Second)
+	startTimeout := shorter(t, &limits.StartTimeoutSeconds, 2)
 	dir, folder := standInWith(t, "  (none)\n")
 	if device, took := startOn(t, dir, folder); device != "none" || took >= startTimeout {
 		t.Errorf("ran on %q after %v, want the CPU at once", device, took)
 	}
 }
 
-// A chip that never answers is given up after startTimeout, and the CPU runs
+// A chip that never answers is given up after its start timeout, and the CPU runs
 // the model.
 func TestGPUNeverAnswers(t *testing.T) {
-	shorter(t, &startTimeout, 2*time.Second)
+	startTimeout := shorter(t, &limits.StartTimeoutSeconds, 2)
 	dir, folder := standInWith(t, gpu)
 	if device, took := startOn(t, dir, folder); device != "none" || took < startTimeout {
 		t.Errorf("ran on %q after %v, want the CPU after %v", device, took, startTimeout)
@@ -167,7 +176,7 @@ func TestGPUNeverAnswers(t *testing.T) {
 // The chip a model loaded on is tried first at the next start, until
 // llama-server is a new one.
 func TestChipKept(t *testing.T) {
-	shorter(t, &startTimeout, 2*time.Second)
+	startTimeout := shorter(t, &limits.StartTimeoutSeconds, 2)
 	dir, folder := standInWith(t, gpu)
 
 	if device, took := startOn(t, dir, folder); device != "none" || took < startTimeout {
