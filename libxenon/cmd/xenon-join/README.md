@@ -9,6 +9,10 @@ random ID it keeps across reinstalls with its code request, and the service keep
 copy, so it keeps its name rather than becoming "watch-2"; another device is never deleted, even one
 with the same name.
 
+A device in the network can also remove another device of its network, such as a lost phone. The
+service looks the caller up with WhoIs, so it only touches the caller's own network, and it never
+removes the caller itself, which leaves the network instead.
+
 ## Set up
 
 1. A Headscale API key, and a pre-auth key tagged `tag:xenon-join` for its first start.

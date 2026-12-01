@@ -20,6 +20,7 @@ Node
 │  ├─ GET /link ──────────────────────────────► this package's Routes (serve.go)
 │  └─ the other packages' Routes ─────────────► /press/ /pair/ /forget/ /screen /chats /mcp
 ├─ OnRemoved: the server stops accepting it ──► Forget the keys ──► "removed" ──► the app joins again
+├─ Remove(device): cmd/xenon-join deletes another device of this network, which then hears "removed"
 └─ Close (keys kept) · SignOut (the server drops the keys) · Forget (keys gone)
 ```
 
@@ -112,10 +113,10 @@ leaves no copy behind.
 | `ListenPacket()` | server.go | a UDP port on this device's network address, for screen's WebRTC |
 | `Proxy()` | proxy.go | a SOCKS5 proxy on 127.0.0.1, for apps not written in Go |
 | `Peers()` | peers.go | the other devices, online or not, each with the State it told (empty while offline) |
-| `AskCode()`, `Add()` | code.go | a code for a device without a browser to show; adding the device showing one |
+| `AskCode()`, `Add()`, `Remove()` | joinservice.go | a code for a device without a browser to show; adding the device showing one; removing another device |
 
 `Config` (`config.go`) comes from `xenon.json` (`controlUrl`, `joinSeconds`, `peerPort`, and
-`joinUrl` and `addUrl`, the join service from outside and inside the network), except
+`joinUrl` and `memberUrl`, the join service from outside and inside the network), except
 `Hostname`, `Dir`, `Secrets` and the first `State`, which the app sets.
 
 The device's keys are tsnet's state, kept in the app's `Secrets` under `network.state`

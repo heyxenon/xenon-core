@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net"
 	"net/http"
@@ -44,6 +45,7 @@ func (s *server) waitingRoutes(routes *http.ServeMux) {
 // network.
 func (s *server) memberRoutes(routes *http.ServeMux) {
 	routes.HandleFunc("POST "+network.AddPath, s.serveAdd)
+	routes.HandleFunc("POST "+network.RemovePath, s.serveRemove)
 }
 
 // serveCode gives a device waiting at a sign-in link a code to show.
@@ -98,6 +100,35 @@ func (s *server) serveAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("added a device to user %d's network", user)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// serveRemove deletes another device of the caller's network, such as a
+// lost phone.
+func (s *server) serveRemove(w http.ResponseWriter, r *http.Request) {
+	caller, err := s.whois.WhoIs(r.Context(), r.RemoteAddr)
+	if err != nil || caller.Node.IsTagged() {
+		http.Error(w, "Only a device in a network can remove one.", http.StatusForbidden)
+		return
+	}
+	var asked network.RemoveAsk
+	err = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&asked)
+	if err != nil || asked.Device == "" {
+		http.Error(w, "Send the device's name.", http.StatusBadRequest)
+		return
+	}
+	err = s.headscale.remove(r.Context(), caller.Node.User, asked.Device, caller.Node.Key)
+	switch {
+	case errors.Is(err, errNoSuchDevice):
+		http.Error(w, "No device of your network has that name.", http.StatusNotFound)
+	case errors.Is(err, errCaller):
+		http.Error(w, "To remove this device, leave the network on it.", http.StatusBadRequest)
+	case err != nil:
+		log.Print(err)
+		http.Error(w, "The network's server couldn't remove it now.", http.StatusBadGateway)
+	default:
+		log.Printf("removed a device from user %d's network", caller.Node.User)
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // registrationIn is the sign-in a link is for, its last part, e.g.
