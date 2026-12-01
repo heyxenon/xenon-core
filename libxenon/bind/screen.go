@@ -70,13 +70,17 @@ func (x *Xenon) watchScreen(ctx context.Context, device string, takeControl bool
 	return x.controlFor(ctx, device)
 }
 
-// controlFor takes control of device for the tool share_screen. When that
+// controlFor takes control of device for the tool share_screen, held as the
+// bluetooth tools' presses are. When that
 // fails, as when nothing can press on it, the event "released" with "why"
 // tells the app, which opened the watch with control and hears nothing else.
 func (x *Xenon) controlFor(ctx context.Context, device string) error {
 	_, controller, err := x.controlNow()
 	if err == nil {
 		err = controller.Control(ctx, device)
+	}
+	if err == nil {
+		x.toolHolds.keep(device, true)
 	}
 	if err != nil {
 		x.send("released", map[string]string{"target": device, "why": err.Error()})
