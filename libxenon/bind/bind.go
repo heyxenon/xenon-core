@@ -51,6 +51,9 @@ type Host interface {
 	// OpenURL shows a sign-in page in a browser, which the app may close on
 	// the event "account".
 	OpenURL(url string) error
+	// Played is how much of what xenon said the person has heard since the
+	// last "hush": the characters of what the events "speak" said.
+	Played() int64
 	secrets.Store
 }
 
@@ -127,7 +130,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
 	x.hearing = newHearing(x)
-	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send})
+	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.tell})
 	if err != nil {
 		cancel()
 		return nil, err
@@ -365,6 +368,9 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	}
 	if do := voiceCall(name, x.hearing); do != nil {
 		return do(args)
+	}
+	if name == "stop" {
+		x.hearing.talk.Hush()
 	}
 	if do := chatCall(x.ctx, name, x.chats); do != nil {
 		return do(args)

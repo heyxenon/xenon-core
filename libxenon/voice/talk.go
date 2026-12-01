@@ -7,23 +7,29 @@ import (
 	"time"
 )
 
-// Talk is talk mode in one chat: it hears the person's turn out and asks it
-// in the chat as typing does.
+// Talk is talk mode in one chat: it hears the person's turn out, asks it in
+// the chat as typing does, and speaks the reply as it is written, in the
+// device's own voice (reply.go).
 type Talk struct {
 	Ask    func(chat, text string) error // asks text in chat, as the composer's send does
 	Stop   func(chat string)             // stops chat's turn, as its Stop button does
-	Tell   func(topic string, v any)     // tells the app "talk"
+	Tell   func(topic string, v any)     // tells the app "talk", "speak" and "hush"
+	Played func() int64                  // the characters "speak" has said since the last "hush"
 	Behind func() bool                   // sound has come that hearing hasn't heard yet
 	Config Config
 
-	mu   sync.Mutex
-	chat string // talk is on in it; "" while off
-	turn Turn
-	over *time.Timer // ends the turn once the person has finished
+	mu    sync.Mutex
+	chat  string // talk is on in it; "" while off
+	turn  Turn
+	over  *time.Timer // ends the turn once the person has finished
+	aloud bool        // the reply being written is spoken
+	reply string      // what is written of it and not yet spoken
+	said  int64       // characters handed to "speak" since the last "hush"
 }
 
 // Set turns talk on in chat, as the mic button does, or off: off drops what
-// was heard. Chat "" starts a new chat, which the event "talk" names.
+// was heard and hushes. Chat "" starts a new chat, which the event "talk"
+// names.
 func (t *Talk) Set(chat string, on bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -51,6 +57,7 @@ func (t *Talk) off() {
 	if t.chat == "" {
 		return
 	}
+	t.hush()
 	t.Tell("talk", map[string]any{"chat": t.chat, "on": false})
 	t.chat, t.turn = "", Turn{}
 	if t.over != nil {
@@ -63,6 +70,14 @@ func (t *Talk) On() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.chat
+}
+
+// Listens says whether hearing listens now: while talk is on, but not while
+// xenon speaks, as the mic would hear its voice as the person's.
+func (t *Talk) Listens() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.chat != "" && !t.speaking()
 }
 
 // Heard takes a line speech to text heard, Done once it is finished; the
@@ -104,6 +119,7 @@ func (t *Talk) end() {
 	switch ask = strings.TrimSpace(ask); {
 	case ask == "" || chat == "":
 	case Stops(ask):
+		t.Hush()
 		t.Stop(chat)
 	default:
 		if err := t.Ask(chat, ask); err != nil {

@@ -1,6 +1,7 @@
 package bind
 
 import (
+	"encoding/json"
 	"errors"
 	"sync"
 	"sync/atomic"
@@ -32,7 +33,7 @@ type hearing struct {
 
 func newHearing(x *Xenon) *hearing {
 	h := &hearing{x: x, frames: make(chan []float32, x.voice.MicQueue)}
-	h.talk = &voice.Talk{Ask: h.ask, Stop: h.stop, Tell: x.send, Behind: h.behind, Config: x.voice}
+	h.talk = &voice.Talk{Ask: h.ask, Stop: h.stop, Tell: x.send, Played: x.host.Played, Behind: h.behind, Config: x.voice}
 	go h.run()
 	return h
 }
@@ -136,7 +137,7 @@ func (h *hearing) hear(pcm []float32) {
 	ears, fresh := h.ears, h.fresh
 	h.fresh = false
 	h.mu.Unlock()
-	if h.talk.On() == "" {
+	if !h.talk.Listens() {
 		h.pending = nil
 		return
 	}
@@ -237,4 +238,12 @@ func (h *hearing) playFile(path string) error {
 		h.mu.Unlock()
 	}()
 	return nil
+}
+
+// tell tells the app what changed of the chats, and talk, which speaks
+// their replies.
+func (x *Xenon) tell(topic string, v any) {
+	body, _ := json.Marshal(v)
+	x.host.Event(topic, string(body))
+	x.hearing.talk.Told(topic, body)
 }

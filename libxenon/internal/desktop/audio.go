@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"math"
 	"slices"
 
 	"github.com/gen2brain/malgo"
@@ -36,3 +37,7 @@ func (Host) Listen(hear func(pcm []byte)) (stop func(), err error) {
 		ctx.Free()
 	}, nil
 }
+
+// Played says the person heard all xenon said: the desktop apps don't speak
+// in the device's own voice, so talk never waits for it.
+func (Host) Played() int64 { return math.MaxInt64 }

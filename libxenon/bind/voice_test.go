@@ -9,21 +9,25 @@ import (
 	"github.com/heyxenon/xenon/libxenon/voice"
 )
 
-// A turn heard in talk mode is asked in its chat as a typed one is.
-func TestTalkAsks(t *testing.T) {
+// A turn heard in talk mode is asked in its chat as a typed one is, and
+// the reply is spoken in the device voice.
+func TestTalkAsksAndSpeaks(t *testing.T) {
 	x, app, dir := onThisDevice(t)
 	call(t, x, "start_model", "{}")
 	becomes(t, app, "")
 	calls(t, dir, "chat", "save")
 	call(t, x, "talk", `{"chat":"c1","on":true}`)
 	x.hearing.talk.Heard(voice.Heard{Words: "what's the weather", Done: true})
-	for end := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if history := call(t, x, "history", `{"chat":"c1"}`); strings.Contains(history, "what's the weather") {
-			break
+	select {
+	case said := <-app.spoke:
+		if said != "hi" {
+			t.Fatalf("talk said %q, want the reply, hi", said)
 		}
-		if time.Now().After(end) {
-			t.Fatal("the turn wasn't asked in 10 s")
-		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("talk said nothing in 10 s")
+	}
+	if history := call(t, x, "history", `{"chat":"c1"}`); !strings.Contains(history, "what's the weather") {
+		t.Fatalf("the chat holds %s", history)
 	}
 }
 

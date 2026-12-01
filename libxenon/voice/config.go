@@ -2,8 +2,8 @@ package voice
 
 import "time"
 
-// Config is xenon.jsonc's "voice": the models hearing downloads, and how it
-// hears (README.md#settings).
+// Config is xenon.jsonc's "voice": the models hearing downloads, how it
+// hears, and how soon a reply is spoken (README.md#settings).
 type Config struct {
 	LowEndGB          int     `json:"lowEndGB"`
 	MicQueue          int     `json:"micQueue"`
@@ -17,6 +17,9 @@ type Config struct {
 	BehindSeconds     float64 `json:"behindSeconds"`
 	FilePieceSeconds  float64 `json:"filePieceSeconds"`
 	FileQuietSeconds  float64 `json:"fileQuietSeconds"`
+
+	EarlyClauseLetters int `json:"earlyClauseLetters"`
+	EarlyWords         int `json:"earlyWords"`
 
 	VAD          VADConfig `json:"vad"`
 	SpeechToText STTConfig `json:"speechToText"`

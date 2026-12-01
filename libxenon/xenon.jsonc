@@ -60,6 +60,8 @@
     "behindSeconds": 0.1, // while sound is still queued, the turn looks again this soon
     "filePieceSeconds": 0.1, // hear_file hands over a recording in pieces this long
     "fileQuietSeconds": 1.5, // and this much quiet after it, to end the turn
+    "earlyClauseLetters": 12, // while xenon is quiet, a reply's first clause this long is spoken early
+    "earlyWords": 8, // and so are its first words, this many, if they come first
     // Silero VAD tells speech from quiet.
     "vad": {
       "threads": 1,
