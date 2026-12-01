@@ -14,10 +14,16 @@ type State struct {
 	ControlledBy string `json:"controlledBy"` // the device pressing through it now, or ""; set by whoever presses
 
 	// Buddy: it poses as a Bluetooth keyboard and mouse for devices that can't press on themselves.
-	Buddy    bool     `json:"buddy"`    // it can be one (Android, Mac; never an iPhone)
+	Buddy    bool     `json:"buddy"`    // it can be one (Android, Linux, Windows, Mac; never an iPhone)
 	BuddyFor []string `json:"buddyFor"` // the devices it is paired with, e.g. ["iphone"]
 	LinkedTo string   `json:"linkedTo"` // the one it is connected to now, or ""
 	Touch    bool     `json:"touch"`    // it also poses as a touchscreen
+	Doorbell bool     `json:"doorbell"` // it serves a doorbell, a Bluetooth LE service that wakes a paused xenon
+	Listens  bool     `json:"listens"`  // it listens for doorbells, which wake it when paused and tell a keyboard which bond is it
+
+	// Offering: an iPhone shows the sheet that starts its broadcast now, for its keyboard to press Start Sharing.
+	Offering bool `json:"offering"`
+	Front    bool `json:"front"` // an iPhone's xenon is the app in front, where iOS lets it offer the sheet
 
 	Model string `json:"model"` // the ID of the model it answers chats with, or "" when it has none
 

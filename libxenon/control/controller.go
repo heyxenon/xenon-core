@@ -50,9 +50,9 @@ func (c *Controller) Control(ctx context.Context, target string) error {
 	tries, by := route(me.Name, target, append(peers, me))
 	switch {
 	case by != "":
-		return &words.Word{Key: "control.someone_pressing", Args: words.Args{"controller": by, "device": target}}
+		return &words.Word{Key: "control.someone_pressing", Args: words.Args{"controller": c.node.Label(by), "device": c.node.Label(target)}}
 	case len(tries) == 0:
-		return &words.Word{Key: "control.cant_press", Args: words.Args{"device": target}}
+		return &words.Word{Key: "control.cant_press", Args: words.Args{"device": c.node.Label(target)}}
 	}
 	for _, to := range tries {
 		err = c.start(ctx, target, to)
