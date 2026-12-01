@@ -26,6 +26,7 @@ type Notice struct {
 // the text they typed.
 type Answer struct {
 	Plugin string `json:"plugin"`
+	Notice string `json:"notice,omitempty"` // its ID, which a drafted reply's Send needs
 	Button string `json:"button,omitempty"`
 	Text   string `json:"text,omitempty"`
 }

@@ -31,7 +31,8 @@
     "turn_on": "Turn on",
     "why": "Why?",
     "remove": "Remove",
-    "start": "Start"
+    "start": "Start",
+    "send": "Send"
   },
   "join": {
     "about_computer": "Ask, and xenon does it on your computer.",
@@ -245,6 +246,7 @@
     "click_and_type_about": "Use the keyboard and mouse.",
     "contacts": "Contacts",
     "contacts_about": "Look up your contacts.",
+    "exact_alarms": "Exact alarms",
     "files": "Files",
     "files_about": "Read and save your files.",
     "local_network": "Local network",
@@ -279,6 +281,7 @@
   },
   "plugins": {
     "away": "{device} is away",
+    "draft_gone": "That reply waited too long, or xenon restarted, so it wasn't sent.",
     "failed": "Last run failed: {why}",
     "needs": "Needs {permission}",
     "never_ran": "Hasn’t run yet",
@@ -289,10 +292,12 @@
     "on_bluetooth": "When a Bluetooth device connects or goes",
     "on_device": "On {device}",
     "on_focus": "When Do Not Disturb changes",
+    "on_motion": "When this device starts to move",
     "on_notice": "When a notice comes",
     "on_notice_removed": "When a notice goes away",
     "on_place": "At a place",
     "on_power": "When the power changes",
+    "on_presence": "When one of your devices comes or goes",
     "on_reply": "When you answer its notice",
     "on_run": "When you run it",
     "on_screen": "When the screen locks or unlocks",
@@ -311,6 +316,7 @@
     "remove_ask": "Remove {title}?",
     "reply": "Reply",
     "run_failed": "Failed {when}",
+    "run_late": "Ran late {when}",
     "run_now": "Run now",
     "run_ran": "Ran {when}",
     "run_refused": "Refused {when}",
@@ -329,9 +335,11 @@
     "tell_xenon_about": "Sets off the plugins waiting for this signal.",
     "thinks": "Thinks",
     "title": "Plugins",
+    "tools_not_listed": "{device} didn't list its tools.",
     "unreadable": "Couldn't read the plugins on {device}.",
     "uses": "Uses {tools}",
     "why_kept_here": "It failed; what its code threw shows only on its own device.",
+    "why_late": "The device was asleep when it was due.",
     "why_running": "It was still running.",
     "why_thought": "It thought less than {minutes} minutes ago.",
     "why_threw": "Its code threw: {why}"

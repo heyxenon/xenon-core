@@ -16,6 +16,7 @@ const keptRuns = 50
 // The outcomes of a run.
 const (
 	outcomeRan     = "ran"
+	outcomeLate    = "late" // ran long after its time
 	outcomeSkipped = "skipped"
 	outcomeFailed  = "failed"
 	outcomeRefused = "refused"
@@ -25,9 +26,9 @@ const (
 type Ran struct {
 	At      time.Time `json:"at"`
 	Trigger string    `json:"trigger"`         // the event's kind, such as "time"
-	Outcome string    `json:"outcome"`         // ran, skipped, failed or refused
+	Outcome string    `json:"outcome"`         // ran, late, skipped, failed or refused
 	Tools   []string  `json:"tools,omitempty"` // the tools it used, in the order it first used them
-	Why     string    `json:"why,omitempty"`   // why it was skipped, failed or refused: a Word as JSON, or what its code threw
+	Why     string    `json:"why,omitempty"`   // why it was late, skipped, failed or refused: a Word as JSON, or what its code threw
 }
 
 // Runs lists a plugin's last runs, newest first.
