@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"testing"
@@ -15,8 +16,9 @@ import (
 // fakeDevice is one device of a network of tool servers in the test, which
 // notes what its tools asked of it.
 type fakeDevice struct {
-	locked bool
-	state  network.State // its own, which says whose keyboard it is
+	locked   bool
+	state    network.State     // its own, which says whose keyboard it is
+	pictures map[string][]byte // the screens it shows, by device
 
 	mu  sync.Mutex
 	did []string
@@ -67,6 +69,13 @@ func fakeNetwork(t *testing.T, names []string, devices map[string]*fakeDevice) *
 					return nil
 				},
 				Unwatch: func(device string) { f.note("unwatch " + device) },
+				Shows:   func(device string) bool { return f.pictures[device] != nil },
+				Picture: func(_ context.Context, device string) ([]byte, error) {
+					if f.pictures[device] == nil {
+						return nil, errors.New("not shown")
+					}
+					return f.pictures[device], nil
+				},
 			},
 			Bluetooth: Bluetooth{
 				Press: func(_ context.Context, device string, inputs []control.Input) error {
@@ -102,8 +111,8 @@ func call(t *testing.T, session *mcp.ClientSession, tool string, args map[string
 }
 
 // Asked on the phone to show the Mac on the TV, the TV shows it, with no one
-// asked on the Mac, and stop ends it on the TV; showing this screen here is
-// nothing to do.
+// asked on the Mac, and stop ends it on the TV; the phone can watch its own
+// screen for its tools.
 func TestShareScreen(t *testing.T) {
 	phone, mac, tv := &fakeDevice{}, &fakeDevice{}, &fakeDevice{}
 	session := fakeNetwork(t, []string{"phone", "mac", "tv"}, map[string]*fakeDevice{"phone": phone, "mac": mac, "tv": tv})
@@ -120,8 +129,11 @@ func TestShareScreen(t *testing.T) {
 	if got := tv.done(); got[len(got)-1] != "unwatch mac" {
 		t.Errorf("after stop, the tv did %v", got)
 	}
-	if got := call(t, session, "share_screen", map[string]any{}); got == "" {
-		t.Error("showing the phone on itself worked")
+	if got := call(t, session, "share_screen", map[string]any{}); got != "" {
+		t.Errorf("showing the phone its own screen said %q", got)
+	}
+	if got := phone.done(); len(got) == 0 || got[len(got)-1] != "watch phone" {
+		t.Errorf("shown its own screen, the phone did %v", got)
 	}
 	if got := call(t, session, "share_screen", map[string]any{"control": true}); got == "" {
 		t.Error("the phone took control of itself")

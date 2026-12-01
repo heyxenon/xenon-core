@@ -141,7 +141,7 @@ func join(ctx context.Context, c Config, heard func(ipn.Notify)) (*Node, error) 
 		network:  status.Self.UserID,
 		suffix:   suffix,
 		peerPort: c.PeerPort,
-		table:    table{states: map[string]State{name: c.State}, stateArrived: make(chan struct{}, 1)},
+		table:    table{states: map[string]State{name: c.State}, stateArrived: make(chan struct{}, 1), changed: make(chan struct{})},
 		links:    links{open: map[string]*link{}, dialing: map[string]bool{}, handlers: map[string]func(string, json.RawMessage){}},
 	}
 	node.Handle("state", node.hearState)
@@ -197,7 +197,7 @@ func (n *Node) Forget(c Config) error {
 }
 
 // OnRemoved calls removed if the server stops accepting this device: it was
-// removed or signed out elsewhere, also when that is only found out just
+// removed or signed out, here or elsewhere, also when that is only found out just
 // after Up. It returns at once; removed is called from a background
 // goroutine.
 func (n *Node) OnRemoved(removed func()) {

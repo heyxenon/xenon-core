@@ -1,0 +1,19 @@
+// Runs in Go, in plugins.go.
+{
+  "description": "Write a plugin: a small JavaScript program that runs on this device on a schedule, as the person asked, and acts only through xenon.call(tool, args), which returns the tool's answer or throws. It is off until the person turns it on in Plugins, so say so. The same name replaces a plugin and turns it off.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "name": {"type": "string", "description": "Lower-case words joined by hyphens, such as evening-ring."},
+      "title": {"type": "string", "description": "A short title, such as Evening ring."},
+      "about": {"type": "string", "description": "One sentence in the person's words, such as Rings this phone every evening at 9."},
+      "when": {"type": "string", "description": "A cron line in this device's time, such as 0 21 * * *; at most every 15 minutes."},
+      "tools": {"type": "array", "items": {"type": "string"}, "description": "The tools the code calls, such as ring; it may call no others."},
+      "code": {"type": "string", "description": "The program, such as xenon.call(\"ring\", {});"},
+    },
+    "required": ["name", "title", "about", "when", "tools", "code"],
+    "additionalProperties": false,
+  },
+  "whileLocked": true,
+  "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux"],
+}

@@ -2,14 +2,18 @@ package control
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/network/networktest"
+	"tailscale.com/tstest/integration/testcontrol"
 )
 
 // A controller presses on a device that presses on itself, over the network
@@ -152,10 +156,9 @@ func TestControlFallsBackToBuddy(t *testing.T) {
 	}
 	serveOn(t, helper, buddy)
 	helper.SetState(func(s *network.State) { s.Buddy = true })
-	if err := buddy.Pair(context.Background(), "target", "Target", ""); err != nil {
+	if err := buddy.paired("target", ""); err != nil {
 		t.Fatal(err)
 	}
-	<-radioed // the pairing
 	first := controller(t, networktest.Join(t, control, "first"), func(string) {})
 	for deadline := time.Now().Add(20 * time.Second); len(first.node.StateOf("helper").BuddyFor) == 0; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
@@ -263,47 +266,11 @@ func buddyFor(t *testing.T, target string, radio func(Op) error) (*Controller, c
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := buddy.paired(target, "iPhone"); err != nil {
+	if err := buddy.paired(target, network.IOS); err != nil {
 		t.Fatal(err)
 	}
 	ended := make(chan string, 1)
 	return NewController(mac, buddy, func(device string) { ended <- device }), ended
-}
-
-// A device asks another to be its buddy, and later to forget it: the buddy's
-// radio pairs and forgets, and its state says whom it is the buddy of.
-func TestAskBuddy(t *testing.T) {
-	control := networktest.Control(t)
-	helper := networktest.Join(t, control, "helper")
-	radioed := make(chan Op, 10)
-	buddy, err := NewBuddy(helper, t.TempDir(), func(op Op) error { radioed <- op; return nil }, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	serveOn(t, helper, buddy)
-	phone := networktest.Join(t, control, "phone")
-
-	if err := phone.Call(context.Background(), "helper", "POST", "/pair/phone", "", nil); err == nil {
-		t.Fatal("the buddy paired with no Bluetooth name")
-	}
-	if err := phone.Call(context.Background(), "helper", "POST", "/pair/phone", "Phone", nil); err != nil {
-		t.Fatal(err)
-	}
-	if op := <-radioed; op.Do != "pair" || op.Name != "Phone" {
-		t.Fatalf("the buddy's radio was asked to %s %q", op.Do, op.Name)
-	}
-	if got := helper.StateOf("helper").BuddyFor; len(got) != 1 || got[0] != "phone" {
-		t.Fatalf("the buddy says it is the buddy of %v", got)
-	}
-	if err := phone.Call(context.Background(), "helper", "POST", "/forget/phone", nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	if got := helper.StateOf("helper").BuddyFor; got != nil {
-		t.Fatalf("the buddy still says it is the buddy of %v", got)
-	}
-	if err := phone.Call(context.Background(), "helper", "POST", "/forget/phone", nil, nil); err == nil {
-		t.Fatal("the buddy forgot a device it isn't paired with")
-	}
 }
 
 // controller is node's controller once it knows the target presses on itself.
@@ -351,5 +318,142 @@ func serveOn(t *testing.T, node *network.Node, b *Buddy) {
 	b.Routes(routes)
 	if err := node.Serve(routes); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A doorbell signs each ring with the secret it keeps for the listener,
+// which the listener, and no other, fetches from it, and keeps while the
+// doorbell is on the network.
+func TestBell(t *testing.T) {
+	control := networktest.Control(t)
+	_, buddy, radioed := doorbell(t, control)
+	phone, phoneBuddy := listener(t, control, "phone")
+	stranger := networktest.Join(t, control, "stranger")
+
+	if err := buddy.Ring(context.Background(), "phone", ""); err == nil {
+		t.Fatal("the doorbell rang for a device that has no secret of it")
+	}
+	kept := keptSecrets{}
+	peers, _ := phone.Peers(context.Background())
+	if err := phoneBuddy.LearnBells(context.Background(), peers, kept); err != nil || !strings.Contains(kept[doorbells], "helper") {
+		t.Fatalf("the phone kept %q, %v", kept[doorbells], err)
+	}
+	var secret []byte
+	if err := phone.Call(context.Background(), "helper", "GET", "/bell/phone", nil, &secret); err != nil || !strings.Contains(kept[doorbells], base64.StdEncoding.EncodeToString(secret)) {
+		t.Fatalf("the phone kept %q, not secret %x, %v", kept[doorbells], secret, err)
+	}
+	if err := stranger.Call(context.Background(), "helper", "GET", "/bell/phone", nil, &secret); err == nil {
+		t.Fatal("another device got the phone's doorbell secret")
+	}
+	if err := buddy.Ring(context.Background(), "phone", ""); err != nil {
+		t.Fatal(err)
+	}
+	ring := <-radioed
+	var number int64
+	var signature string
+	fmt.Sscanf(ring.Bell, "%d %s", &number, &signature)
+	if ring.Do != "ring" || ring.Device != "phone" || signature != sign(secret, "ring", "phone", number) || ring.Answer != sign(secret, "answer", "phone", number) {
+		t.Fatalf("the ring %q, answering %q, isn't signed with the phone's secret", ring.Bell, ring.Answer)
+	}
+	// A doorbell that left the network takes its secret with it.
+	if err := phoneBuddy.LearnBells(context.Background(), nil, kept); err != nil || strings.Contains(kept[doorbells], "helper") {
+		t.Fatalf("with the helper gone, the phone kept %q, %v", kept[doorbells], err)
+	}
+}
+
+// A keyboard learns it is bonded with a listener once its doorbell's know
+// is answered, and asks one that didn't answer again only later.
+func TestLearn(t *testing.T) {
+	control := networktest.Control(t)
+	helper, buddy, radioed := doorbell(t, control)
+	helper.SetState(func(s *network.State) { s.Buddy = true })
+	phone, phoneBuddy := listener(t, control, "phone")
+	peers, _ := phone.Peers(context.Background())
+	phoneBuddy.LearnBells(context.Background(), peers, keptSecrets{})
+	for deadline := time.Now().Add(20 * time.Second); !helper.StateOf("phone").Listens; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the helper never heard the phone listens")
+		}
+	}
+	peers, _ = helper.Peers(context.Background())
+
+	buddy.radio = func(op Op) error { radioed <- op; return errors.New("not bonded") }
+	buddy.Learn(peers)
+	if op := <-radioed; op.Do != "know" || op.Device != "phone" {
+		t.Fatalf("the keyboard's radio was asked to %s %q", op.Do, op.Device)
+	}
+	if got := helper.StateOf("helper").BuddyFor; got != nil {
+		t.Fatalf("an unanswered know made the keyboard the buddy of %v", got)
+	}
+	buddy.Learn(peers)
+	select {
+	case op := <-radioed:
+		t.Fatalf("the keyboard asked again at once: %s", op.Do)
+	default:
+	}
+
+	buddy.radio = func(op Op) error { radioed <- op; return nil }
+	buddy.asked = map[string]ask{}
+	buddy.Learn(peers)
+	<-radioed
+	if got := helper.StateOf("helper").BuddyFor; len(got) != 1 || got[0] != "phone" {
+		t.Fatalf("the keyboard says it is the buddy of %v", got)
+	}
+}
+
+// doorbell is a device "helper" serving a doorbell, whose radio's ops go to
+// the channel.
+func doorbell(t *testing.T, control *testcontrol.Server) (*network.Node, *Buddy, chan Op) {
+	helper := networktest.Join(t, control, "helper")
+	radioed := make(chan Op, 10)
+	buddy, err := NewBuddy(helper, t.TempDir(), func(op Op) error { radioed <- op; return nil }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serveOn(t, helper, buddy)
+	helper.SetState(func(s *network.State) { s.Doorbell = true })
+	return helper, buddy, radioed
+}
+
+// listener is a device that listens for doorbells, once it hears the helper
+// serves one.
+func listener(t *testing.T, control *testcontrol.Server, name string) (*network.Node, *Buddy) {
+	node := networktest.Join(t, control, name)
+	b, err := NewBuddy(node, t.TempDir(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serveOn(t, node, b)
+	node.SetState(func(s *network.State) { s.Listens = true })
+	for deadline := time.Now().Add(20 * time.Second); !node.StateOf("helper").Doorbell; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s never heard the helper serves a doorbell", name)
+		}
+	}
+	return node, b
+}
+
+// keptSecrets is an app's secrets, in memory.
+type keptSecrets map[string]string
+
+func (k keptSecrets) Secret(name string) (string, error) { return k[name], nil }
+
+func (k keptSecrets) SetSecret(name, secret string) error {
+	k[name] = secret
+	return nil
+}
+
+// A pairing made without a platform learns it from the peer's state.
+func TestLearnPlatforms(t *testing.T) {
+	buddy, err := NewBuddy(networktest.Join(t, networktest.Control(t), "mac"), t.TempDir(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := buddy.paired("iphone", ""); err != nil {
+		t.Fatal(err)
+	}
+	buddy.LearnPlatforms([]network.Peer{{Name: "iphone", State: network.State{Platform: network.IOS}}})
+	if got := buddy.platformOf("iphone"); got != network.IOS {
+		t.Fatalf("platform %q, want ios", got)
 	}
 }

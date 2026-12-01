@@ -8,6 +8,8 @@ device can send to any chat. A turn of a chat runs on one device at a time:
   the device that one thinks on (see Who answers).
 - **The running device can't be reached within 10 seconds:** the sender
   takes the chat on.
+- **The device is an iPhone whose xenon iOS paused:** its Bluetooth keyboard
+  wakes it first (`Config.Wake`, see control's README).
 
 A device that joins catches up with the others before it answers anything,
 so a message still queued on it that another device answered meanwhile isn't
@@ -203,7 +205,8 @@ device goes on as before:
   of them.
 
 It also fails, with `anyway` too, when the device can't sign out of the
-network: `leave.couldnt_sign_out`.
+network: `leave.couldnt_sign_out`. Once it has signed out, the app hears
+`removed` and joins again, as when another device removes it.
 
 With `anyway`, a turn running here stops, messages waiting here are lost,
 and so is anything no device online copied. When the app's `peers` list is

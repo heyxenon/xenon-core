@@ -25,6 +25,7 @@ import (
 	"github.com/heyxenon/xenon/libxenon/internal/secrets"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/plugins"
 	"github.com/heyxenon/xenon/libxenon/providers"
 	"github.com/heyxenon/xenon/libxenon/screen"
 	"github.com/heyxenon/xenon/libxenon/thinking"
@@ -65,11 +66,14 @@ type Xenon struct {
 	answered chan struct{} // closed when chats.Run returns
 	accounts []*providers.Account
 	tools    *tools.Tools
+	plugins  *plugins.Plugins
 	thinking thinking.Config // xenon.json's, which every model's agent starts from
 	zone     string          // the device's time zone, e.g. "Asia/Kolkata"
 	dir      string          // the device's folder, where local models are kept
 	libs     string          // where the app ships llama-server, if it does
 	local    localModel      // the model this device runs, if it runs one
+
+	joinWithCode bool // the device has no browser to sign in with
 
 	mu       sync.Mutex
 	net      *network.Node   // nil until Start joins
@@ -83,7 +87,7 @@ type Xenon struct {
 	screen     *screen.Screen
 	toolCalls  map[string]chan toolResult
 
-	toolControls map[string]*time.Timer // lets go of a device the tools took control of
+	toolHolds *holds // the devices the tools took control of
 }
 
 // device is the part of the settings that differs per device.
@@ -95,6 +99,8 @@ type device struct {
 	Libs  string     `json:"libs"` // where the app ships llama-server, if it does
 	Model whoAnswers `json:"model"`
 	Tools []string   `json:"tools"` // what this app runs, from the tools folder
+
+	JoinWithCode bool `json:"joinWithCode"` // e.g. a watch, which has no browser
 }
 
 // New reads the app's settings, e.g.
@@ -118,12 +124,14 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
+	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, joinWithCode: d.JoinWithCode, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}}
+	x.toolHolds = newHolds(toolIdle, x.releaseFromTools)
 	x.accounts = providers.Open(c.Accounts, host, func(s providers.Status) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
-	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send})
+	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Tell: x.send}
+	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send, Wake: x.wake})
 	if err != nil {
 		cancel()
 		return nil, err
@@ -137,17 +145,18 @@ func New(settings string, host Host) (*Xenon, error) {
 		Reach:    func(device string) mcp.Transport { return toolsOn{x, device} },
 		Files:    x.files,
 		Skills:   filepath.Join(d.Dir, "skills"),
+		Plugins:  x.plugins,
 		Allow:    x.allow,
 		Screens: tools.Screens{
 			StopShowing: x.stopShowing,
 			Watch:       x.watchScreen,
 			Unwatch:     x.unwatchScreen,
+			Shows:       x.screenShows,
+			Picture:     x.screenPicture,
 		},
 		Bluetooth: tools.Bluetooth{
-			Pair:   x.pairKeyboard,
-			Forget: x.forgetKeyboard,
-			Press:  x.pressForTool,
-			State:  x.ownState,
+			Press: x.pressForTool,
+			State: x.ownState,
 		},
 	})
 	if err != nil {
@@ -156,12 +165,22 @@ func New(settings string, host Host) (*Xenon, error) {
 		return nil, err
 	}
 	x.startWith(d.Model)
+	go x.plugins.Run(ctx, x.tools)
 	x.answered = make(chan struct{})
 	go func() {
 		defer close(x.answered)
 		x.chats.Run(ctx)
 	}()
 	return x, nil
+}
+
+// zoneOf is the device's time zone, or the system's when Go can't read it.
+func zoneOf(name string) *time.Location {
+	zone, err := time.LoadLocation(name)
+	if err != nil {
+		return time.Local
+	}
+	return zone
 }
 
 // newAgent is an agent that answers with m.
@@ -188,8 +207,9 @@ func (x *Xenon) agentConfig(m thinking.Model) (thinking.Config, error) {
 }
 
 // SetBuddy says whether this device can be another device's Bluetooth
-// keyboard and mouse: Android 9 and later and Macs can, iPhones can't. A
-// buddy is a touchscreen too, the only exact pointer on an iPhone.
+// keyboard and mouse: Android 9 and later, Linux and Windows can; Macs and
+// iPhones can't (see control/README.md). A buddy is a touchscreen too, the
+// only exact pointer on an iPhone.
 func (x *Xenon) SetBuddy(can bool) {
 	x.setState(func(s *network.State) { s.Buddy, s.Touch = can, can })
 }
@@ -212,8 +232,9 @@ func (x *Xenon) setState(change func(*network.State)) {
 }
 
 // Start joins the network and returns once the device is on it. A device
-// that has not signed in yet gets the event "link" to show; it can take
-// minutes, so the app calls Start off its UI thread.
+// that has not signed in yet gets the event "link" to show, or "code" when
+// it joins with a code; it can take minutes, so the app calls Start off its
+// UI thread.
 func (x *Xenon) Start() error {
 	x.mu.Lock()
 	config := x.config
@@ -232,8 +253,7 @@ func (x *Xenon) Start() error {
 		node, err = network.Up(x.ctx, config)
 	}
 	if errors.Is(err, network.ErrSignIn) {
-		shown := func(link string) { x.send("link", map[string]string{"link": link}) }
-		node, err = network.Ask(x.ctx, config, shown)
+		node, err = x.signIn(config)
 	}
 	if err != nil {
 		if x.ctx.Err() != nil {
@@ -241,7 +261,8 @@ func (x *Xenon) Start() error {
 		}
 		return err
 	}
-	buddy, err := control.NewBuddy(node, x.config.Dir, x.radio, x.press)
+	// Beside the network folder, not in it: a bond outlives leaving the network, which deletes that folder.
+	buddy, err := control.NewBuddy(node, filepath.Dir(x.config.Dir), x.radio, x.press)
 	if err != nil {
 		node.Close()
 		return err
@@ -271,8 +292,11 @@ func (x *Xenon) Start() error {
 	x.net, x.buddy, x.screen = node, buddy, screen
 	x.controller = control.NewController(node, buddy, func(target string) { x.send("released", map[string]string{"target": target}) })
 	app := x.config.State // what the app set while joining, not the buddy's own fields
-	node.SetState(func(s *network.State) { s.Buddy, s.Presses, s.Model = app.Buddy, app.Presses, app.Model })
+	node.SetState(func(s *network.State) {
+		s.Buddy, s.Presses, s.Model, s.Front, s.Offering = app.Buddy, app.Presses, app.Model, app.Front, app.Offering
+	})
 	x.mu.Unlock()
+	go buddy.Show()
 
 	x.send("up", node)
 	node.OnPeers(func(peers []network.Peer) {
@@ -281,6 +305,7 @@ func (x *Xenon) Start() error {
 		x.send("state", own)
 		x.send("control", control.ViewOf(node.Name, own, peers))
 		x.send("status", x.status(peers))
+		go x.learnBells(peers)
 	})
 	node.OnRemoved(func() {
 		x.forget(node)
@@ -288,6 +313,24 @@ func (x *Xenon) Start() error {
 	})
 	return nil
 }
+
+// learnBells keeps the secrets of the doorbells among peers in the app's
+// secrets, where its app checks their rings with them, and learns which
+// peers this keyboard is bonded with, and their platforms.
+func (x *Xenon) learnBells(peers []network.Peer) {
+	buddy, _, err := x.controlNow()
+	if err != nil {
+		return
+	}
+	buddy.LearnPlatforms(peers)
+	ctx, cancel := context.WithTimeout(x.ctx, bellWait)
+	defer cancel()
+	buddy.LearnBells(ctx, peers, x.host)
+	buddy.Learn(peers)
+}
+
+// bellWait is how long fetching a doorbell's secret may take.
+const bellWait = 10 * time.Second
 
 // Stop takes the device off the network, also while Start is still
 // joining, and lets go of whatever it controls, watches or shares. Its keys
@@ -362,6 +405,20 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	if do := chatCall(x.ctx, name, x.chats); do != nil {
 		return do(args)
 	}
+	if name == "set" { // changes only the fields given, e.g. {"label":"My Mac"}
+		var err error
+		x.setState(func(s *network.State) {
+			next := *s
+			if err = json.Unmarshal([]byte(args), &next); err == nil {
+				*s = next
+			}
+		})
+		return "{}", err
+	}
+	if do := pluginCall(name, x.plugins); do != nil {
+		return do(args)
+
+	}
 	x.mu.Lock()
 	node, buddy, controller, screen := x.net, x.buddy, x.controller, x.screen
 	x.mu.Unlock()
@@ -369,19 +426,14 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return "", &words.Word{Key: "devices.not_joined"}
 	}
 	switch name {
-	case "set": // changes only the fields given, e.g. {"label":"My Mac"}
-		var err error
-		node.SetState(func(s *network.State) {
-			next := *s
-			if err = json.Unmarshal([]byte(args), &next); err == nil {
-				*s = next
-			}
-		})
-		return "{}", err
 	case "leave":
 		return "{}", x.leave(node, args)
+	case "devices.add": // {"code":"482913"} adds the device showing it to this network
+		return with(func(a struct{ Code string }) error { return node.Add(x.ctx, x.config.MemberURL, a.Code) })(args)
+	case "devices.remove": // {"device":"old-phone"} takes that device off this network
+		return with(func(a struct{ Device string }) error { return node.Remove(x.ctx, x.config.MemberURL, a.Device) })(args)
 	}
-	if do := controlCall(x.ctx, name, buddy, controller); do != nil {
+	if do := controlCall(x.ctx, name, buddy, controller, x.toolHolds); do != nil {
 		return do(args)
 	}
 	if do := screenCall(x.ctx, name, screen); do != nil {
