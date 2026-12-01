@@ -296,12 +296,14 @@ func (x *Xenon) Start() error {
 }
 
 // learnBells keeps the doorbell secrets of this device's keyboards among
-// peers in the app's secrets, where its app checks their rings with them.
+// peers in the app's secrets, where its app checks their rings with them,
+// and their platforms in its pairings.
 func (x *Xenon) learnBells(peers []network.Peer) {
 	buddy, _, err := x.controlNow()
 	if err != nil {
 		return
 	}
+	buddy.LearnPlatforms(peers)
 	ctx, cancel := context.WithTimeout(x.ctx, bellWait)
 	defer cancel()
 	buddy.LearnBells(ctx, peers, x.host)

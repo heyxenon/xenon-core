@@ -313,6 +313,16 @@ func (b *Buddy) paired(device, bluetooth string, platform network.Platform) erro
 	return b.publish()
 }
 
+// LearnPlatforms remembers the platform each paired peer tells, so a pairing
+// made before platforms were kept learns it once the peer is heard from.
+func (b *Buddy) LearnPlatforms(peers []network.Peer) {
+	for _, p := range peers {
+		if p.State.Platform != "" {
+			b.db.Model(&pairing{}).Where("device = ? AND platform <> ?", p.Name, p.State.Platform).Update("platform", p.State.Platform)
+		}
+	}
+}
+
 // unpaired forgets that this device is paired with device.
 func (b *Buddy) unpaired(device string) error {
 	if err := b.db.Delete(&pairing{Device: device}).Error; err != nil {

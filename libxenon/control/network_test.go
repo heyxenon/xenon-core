@@ -422,3 +422,18 @@ func (k keptSecrets) SetSecret(name, secret string) error {
 	k[name] = secret
 	return nil
 }
+
+// A pairing made without a platform learns it from the peer's state.
+func TestLearnPlatforms(t *testing.T) {
+	buddy, err := NewBuddy(networktest.Join(t, networktest.Control(t), "mac"), t.TempDir(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := buddy.paired("iphone", "iPhone", ""); err != nil {
+		t.Fatal(err)
+	}
+	buddy.LearnPlatforms([]network.Peer{{Name: "iphone", State: network.State{Platform: network.IOS}}})
+	if got := buddy.platformOf("iphone"); got != network.IOS {
+		t.Fatalf("platform %q, want ios", got)
+	}
+}
