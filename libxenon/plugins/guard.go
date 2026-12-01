@@ -24,7 +24,7 @@ var otherDevice = []string{"use_device", "send_files"}
 
 // never are the tools no plugin may use, since it runs while nobody watches:
 // they could pay, unlock or change security settings, or change the plugins.
-var never = []string{"write_plugin", "remove_plugin", "bluetooth_pair", "bluetooth_forget", "share_screen", "run_command", "run_shortcut"}
+var never = []string{"write_plugin", "remove_plugin", "share_screen", "run_command", "run_shortcut"}
 
 // limits are what one run of a plugin may do. A plugin that thinks carries
 // them in its message, so the device whose model answers it checks them too.

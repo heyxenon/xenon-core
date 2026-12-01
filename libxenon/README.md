@@ -12,7 +12,7 @@ The Go library behind every xenon app. It joins the device to the network, keeps
 | `tools/` | the tools the model calls, and the ones a device serves to the others ([README](tools/README.md)) |
 | `control/` | one device pressing on another ([README](control/README.md)) |
 | `screen/` | watching and sharing screens ([README](screen/README.md)) |
-| `plugins/` | small scheduled scripts the model writes ([README](plugins/README.md)) |
+| `plugins/` | small programs the model writes, set off by a time, a notice, a place and more ([README](plugins/README.md)) |
 | `files/` | listing a device's files and sending them to another device |
 | `cmd/` | the programs: `xenon-stdio` and `xenon-c` host the library for desktop, `xenon-join` and `xenon-relay` run on the server |
 | `internal/` | helpers no app needs to see |

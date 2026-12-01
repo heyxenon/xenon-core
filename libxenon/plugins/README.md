@@ -35,8 +35,7 @@ names, without AI or with it:
   calling a tool stops, and a whole run stops after two minutes.
 - **Guarded.** Either kind uses only the tools it lists, here or through
   `use_device` on another device. None may use `write_plugin`,
-  `remove_plugin`, `bluetooth_pair`, `bluetooth_forget`, `share_screen`,
-  `run_command` or `run_shortcut`, since nobody watches a plugin run: it
+  `remove_plugin`, `share_screen`, `run_command` or `run_shortcut`, since nobody watches a plugin run: it
   never pays, unlocks or changes a security setting. A run that a notice set
   off may not use `use_device` or `send_files`, nor send a signal to another
   device, and neither may a run that its signal sets off here; a thinking
