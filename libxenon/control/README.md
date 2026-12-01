@@ -24,8 +24,26 @@ controller = target                                 no socket: presses on itself
   - It's sent as JSON over one open connection. There's no binary encoding.
 - **The controller** turns its own events into `Input`. It removes its own letterbox bars first, because only it knows where the picture sits in its window.
 - **The pressing device** keeps one controller at a time (`ControlledBy`), then presses on itself or translates for Bluetooth. Which one is a single "is the target me?" check.
-- **Radio** is the app's Bluetooth code: `Radio.kt` on Android, `Radio.swift` on Mac. Go can't reach Bluetooth, so it gives the app small orders: pair, link, send these bytes, unlink, forget. The app decides nothing.
-- **No rotation in State.** An iPhone maps the absolute pointer's 0..1 to its screen as the person sees it, upright or turned (tested). Pair iPhones with touch for that pointer. The mouse lands only roughly, because the iPhone speeds it up on fast moves and the screen's turn swaps its range, so it's a fallback.
+- **Radio** is the app's Bluetooth code: `Radio.kt` on Android phones and watches, `Radio.Linux.cs`
+  and `Radio.Windows.cs` on the desktop, `Keyboard.swift` and `Bell.swift` on the Mac. Go can't reach
+  Bluetooth, so it gives the app small orders (`Op`): show, link, send these bytes, unlink, ring, know.
+  The app decides nothing.
+  - Android and the Mac are classic Bluetooth keyboards; Linux and Windows are Bluetooth LE ones (HID
+    over GATT), since each keeps the classic keyboard ports for itself.
+  - Windows can't be an iPhone's: it won't name an app's Bluetooth LE keyboard, and iPhones list only
+    named ones.
+
+| Platform | Keyboard | Doorbell | Listens for doorbells |
+|---|---|---|---|
+| Android phone | yes | yes | from Android 12 |
+| Wear OS watch | where its Bluetooth has the HID device profile | yes | from Wear OS 4 |
+| Linux | yes | yes | |
+| Windows | not for an iPhone | yes | |
+| Mac | yes | yes | |
+| iPhone | | | yes |
+| Apple Watch | | | (it only asks) |
+
+- **No rotation in State.** An iPhone maps the absolute pointer's 0..1 to its screen as the person sees it, upright or turned (tested). A touchscreen keyboard gives iPhones that pointer. The mouse lands only roughly, because the iPhone speeds it up on fast moves and the screen's turn swaps its range, so it's a fallback.
 
 ## Who presses
 
@@ -66,27 +84,32 @@ The target always shows who controls it, with Stop:
 | `call("stopControl", {})` | app → Go | that Stop: ends the control |
 | `"released"` `{"target":"tv","why":"nothing can press on tv now"}` | Go → app, on the controller | control the tool `share_screen` asked for didn't start, and why; without `why`, control that had started ended |
 
-## Pairing
+## Pairing and linking
 
-```
-call("pair", {"device":"iphone","bluetooth":"iPhone","buddy":"s26"})   from any device
-└─ Buddy.Pair(device, bluetooth, via "s26")
-   ├─ via is this device, or none ──► pairs here
-   └─ via is another ──► POST /pair/iphone on s26, up to 3 min ──► pairs there
-pairs here: no Bluetooth name ──► "Enter the Bluetooth name of iphone to pair with it."
-            else Radio pair ──► the person accepts on both ──► control.db ──► BuddyFor in State
-call("forget", …): the same through POST /forget/iphone; the pairing goes even if Bluetooth won't let go
-```
+xenon pairs nothing. The person pairs a keyboard once in the iPhone's Bluetooth settings, as with any
+keyboard; every keyboard stays shown (`show`) for that while xenon runs.
+
+1. **Doorbell secrets**: a device that listens for doorbells (`listens` in its state: an iPhone, or an
+   Android phone from Android 12, `Bells.kt`) fetches a secret from every doorbell of the network
+   (`GET /bell/iphone`, served to it only) and keeps them in its keychain.
+2. **Know**: a keyboard that also serves a doorbell rings each listener it holds a secret for and isn't
+   paired with yet (`Buddy.Learn`). The bond whose link writes the signed answer back is that device's:
+   the radio keeps it under its network name, and `control.db` that this is its keyboard. A device that
+   doesn't answer is asked again after 10 minutes.
+3. **Link** comes with the first press: any other keyboard linked to the target lets go first (`POST
+   /unlink/iphone`), as an iPhone takes one keyboard link at a time; then the buddy pages it. After 30 s
+   it fails, saying what to do. A bond gone from the radio drops the pairing, which Learn finds again.
+   On Linux the iPhone is linked once it subscribes to the reports of a keyboard served afresh for the
+   link, since its audio link counts as connected too and BlueZ keeps a bonded iPhone's subscription.
+4. **Send** writes reports while linked. **Unlink** after 2 minutes idle lets go; the bond stays.
 
 ## Control view
 
-`ViewOf` (`view.go`) builds each device's two lists from everyone's State; the apps only draw them.
+`ViewOf` (`view.go`) builds each device's two lists from everyone's State; the apps only draw them,
+with one line on how to pair.
 
-- **Controls this device** (`controlling`): its paired buddies, with who is pressing through each now;
-  for an iPhone or iPad, also every online buddy it could pair with.
-- **This device controls** (`controlled`): the devices it is the buddy of; for a buddy, also every online
-  iPhone or iPad it could be the buddy of.
-- An iPhone or iPad with no paired buddy gets the hint "Pair at least one."
+- **Controls this device** (`controlling`): its buddies, with who is pressing through each now.
+- **This device controls** (`controlled`): the devices it is the buddy of.
 
 ## hid.go
 
@@ -126,22 +149,64 @@ A keyboard report is 8 bytes: `[modifiers, 0, up to six keys]`.
 
 ## The Bluetooth tools
 
-For a device that can't run xenon, such as a TV or a tablet, the model pairs a device of the
-network as its Bluetooth keyboard, mouse and touchscreen, then presses on it, with Go tools
-(`tools/bluetooth.go`) on Android and Macs:
+For a device that can't press on itself, such as an iPhone, the model presses through a keyboard of
+the network with Go tools (`tools/bluetooth.go`) on every device:
 
 | Tool | Takes | Does |
 |---|---|---|
-| `bluetooth_pair` | `device`, `bluetooth_name`, `via`? | `Buddy.Pair`, here or on `via`; the person accepts on both |
 | `bluetooth_status` | | each paired device: its keyboard, online, linked, controlled by |
 | `bluetooth_tap` | `device`, `x`, `y`, `seconds`? | a finger down and up, 0 to 1000 across and down |
 | `bluetooth_swipe` | `device`, `from_x`, `from_y`, `to_x`, `to_y` | a finger down, 8 moves, up |
 | `bluetooth_type` | `device`, `text` | `{"text"}` |
 | `bluetooth_key` | `device`, `key` | each modifier and the key down, then up in reverse, e.g. `ctrl+a` |
-| `bluetooth_forget` | `device`, `via`? | `Buddy.Forget`, here or on `via` |
 
-- Pressing asks no one: the device is the same person's, and the pairing was accepted on both.
+- Each press shows the device's screen here first if it isn't (`share_screen`'s watch), then returns
+  it as a picture one second after the press (`screen.Picture`), so the model can act, look and act
+  again; `"screen"` says why when there is none.
+
+## Bringing an iPhone up by its keyboard
+
+An iPhone shows its screen only through a broadcast someone starts on it, and iOS pauses xenon there
+once it isn't in front, taking it off the network. A doorbell and its Bluetooth keyboard bring both back
+(`bind/broadcast.go`) whenever another device needs xenon there: to watch it, as `share_screen` and
+every press do, or to think, when the iPhone answers for it.
+
+```
+watch iphone, or hand it a chat
+├─ xenon there doesn't answer (no link)
+│  ├─ Ring each doorbell, nearest first ──► xenon, woken, writes the ring back
+│  │  └─ a keyboard: Cmd+Space, "xenon", Enter ──► xenon in front within 15 s, or "may be locked"
+│  └─ none answers ──► "open xenon on iphone" (a chat isn't held up)
+└─ watch asks for frames ──► xenon offers iOS's broadcast sheet ──► state "offering" ──► tap Start Sharing ──► the picture
+```
+
+- **The doorbell** is a small Bluetooth LE service any device that can serve one runs while xenon
+  does (`Doorbell.kt`, `Doorbell.Linux.cs`, `Doorbell.Windows.cs`, `Bell.swift`); its state says
+  `doorbell`. xenon on the iPhone (`Doorbell.swift`) subscribes to every doorbell nearby, and iOS
+  wakes it for every ring, even after ending it to free memory. A doorbell whose link drops before
+  the listener subscribed, as one beside an encrypted keyboard asks to pair, isn't connected to again
+  while xenon runs, so nobody is asked to pair over and over.
+- **Its trust is a secret per doorbell and listener** (`bell.go`), made the first time the listener
+  fetches it and dropped once the doorbell leaves the network or stops serving. The app checks rings
+  with it even before Go is up. Each ring, `"<number> <signature>"`, is signed for the iPhone, and so
+  is its answer; the iPhone ignores any other ring, or one no later than that doorbell's last, so a
+  stranger's doorbell can neither ring it nor keep its own out. Neither names the iPhone.
+- **Ring** (`Buddy.Ring`, `POST /ring/{target}` on another device) takes no control. Doorbells ring
+  nearest first (`Doorbells`): this device, then the iPhone's keyboards, then the rest, until one is
+  answered; xenon, awake, comes back on the network. iOS lets no app come to the front by itself, so
+  a keyboard, when the iPhone has one, opens it.
+- **Opening it** goes through Spotlight: Cmd+Space, "xenon", Enter, which needs no pointer and finds
+  xenon wherever its icon is. The keyboard lets go after, so the model on the iPhone, which presses
+  next, can take control. Start Sharing sits just below the middle of the sheet; the pointer that
+  taps it needs AssistiveTouch on.
+- **Waits** follow the network (`Node.Changed`): xenon's `front` and `offering` states. Only
+  Spotlight sliding down is a timer.
+- **An iPhone watching itself,** for its own model's tools, has its own broadcast's frames, with no
+  connection. Its keyboard then goes Home, so typing lands in other apps, not in xenon's chat, and the
+  broadcast keeps xenon running behind them. The model opens apps by tapping their icons there.
+- Pressing asks no one: the device is the same person's, and the person paired it.
 - None of them but `bluetooth_status` runs while the device the model runs on is locked.
 - Pressing takes control of the device through `Controller.Control`, as a person does, unless this
-  device controls it already, and lets go 2 minutes after the tools last pressed, so a few presses
-  in a row don't connect Bluetooth again each time.
+  device controls it already, and lets go when the turn ends, or 2 minutes after the tools last
+  pressed, so a few presses in a row don't connect Bluetooth again each time (`bind/holds.go`). The
+  person pressing on it takes it over; a controller gone offline is let go of by the pings.

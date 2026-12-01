@@ -8,6 +8,8 @@ device can send to any chat. A turn of a chat runs on one device at a time:
   the device that one thinks on (see Who answers).
 - **The running device can't be reached within 10 seconds:** the sender
   takes the chat on.
+- **The device is an iPhone whose xenon iOS paused:** its Bluetooth keyboard
+  wakes it first (`Config.Wake`, see control's README).
 
 A device that joins catches up with the others before it answers anything,
 so a message still queued on it that another device answered meanwhile isn't

@@ -29,6 +29,13 @@ type watch struct {
 	ended chan struct{} // closed once it ends, after why is set
 	why   error         // why it ended, or nil when the device stopped showing
 	end   sync.Once
+	// askKey asks the screen for a key frame; set before shown closes.
+	askKey  func() error
+	showing sync.Once // closes shown
+
+	mu      sync.Mutex
+	key     []byte        // the newest key frame, for Picture
+	keyCame chan struct{} // closed, and replaced, at each key frame
 }
 
 // Watch starts watching device's screen, replacing an earlier watch of it:
@@ -44,6 +51,9 @@ func (s *Screen) Watch(ctx context.Context, device string, size int) error {
 // WatchShown is Watch that returns only once device's screen shows here, or
 // with why the watch ended before it did.
 func (s *Screen) WatchShown(ctx context.Context, device string, size int) error {
+	if device == s.node.Name {
+		return s.watchOwn(ctx)
+	}
 	w, err := s.watch(ctx, device, size)
 	if err != nil {
 		return err
@@ -72,7 +82,7 @@ func (s *Screen) watch(ctx context.Context, device string, size int) (*watch, er
 		pc.Close()
 		return nil, err
 	}
-	w := &watch{pc: pc, shown: make(chan struct{}), ended: make(chan struct{})}
+	w := &watch{pc: pc, shown: make(chan struct{}), ended: make(chan struct{}), keyCame: make(chan struct{})}
 	pc.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) { s.receive(device, w, track) })
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		switch state {
@@ -110,6 +120,10 @@ func (w *watch) finish(why error) {
 
 // Unwatch stops watching device's screen.
 func (s *Screen) Unwatch(device string) {
+	if device == s.node.Name {
+		s.unwatchOwn()
+		return
+	}
 	s.mu.Lock()
 	w := s.watching[device]
 	s.mu.Unlock()
@@ -163,10 +177,10 @@ func (s *Screen) offer(ctx context.Context, device string, size int, pc *webrtc.
 func (s *Screen) receive(device string, w *watch, track *webrtc.TrackRemote) {
 	pc := w.pc
 	lost := []rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(track.SSRC())}}
+	w.askKey = func() error { return pc.WriteRTCP(lost) }
 	pc.WriteRTCP(lost)
 	picture := picture{asked: time.Now()}
 	frames := newFrames(track.Codec().ClockRate)
-	shown := false
 	for {
 		packet, _, err := track.ReadRTP()
 		var timeout net.Error
@@ -187,10 +201,7 @@ func (s *Screen) receive(device string, w *watch, track *webrtc.TrackRemote) {
 				continue
 			}
 			s.shown(device, frame.Data)
-			if !shown {
-				shown = true
-				close(w.shown)
-			}
+			w.came(frame.Data)
 		}
 		track.SetReadDeadline(frames.pauseAt())
 	}

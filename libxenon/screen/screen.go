@@ -44,6 +44,7 @@ type Screen struct {
 	mu       sync.Mutex
 	watchers map[*webrtc.PeerConnection]watcher // connections watching this device
 	watching map[string]*watch                  // this device watching others, by name
+	own      *watch                             // this device watching its own screen; nil when it doesn't
 	encoded  encoding                           // what the app was last told to encode
 	idle     *time.Timer                        // stops the encoding idleShare after the last watcher left; nil until one leaves
 }

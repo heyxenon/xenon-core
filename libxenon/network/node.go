@@ -141,7 +141,7 @@ func join(ctx context.Context, c Config, heard func(ipn.Notify)) (*Node, error) 
 		network:  status.Self.UserID,
 		suffix:   suffix,
 		peerPort: c.PeerPort,
-		table:    table{states: map[string]State{name: c.State}, stateArrived: make(chan struct{}, 1)},
+		table:    table{states: map[string]State{name: c.State}, stateArrived: make(chan struct{}, 1), changed: make(chan struct{})},
 		links:    links{open: map[string]*link{}, dialing: map[string]bool{}, handlers: map[string]func(string, json.RawMessage){}},
 	}
 	node.Handle("state", node.hearState)

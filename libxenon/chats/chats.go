@@ -32,6 +32,9 @@ type Config struct {
 	Agent    func() (Agent, error)     // this device's agent, or why it has none
 	Answerer func() string             // the device whose model answers for this one, or "" for this one
 	Tell     func(topic string, v any) // tells the app what changed
+	// Wake brings xenon up on a device that answers only once woken, as an
+	// iPhone's does, and does nothing for any other.
+	Wake func(ctx context.Context, device string)
 }
 
 // Agent answers a chat's messages: a *thinking.Agent, or a stand-in in

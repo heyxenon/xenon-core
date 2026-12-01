@@ -46,3 +46,21 @@ func TestRoute(t *testing.T) {
 		}
 	}
 }
+
+// The doorbells nearest an iPhone ring first: this device, then the
+// iPhone's keyboards, then the rest; offline ones and non-doorbells never.
+func TestDoorbells(t *testing.T) {
+	on := func(name string, s network.State) network.Peer {
+		return network.Peer{Name: name, Online: true, State: s}
+	}
+	devices := []network.Peer{
+		on("mac", network.State{Doorbell: true}),
+		on("me", network.State{Doorbell: true}),
+		on("pc", network.State{}),
+		on("s26", network.State{Doorbell: true, BuddyFor: []string{"iphone"}}),
+		{Name: "watch", State: network.State{Doorbell: true}},
+	}
+	if got, want := Doorbells("me", "iphone", devices), []string{"me", "s26", "mac"}; !slices.Equal(got, want) {
+		t.Errorf("rings %v, want %v", got, want)
+	}
+}

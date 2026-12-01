@@ -1,6 +1,6 @@
 // Runs in Go, in bluetooth.go.
 {
-  "description": "List the devices paired with a Bluetooth keyboard of this network: which device is its keyboard, whether that one is online, linked now, or controlled through by someone.",
+  "description": "List the devices paired with a Bluetooth keyboard of this network, this one included, which presses on itself through it: which device is its keyboard, whether that one is online, linked now, or controlled through by someone.",
   "whileLocked": true,
-  "platforms": ["android", "macos"],
+  "platforms": ["android", "ios", "macos", "windows", "linux"],
 }

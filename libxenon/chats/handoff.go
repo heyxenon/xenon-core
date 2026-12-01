@@ -52,6 +52,7 @@ func (c *Chats) deliver(ctx context.Context, m Queued) error {
 	if node == nil {
 		return c.takeOnFor(ctx, m, runner) // off the network, no other device can be reached
 	}
+	c.config.Wake(ctx, runner)
 	f := Forwarded{Message: m, CanRun: c.canRun() && c.answeringPeer() == ""}
 	receipt, err := c.forward(ctx, node, runner, f)
 	if err == nil && receipt.Runner != "" && receipt.Runner != runner {

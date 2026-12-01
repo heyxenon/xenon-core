@@ -4,6 +4,7 @@ go 1.27.3
 
 require (
 	charm.land/catwalk/v3 v3.3.1
+	github.com/Eyevinn/hi264 v0.12.3
 	github.com/adhocore/gronx v1.20.12
 	github.com/coder/websocket v1.8.15
 	github.com/dop251/goja v0.0.0-20261105002551-2413f2132ac8
@@ -20,6 +21,7 @@ require (
 	github.com/pion/webrtc/v4 v4.2.29
 	github.com/tailscale/hujson v0.0.0-20260727124030-b80ff77dac4f
 	github.com/zalando/go-keyring v0.2.8
+	golang.org/x/image v0.48.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sys v0.50.0
 	google.golang.org/adk/v2 v2.8.0
@@ -36,6 +38,7 @@ require (
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/BurntSushi/toml v1.6.0 // indirect
+	github.com/Eyevinn/mp4ff v0.62.0 // indirect
 	github.com/akutz/memconn v0.1.0 // indirect
 	github.com/alexbrainman/sspi v0.0.0-20250919150558-7d374ff0d59e // indirect
 	github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be // indirect

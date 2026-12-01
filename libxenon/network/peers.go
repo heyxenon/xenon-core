@@ -16,7 +16,7 @@ import (
 type Peer struct {
 	Name     string
 	IP       netip.Addr
-	OS       string // e.g. "macOS"; for icons only
+	OS       string // e.g. "macOS" or "iOS", known even while offline
 	Online   bool
 	LastSeen time.Time // only meaningful while offline
 	State    State     // what it told us; empty while offline

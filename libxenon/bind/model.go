@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/heyxenon/xenon/libxenon/chats"
+	"github.com/heyxenon/xenon/libxenon/control"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/thinking"
@@ -149,7 +150,7 @@ func (x *Xenon) ownAgent() (chats.Agent, error) {
 	case x.agent == nil:
 		return nil, &words.Word{Key: "model.nothing_answers"}
 	}
-	return x.agent, nil
+	return toolTurn{x.agent, x.toolHolds}, nil
 }
 
 // answererName names the device that answers the chats this one would, or "".
@@ -196,11 +197,28 @@ func (x *Xenon) status(peers []network.Peer) words.Word {
 	if node, err := x.node(); err == nil {
 		shown = node.Label(answerer)
 	}
+	offline := words.Word{Key: "chat.offline", Args: words.Args{"device": shown}}
 	switch {
 	case i < 0 || !peers[i].Online:
-		return words.Word{Key: "chat.offline", Args: words.Args{"device": shown}}
+		return offline
+	case peers[i].State.Platform == "": // its link closed, as when iOS paused xenon there
+		if x.wakeable(answerer, peers) {
+			return words.Word{} // a message wakes it
+		}
+		return offline
 	case peers[i].State.Model == "":
 		return words.Word{Key: "chat.nothing_answers_on", Args: words.Args{"device": shown}}
 	}
 	return words.Word{}
+}
+
+// wakeable says whether a doorbell, this device's or a peer's, can wake
+// xenon on device when a chat needs it.
+func (x *Xenon) wakeable(device string, peers []network.Peer) bool {
+	node, err := x.node()
+	if err != nil {
+		return false
+	}
+	me := network.Peer{Name: node.Name, Online: true, State: node.StateOf(node.Name)}
+	return len(control.Doorbells(node.Name, device, append(peers, me))) > 0
 }

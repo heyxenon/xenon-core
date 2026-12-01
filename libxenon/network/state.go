@@ -14,6 +14,9 @@ type table struct {
 	// stateArrived is rung when a device tells us its state, its link
 	// closes, or this device's own state changes. It holds one ring.
 	stateArrived chan struct{}
+	// changed is closed, and replaced, at each of those changes, for anyone
+	// waiting on one.
+	changed chan struct{}
 }
 
 // StateOf is the state this device knows of a device, e.g. its own.
@@ -21,6 +24,14 @@ func (n *Node) StateOf(device string) State {
 	n.table.mu.Lock()
 	defer n.table.mu.Unlock()
 	return n.table.states[device]
+}
+
+// Changed is closed at the next change of a device's state, a link opening
+// or closing included, so a caller can wait for one without polling.
+func (n *Node) Changed() <-chan struct{} {
+	n.table.mu.Lock()
+	defer n.table.mu.Unlock()
+	return n.table.changed
 }
 
 // Label is what people call device: the label it gave itself, or its
@@ -70,9 +81,12 @@ func (n *Node) forgetState(device string) {
 	n.table.ring()
 }
 
-// ring rings stateArrived, unless it rang and wasn't heard yet: one wake-up
-// reads every change since.
+// ring tells Changed's waiters, and rings stateArrived unless it rang and
+// wasn't heard yet: one wake-up reads every change since. The caller holds
+// t.mu.
 func (t *table) ring() {
+	close(t.changed)
+	t.changed = make(chan struct{})
 	select {
 	case t.stateArrived <- struct{}{}:
 	default:

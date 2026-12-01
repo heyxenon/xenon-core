@@ -31,6 +31,10 @@ const (
 	// nackGap is how often a watcher asks again for the packets it misses.
 	nackGap = 20 * time.Millisecond
 
+	// pictureWait is how long Picture waits for a key frame: the sharer's
+	// encoder answers in a frame or two, and sends one every 2 s anyway.
+	pictureWait = 3 * time.Second
+
 	// stillWait is how long a watcher waits for a packet after a frame
 	// before showing it as a still screen's last.
 	stillWait = 50 * time.Millisecond
