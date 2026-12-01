@@ -33,3 +33,11 @@ func Control(t *testing.T) *testcontrol.Server {
 	t.Cleanup(control.HTTPTestServer.Close)
 	return control
 }
+
+// People is Control where every device that signs in is a person, and so a
+// network, of its own.
+func People(t *testing.T) *testcontrol.Server {
+	control := Control(t)
+	control.AllNodesSameUser = false
+	return control
+}
