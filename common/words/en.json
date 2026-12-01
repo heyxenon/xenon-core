@@ -138,14 +138,16 @@
     "allow_mac": "Show this Mac's screen to your devices?",
     "allow_phone": "Show this phone's screen to your devices?",
     "failed": "Couldn't send the screen, so sharing stopped.",
-    "iphone_cannot": "This iPhone can't share its screen yet.",
+    "nobody_watching": "Nobody is watching now.",
+    "open_xenon": "Open xenon, then try again.",
     "screen": "Share this screen",
     "screen_about": "Other devices can watch it.",
     "screen_recording_off": "Screen Recording is off for xenon.",
     "showing_computer": "Showing this computer on {devices}",
     "showing_mac": "Showing this Mac on {devices}",
     "showing_phone": "Showing this phone on {devices}",
-    "stop_showing": "Stop showing"
+    "stop_showing": "Stop showing",
+    "you_stopped": "You stopped showing this phone."
   },
   "asks": {
     "channel": "Asks from your devices",
