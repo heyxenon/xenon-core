@@ -128,7 +128,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
-	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Hears: d.Hears, NoticeReply: d.NoticeReply, Tell: x.send, Tools: ownTools{x}, Think: x.think, Self: x.deviceName, ThinksHere: x.thinksHere, Call: x.callPeer}
+	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Hears: d.Hears, NoticeReply: d.NoticeReply, Tell: x.tellPlugins, Tools: ownTools{x}, Think: x.think, Self: x.deviceName, ThinksHere: x.thinksHere, Call: x.callPeer}
 	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send})
 	if err != nil {
 		cancel()
@@ -291,6 +291,7 @@ func (x *Xenon) Start() error {
 	x.tools.Routes(routes)
 	x.plugins.Routes(routes)
 	x.chats.Join(x.ctx, node)
+	node.Handle(pluginsKind, x.pluginsChangedElsewhere)
 	if err := node.Serve(routes); err != nil {
 		node.Close()
 		return err
@@ -304,16 +305,24 @@ func (x *Xenon) Start() error {
 	x.net, x.buddy, x.screen = node, buddy, screen
 	x.controller = control.NewController(node, buddy, func(target string) { x.send("released", map[string]string{"target": target}) })
 	app := x.config.State // what the app set while joining, not the buddy's own fields
-	node.SetState(func(s *network.State) { s.Buddy, s.Presses, s.Model = app.Buddy, app.Presses, app.Model })
+	paused := x.plugins.Paused()
+	node.SetState(func(s *network.State) {
+		s.Buddy, s.Presses, s.Model = app.Buddy, app.Presses, app.Model
+		s.PluginsPaused, s.PluginsPausedAt = paused.On, paused.At
+		s.Hears = x.plugins.Hears
+	})
 	x.mu.Unlock()
 
 	x.send("up", node)
+	presence := &presence{x: x}
 	node.OnPeers(func(peers []network.Peer) {
 		own := node.StateOf(node.Name)
 		x.send("peers", peers)
 		x.send("state", own)
 		x.send("control", control.ViewOf(node.Name, own, peers))
 		x.send("status", x.status(peers))
+		x.followPause(peers)
+		presence.heard(peers)
 	})
 	node.OnRemoved(func() {
 		x.forget(node)
@@ -395,7 +404,7 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	if do := chatCall(x.ctx, name, x.chats); do != nil {
 		return do(args)
 	}
-	if do := pluginCall(x.ctx, name, x.plugins); do != nil {
+	if do := x.pluginCall(name); do != nil {
 		return do(args)
 	}
 	x.mu.Lock()
