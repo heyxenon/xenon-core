@@ -22,15 +22,15 @@ func (c Config) LowEnd() bool {
 	return total > 0 && total < int64(c.LowEndGB)<<30
 }
 
-// Hearing is what hearing downloads: voice detection, speech to text and
-// the wake word, with the smaller speech to text and the cheaper wake
-// detector on a low-end device.
+// Hearing is what hearing downloads: voice detection, speech to text, the
+// voiceprints and the wake word, with the smaller speech to text and the
+// cheaper wake detector on a low-end device.
 func (c Config) Hearing(lowEnd bool) []Part {
 	stt, wake, detector := c.SpeechToText.Model, c.Wake.Model, c.Wake.Detector
 	if lowEnd {
 		stt, detector = c.SpeechToText.LowEndModel, c.Wake.LowEndDetector
 	}
-	parts := append(c.VAD.Model.Parts(), stt.Parts()...)
+	parts := append(append(c.VAD.Model.Parts(), stt.Parts()...), c.Owner.Model.Parts()...)
 	return append(append(parts, wake.Parts()...), Part{wake.Repo, wake.Commit, detector})
 }
 

@@ -14,8 +14,9 @@ import (
 // the chat as typing does, and speaks the reply as it is written (reply.go):
 // in the natural voice once it is ready, and the device's own voice until
 // then. The mic button or "Hey xenon" starts it; a wake's talk ends once
-// nothing has happened for a while. The person cuts in by talking over it,
-// and their next ask is told what they missed.
+// nothing has happened for a while. Only the owner's turns are asked. The
+// person cuts in by talking over it, and their next ask is told what they
+// missed.
 type Talk struct {
 	Ask    func(chat, text string) error // asks text in chat, as the composer's send does
 	Stop   func(chat string)             // stops chat's turn, as its Stop button does
@@ -23,6 +24,7 @@ type Talk struct {
 	Speech func(pcm []byte)              // plays the natural voice's sound, in order with "speak" and "hush"
 	Played func() int64                  // what the app played since the last "hush": samples of Speech, characters of "speak"
 	Behind func() bool                   // sound has come that hearing hasn't heard yet
+	Owns   func(sound []float32) bool    // a turn's sound, from its wake phrase, is the owner's voice; nil: anyone's is
 	Config Config
 
 	mu        sync.Mutex
@@ -31,6 +33,7 @@ type Talk struct {
 	idle      time.Time // since then nothing was said, written or spoken
 	strip     bool      // the words heard next may start with the wake word
 	turn      Turn
+	sound     []float32   // the turn's, from its wake phrase, for Owns
 	over      *time.Timer // ends the turn once the person has finished
 	writing   bool        // a reply in the chat is being written
 	aloud     bool        // the reply being written is spoken
@@ -81,7 +84,7 @@ func (t *Talk) off() {
 	}
 	t.hush(false)
 	t.Tell("talk", map[string]any{"chat": t.chat, "on": false})
-	t.chat, t.turn, t.byWake, t.strip = "", Turn{}, false, false
+	t.chat, t.turn, t.sound, t.byWake, t.strip = "", Turn{}, nil, false, false
 	t.writing, t.reply, t.cutOff, t.missed = false, "", false, ""
 	if t.over != nil {
 		t.over.Stop()
@@ -95,10 +98,10 @@ func (t *Talk) On() string {
 	return t.chat
 }
 
-// Woke turns talk on in chat for "Hey xenon", unless it is on already,
-// cutting in on what xenon says; the words heard next lose the wake word.
-// It returns the chat talk is on in.
-func (t *Talk) Woke(chat string) string {
+// Woke turns talk on in chat for "Hey xenon", phrase its sound, unless it
+// is on already, cutting in on what xenon says; the words heard next lose
+// the wake word. It returns the chat talk is on in.
+func (t *Talk) Woke(chat string, phrase []float32) string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.speaking() {
@@ -107,7 +110,7 @@ func (t *Talk) Woke(chat string) string {
 	if t.chat == "" {
 		t.start(chat, true)
 	}
-	t.strip, t.idle = true, time.Now()
+	t.strip, t.idle, t.sound = true, time.Now(), append(t.sound, phrase...)
 	return t.chat
 }
 
@@ -159,6 +162,9 @@ func (t *Talk) Heard(h Heard) {
 	now, speaking := time.Now(), t.echoing()
 	var cut bool
 	if h.Done {
+		if !t.turn.own(h.Words, now) { // xenon's voice heard back isn't the owner's
+			t.sound = append(t.sound, h.Sound...)
+		}
 		cut = t.turn.Heard(h.Words, speaking, now)
 	} else {
 		cut = t.turn.Hearing(h.Words, speaking, now)
@@ -172,7 +178,8 @@ func (t *Talk) Heard(h Heard) {
 
 // end asks the turn if the person has finished, or waits for them; not
 // while hearing is behind the mic, as the words after a pause may be
-// waiting there.
+// waiting there. A turn that isn't the owner's is dropped; "stop" is never
+// checked.
 func (t *Talk) end() {
 	t.mu.Lock()
 	var ask string
@@ -187,8 +194,10 @@ func (t *Talk) end() {
 			t.over.Reset(left)
 		}
 	}
-	chat, stopFirst := t.chat, t.writing && t.cutOff
-	ask = strings.TrimSpace(ask)
+	chat, stopFirst, sound := t.chat, t.writing && t.cutOff, t.sound
+	if ask = strings.TrimSpace(ask); ask != "" {
+		t.sound = nil
+	}
 	stops := Stops(ask)
 	if ask != "" && !stops {
 		ask = t.prompt(ask)
@@ -199,6 +208,7 @@ func (t *Talk) end() {
 	case stops:
 		t.Hush()
 		t.Stop(chat)
+	case t.Owns != nil && !t.Owns(sound):
 	default:
 		if stopFirst {
 			t.Stop(chat) // the reply they cut off, so their ask is answered now

@@ -406,6 +406,14 @@
     "title": "Voz",
     "wake": "Activar con “Hey xenon”",
     "wake_while_open": "“Hey xenon” funciona mientras xenon está abierto.",
+    "teach": "Enseñarle tu voz a xenon",
+    "teach_say": "Di “Hey xenon” tres veces y luego lee dos frases en voz alta, para que conozca tu voz.",
+    "teach_read": "Ahora lee esto en voz alta:",
+    "read_1": "Recuérdame llamar a casa cuando salga del trabajo esta tarde.",
+    "read_2": "Busca las fotos del fin de semana pasado y muéstrame las mejores.",
+    "only_mine": "Responder solo a mi voz",
+    "teach_again": "{takes} de {of}. Dilo otra vez.",
+    "taught": "xenon ya conoce tu voz.",
     "talk": "Hablar",
     "stop_talking": "Dejar de hablar",
     "listening": "Escuchando…",
@@ -414,8 +422,10 @@
     "mic_busy": "El micrófono no se abrió. Puede que otra app lo esté usando.",
     "cant_hear": "xenon no puede oírte por este micrófono.",
     "cant_hear_through": "xenon no puede oírte por {mic}.",
+    "teach_first": "Primero enseña a xenon tu voz, para que solo te responda a ti.",
     "not_ready": "No pude prepararme para oírte: {why}",
     "stopped_hearing": "Dejé de oírte: {why}",
+    "not_kept": "Te oí, pero no pude guardar tu voz para la próxima vez: {why}",
     "cant_play": "No pude reproducir esa grabación: {why}"
   }
 }

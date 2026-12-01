@@ -17,22 +17,30 @@ import (
 const Rate = 16000
 
 // Heard is what hearing made of the sound: the words of the person's line,
-// none yet as it starts, Done once it is finished; or "Hey xenon", Woke,
-// which began Ago before the end of the sound heard.
+// none yet as it starts, Done once it is finished, with its Sound; or the
+// sound of "Hey xenon" in Woke, which began Ago before the end of the sound
+// heard.
 type Heard struct {
 	Words string
 	Done  bool
-	Woke  bool
+	Sound []float32
+	Woke  []float32
 	Ago   time.Duration
 }
 
 // Ears is xenon's hearing: the wake word, and voice detection and speech to
-// text while the person talks to xenon. Sound is 16 kHz mono. It is not safe
-// for use by more than one goroutine.
+// text while the person talks to xenon, and voiceprints. Sound is 16 kHz
+// mono. Only Voice is safe for use by more than one goroutine.
 type Ears struct {
-	vad  *vad
-	stt  *stt
-	wake *wake
+	// CheckAt is the checker's score a wake needs, or 0 for the one in
+	// thresholds.json.
+	CheckAt float32
+
+	vad       *vad
+	stt       *stt
+	wake      *wake
+	speaker   *speaker
+	speakerMu sync.Mutex // Voice runs beside Hear, as talk checks a turn on a timer
 
 	held, partEvery, preRoll, detected int64 // Config's, in samples
 
@@ -79,6 +87,9 @@ func OpenEars(c Config, dir, libs string, lowEnd bool) (_ *Ears, err error) {
 	}
 	if e.wake, err = openWake(filepath.Dir(path("thresholds.json")), c.Wake, lowEnd); err != nil {
 		return nil, fmt.Errorf("the wake word didn't open: %w", err)
+	}
+	if e.speaker, err = openSpeaker(path("wespeaker_en_voxceleb_resnet34_LM.onnx"), c.Owner.Threads); err != nil {
+		return nil, err
 	}
 	return e, nil
 }
@@ -131,13 +142,21 @@ func (e *Ears) Hear(pcm []float32, listen, wake bool) (heard []Heard, err error)
 func (e *Ears) woke(pcm []float32) (woke []Heard, err error) {
 	fires, err := e.wake.hear(pcm)
 	for _, f := range fires {
-		if f.Woke {
-			from := e.wakeFrom + int64(f.End-window)*frameStep - keep
+		if e.passes(f) {
+			from, to := e.wakeFrom+int64(f.End-window)*frameStep-keep, e.wakeFrom+int64(f.End)*frameStep
 			e.wokeAt = e.wakeFrom + int64(f.Step+1)*step
-			woke = append(woke, Heard{Woke: true, Ago: time.Duration(e.at-from) * time.Second / Rate})
+			woke = append(woke, Heard{Woke: slices.Clone(e.since(from, to)), Ago: time.Duration(e.at-from) * time.Second / Rate})
 		}
 	}
 	return woke, err
+}
+
+// passes says whether the checker passed fire f, at CheckAt if it is set.
+func (e *Ears) passes(f fire) bool {
+	if e.CheckAt == 0 || len(f.Checked) == 0 {
+		return f.Woke
+	}
+	return slices.Max(f.Checked) >= e.CheckAt
 }
 
 // AfterWake listens from the end of the last wake phrase, so the words said
@@ -157,7 +176,8 @@ func (e *Ears) listen(pcm []float32) (heard []Heard) {
 	}
 	for _, l := range e.vad.hear(pcm) {
 		from, to := max(e.vadFrom+l[0]-e.preRoll, e.heardTo), e.vadFrom+l[1]
-		heard = append(heard, Heard{Words: strings.TrimSpace(e.stt.words(e.since(from, to))), Done: true})
+		sound := slices.Clone(e.since(from, to))
+		heard = append(heard, Heard{Words: strings.TrimSpace(e.stt.words(sound)), Done: true, Sound: sound})
 		e.line, e.heardTo = -1, to
 	}
 	speech := e.vad.speech()
@@ -173,6 +193,17 @@ func (e *Ears) listen(pcm []float32) (heard []Heard) {
 		heard = append(heard, Heard{Words: strings.TrimSpace(e.stt.words(e.since(e.line, e.at)))})
 	}
 	return heard
+}
+
+// Voice is the voiceprint of a voice in pcm, to tell the owner from other
+// people. It is safe beside Hear.
+func (e *Ears) Voice(pcm []float32) []float32 {
+	e.speakerMu.Lock()
+	defer e.speakerMu.Unlock()
+	if len(pcm) == 0 || e.speaker == nil {
+		return nil
+	}
+	return e.speaker.voice(pcm)
 }
 
 // Reset forgets the line being heard, as after the mic was closed.
@@ -213,5 +244,11 @@ func (e *Ears) Close() {
 	}
 	if e.stt != nil {
 		e.stt.close()
+	}
+	e.speakerMu.Lock()
+	defer e.speakerMu.Unlock()
+	if e.speaker != nil {
+		e.speaker.close()
+		e.speaker = nil
 	}
 }

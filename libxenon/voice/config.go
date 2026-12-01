@@ -3,8 +3,8 @@ package voice
 import "time"
 
 // Config is xenon.jsonc's "voice": the models hearing downloads, how it
-// hears, the wake word, how soon a reply is spoken, the natural voice, and
-// how the person cuts in (README.md#settings).
+// hears, the wake word, the owner's voice, how soon a reply is spoken, the
+// natural voice, and how the person cuts in (README.md#settings).
 type Config struct {
 	LowEndGB          int     `json:"lowEndGB"`
 	MicQueue          int     `json:"micQueue"`
@@ -31,6 +31,7 @@ type Config struct {
 	VAD          VADConfig          `json:"vad"`
 	SpeechToText STTConfig          `json:"speechToText"`
 	Wake         WakeConfig         `json:"wake"`
+	Owner        OwnerConfig        `json:"owner"`
 	NaturalVoice NaturalVoiceConfig `json:"naturalVoice"`
 }
 
@@ -63,6 +64,20 @@ type WakeConfig struct {
 	Model          Model `json:"model"`
 	Detector       File  `json:"detector"`
 	LowEndDetector File  `json:"lowEndDetector"`
+}
+
+// OwnerConfig is the owner's voice: how teaching hears it, the wake and ask
+// checks' thresholds, the wake checker's score with the check on, and the
+// voiceprint model, WeSpeaker.
+type OwnerConfig struct {
+	Phrases        int     `json:"phrases"`
+	Sentences      int     `json:"sentences"`
+	ReadOutSeconds float64 `json:"readOutSeconds"`
+	WakeAt         float32 `json:"wakeAt"`
+	AskAt          float32 `json:"askAt"`
+	CheckerScore   float32 `json:"checkerScore"`
+	Threads        int     `json:"threads"`
+	Model          Model   `json:"model"`
 }
 
 // NaturalVoiceConfig is the natural voice, Pocket TTS: its files, the

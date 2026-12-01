@@ -108,6 +108,19 @@
       "detector": {"name": "tcn-l.onnx", "size": 324733, "sha256": "b6a2e4d3327409e230c7030da8521d233151323490898740d0d156ea0309cf17"},
       "lowEndDetector": {"name": "tcn-m.onnx", "size": 170621, "sha256": "afb474001b5bc0f340bb8ba983aa1d3738db9db20c93de80bd577333a5917fc7"},
     },
+    // Only the owner's voice: teaching, the two checks, and WeSpeaker, which makes voiceprints.
+    "owner": {
+      "phrases": 3, // "Hey xenon" said this many times teaches the owner's voice
+      "sentences": 2, // then this many sentences read out, one voice.read_<n> word each
+      "readOutSeconds": 2, // a sentence read out shorter than this isn't kept
+      "wakeAt": 0.58, // a wake phrase this alike to the phrases is the owner's: lenient
+      "askAt": 0.81, // a turn this alike to all of them is the owner's: strict
+      "checkerScore": 1.5, // with the check on, the wake checker passes at this, not thresholds.json's 2.25
+      "threads": 1,
+      "model": {"repo": "csukuangfj/speaker-embedding-models", "commit": "a8055d6daef723a6a4ecf4de233708575bf4994f", "files": [
+        {"name": "wespeaker_en_voxceleb_resnet34_LM.onnx", "size": 26530550, "sha256": "e9848563da86f263117134dfd7ad63c92355b37de492b55e325400c9d9c39012"},
+      ]},
+    },
     // Pocket TTS speaks the replies: its backbone, then the mmproj that holds its voices.
     "naturalVoice": {
       "voice": "alba", // the one voice xenon speaks in

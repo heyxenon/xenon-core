@@ -2,6 +2,7 @@ package voice
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -299,7 +300,7 @@ func TestTalkListensOverItsVoice(t *testing.T) {
 func TestTalkByWake(t *testing.T) {
 	a := &app{}
 	talk := newTalk(a)
-	chat := talk.Woke("")
+	chat := talk.Woke("", nil)
 	if chat == "" || talk.On() != chat {
 		t.Fatalf("a wake turned talk on in %q", talk.On())
 	}
@@ -339,4 +340,30 @@ func TestWakeOverItsVoice(t *testing.T) {
 		t.Fatal("a wake in xenon's echo isn't its echo")
 	}
 	waitFor(t, "the echo to end", func() bool { return !talk.Overlaps(0) })
+}
+
+// Only the owner's turns are asked: each is checked on its sound from its
+// wake phrase, and one that isn't the owner's is dropped.
+func TestTalkAsksOnlyTheOwner(t *testing.T) {
+	a := &app{}
+	talk := newTalk(a)
+	checked := make(chan string, 2)
+	talk.Owns = func(sound []float32) bool {
+		checked <- fmt.Sprint(sound)
+		return sound[0] == 1
+	}
+	chat := talk.Woke("", []float32{2})
+	talk.Heard(Heard{Words: "read my messages", Done: true, Sound: []float32{3}})
+	if got := <-checked; got != "[2 3]" {
+		t.Fatalf("checked %s, want the turn's sound from its wake phrase", got)
+	}
+	talk.Woke(chat, []float32{1})
+	talk.Heard(Heard{Words: "what time is it", Done: true, Sound: []float32{4}})
+	if got := <-checked; got != "[1 4]" {
+		t.Fatalf("checked %s, want the next turn's sound only", got)
+	}
+	waitFor(t, "the ask", func() bool { return len(a.asks()) > 0 })
+	if asked := a.asks(); len(asked) != 1 || asked[0] != chat+": what time is it" {
+		t.Fatalf("asked %q", asked)
+	}
 }

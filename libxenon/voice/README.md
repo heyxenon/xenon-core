@@ -2,7 +2,7 @@
 
 Talk to xenon out loud, on the device. You say "Hey xenon", or tap the mic, and talk; xenon asks your
 words in the chat as if you had typed them and speaks the reply as it is written, in a natural voice once it is ready and
-the device's own voice until then. Talk over it and it stops to listen. Hearing runs on sherpa-onnx,
+the device's own voice until then. It answers only your voice. Talk over it and it stops to listen. Hearing runs on sherpa-onnx,
 the natural voice on a second `llama-server`. Nothing leaves the device.
 
 ## What it does
@@ -11,6 +11,7 @@ the natural voice on a second `llama-server`. Nothing leaves the device.
 |---|---|---|
 | [Getting ready](#getting-ready) | The first time, the voice models download | `download.go`, `bind/voice.go` |
 | [Wake word](#the-wake-word-in-two-stages) | Say "Hey xenon" and it listens; what you say after it in the same breath is your ask | `wake.go`, `ears.go` |
+| [Only my voice](#only-my-voice) | It answers you, not someone else in the room | `owner.go`, `talk.go`, `bind/voice.go` |
 | [Hearing your turn](#hearing-your-turn) | Your words show as you say them; it knows when you're done | `ears.go`, `turn.go` |
 | [Talk mode](#talk-mode) | Your turn is asked in the chat, as if you had typed it; after a wake it waits 5 s for a follow-up | `talk.go` |
 | [Speaking](#speaking) | The reply is spoken while it is still being written, in a natural voice | `spoken.go`, `reply.go`, `speak.go` |
@@ -24,12 +25,15 @@ One turn, from your voice to its voice:
  app mic, 16 kHz
    │ Hear(pcm)
    ▼
- ears ─┬─▶ wake word ─────────────────────────────────────▶ talk starts
+ ears ─┬─▶ wake word ─▶ owner check, lenient ─────────────▶ talk starts
        │                                                        │
        └─▶ voice detection ─▶ speech to text ─▶ heard lines ─▶ turn
                                     │                           │ 1 s after your last words
                                     ▼                           ▼
-                            "heard" to the app          asked in the chat, as typing does
+                            "heard" to the app          owner check, strict
+                                                               │
+                                                               ▼
+                                                        asked in the chat, as typing does
                                                                │ reply, as it is written
                                                                ▼
  app speaker, 24 kHz ◀── Speech ◀── Pocket on voice.sock ◀── cut into pieces to say
@@ -43,7 +47,7 @@ Who does what:
  ┌──────────────────────────┐   Hear(pcm)  ┌───────────────────────────────┐
  │ mic  16 kHz              │ ───────────▶ │ ears    wake word, voice       │
  │ speaker 24 kHz           │   Played     │         detection, speech to   │
- │ device voice             │ ◀─────────── │         text                   │
+ │ device voice             │ ◀─────────── │         text, voiceprints      │
  │ mic button, heard line,  │   Speech     │ turn    when your turn is over │
  │ Voice section            │   events     │ talk    ask, speak, cut-in     │◀─▶ chats, as typing does
  └──────────────────────────┘              └───────────────────────────────┘
@@ -59,7 +63,8 @@ The apps own the mic, the speaker and the screen. Go owns every decision.
 
 | From the app | |
 |---|---|
-| `hearing` | `wake`: listen for "Hey xenon"; `chat`: the chat on screen, which a wake talks in; `cancelsEcho: true`: the app's mic cancels the echo of xenon's voice. Told again each time the mic opens, which starts the wake word over |
+| `hearing` | `wake`: listen for "Hey xenon"; `chat`: the chat on screen, which a wake talks in; `cancelsEcho: true`: the app's mic cancels the echo of xenon's voice; `anyone: true`: answer anyone's voice, not only the owner's. Told again each time the mic opens, which starts the wake word over |
+| `teach` | `on: true`: teach xenon the owner's voice, from the start; `on: false` stops |
 | `talk` | The mic button: talk in this chat, or stop |
 | `stop` | The chat's Stop button also hushes xenon |
 | `hear_file` | Hear a `.wav` or `.f32` as if from the mic, at its pace |
@@ -70,6 +75,8 @@ The apps own the mic, the speaker and the screen. Go owns every decision.
 |---|---|
 | `hearing` | `getting_ready` (n%), `ready` or `failed` {why} |
 | `woke` | "Hey xenon" was heard: talk is on in `chat` |
+| `not_owner` | A wake or a turn wasn't the owner's voice, `score` this alike, and was dropped |
+| `taught` | Teaching kept a take: `takes` of `of`; `read`, the sentence to read out next; `why` it couldn't be kept |
 | `heard` | The words so far |
 | `talk` | Talk is on or off in a chat |
 | `Speech(pcm)` | The natural voice's sound, 24 kHz, in order with the events |
@@ -83,13 +90,13 @@ The apps own the mic, the speaker and the screen. Go owns every decision.
     │                                                               │ models downloaded, opened
     │                       ┌───────────────────────────────────────┤
     │                       ▼ wake on                               ▼ mic button
-    │          listening for "Hey xenon" ── "Hey xenon" ("woke") ──▶ talking in a chat
+    │          listening for "Hey xenon" ── yours ("woke") ────────▶ talking in a chat
     │                       ▲                                       │
     │                       │                                       ▼
     │                       │                          your turn, heard line by line
     │                       │                                       │ 1 s after your last words
     │                       │                                       ▼
-    │                       │                          asked in the chat, as typing does
+    │                       │                          asked in the chat, if it's your voice
     │                       │                                       │
     │                       │                                       ▼
     │                       │                          reply spoken as it is written
@@ -130,6 +137,7 @@ ready, up to 5 s, is heard once it is.
 | Speech or not | Silero VAD v5 | `<Dir>/voice/csukuangfj/vad/` |
 | Speech to text | Moonshine Base (Tiny under 6 GB) | `<Dir>/voice/csukuangfj2/sherpa-onnx-moonshine-*/` |
 | Wake word | xenon-wake: front end, tcn-l (tcn-m under 6 GB), conformer | `<Dir>/voice/FrozenWolf/xenon-wake/` |
+| Your voice | WeSpeaker ResNet34 | `<Dir>/voice/csukuangfj/speaker-embedding-models/` |
 | Natural voice | Pocket TTS, Q4 plus its voices' mmproj | `<Dir>/voice/FrozenWolf/xenon-voices/` |
 
 Files: `download.go` (the pinned files, downloading them), `sherpa.go` (sherpa-onnx's C API, opened at
@@ -145,7 +153,10 @@ fires.
                                      │ score ≥ its threshold
                                      ▼
  on a fire     conformer on the last ~2 s, 6 windows                       careful, rare
-                                     │ max ≥ 2.25
+                                     │ max ≥ 1.5 with the owner check on; 2.25 when anyone may wake it
+                                     ▼
+ owner check   your voice, lenient (see Only my voice)
+                                     │
                                      ▼
                woke ─▶ talk starts; what you said right after the phrase is the start of the ask
 ```
@@ -171,8 +182,49 @@ fires.
   iPhone listens for "Hey xenon" only while xenon is open.
 - **If the wake models fail** while hearing, `hearing` says `failed` with "I stopped hearing you".
 
-Files: `wake.go` (the two stages), `ears.go` (the 30 s of sound, listening after a wake), `talk.go` (a
-wake's talk), `bind/voice.go` (`hearing`, `woke`).
+Files: `wake.go` (the two stages), `ears.go` (the 30 s of sound, the checker's score with the owner check
+on, listening after a wake), `talk.go` (a wake's talk), `bind/voice.go` (`hearing`, `woke`).
+
+## Only my voice
+
+With "Answer only my voice" on, the default, xenon answers only the voice it was taught. Off, the app
+sends `anyone: true`, and anyone may wake xenon and ask.
+
+About 2 s of "Hey xenon" is too little to tell voices apart well, so xenon checks twice: leniently when
+it wakes, and strictly on the whole turn before anything is asked.
+
+```
+ teaching   "Hey xenon" ×3       ──▶ 3 phrase voiceprints     ┐
+            2 sentences read out ──▶ 2 sentence voiceprints   ┴─▶ owner.json      each take: "taught"
+
+ wake       the phrase (~2 s)          vs the phrases                ≥ 0.58  ─▶ talk starts
+ ask        the phrase + what you said vs the phrases and sentences  ≥ 0.81  ─▶ asked in the chat
+                                                                     below   ─▶ dropped, "not_owner"
+```
+
+- **Teaching** is the `teach` call; `on: true` starts over. The wake word hears "Hey xenon" three times,
+  then you read out two sentences, each a line of at least 2 s; `taught` says `takes` of `of` after each,
+  and `read`, the sentence to read next. The takes are kept in `owner.json`, as
+  `{"phrase":[...],"sentence":[...]}`; one that can't be kept says why (`not_kept`).
+- **The wake waits for teaching:** with the check on and nobody taught, `hearing` refuses `wake` with
+  "Teach xenon your voice first", and the apps start teaching right there; once it is done, they turn the
+  wake on again.
+- **A voiceprint** is WeSpeaker ResNet34's summary of how a voice sounds. **Alike** is the cosine to the
+  closest taught print, or to their average (each counted the same however loud or long), whichever is
+  closer.
+- **Measured on 80 LibriSpeech speakers** (`TestOwnerTellsVoicesApart`, 79 with recordings enough to
+  teach and check): at these thresholds you fail each check about 2% of the time (the wake 2.1%, the ask
+  1.7%); other people pass the wake about 40% of the time (39.6%) and the ask about 2% (2.2%).
+- **Every turn is checked,** whether a wake or the mic button started talk: its sound from the wake
+  phrase on, without the lines that were xenon's own voice heard back. One that isn't yours is dropped,
+  and `not_owner` says how alike it was. "Stop" is never checked.
+- **The wake checker is laxer with the check on:** 1.5 instead of thresholds.json's 2.25, as the owner
+  check turns other voices away.
+- **Nobody taught, or `anyone`,** answers everyone.
+
+Files: `owner.go` (your voice as taught, teaching it, the two checks), `ears.go` (voiceprints, the
+phrase's sound), `sherpa.go` (WeSpeaker), `talk.go` (the turn's sound, checked before it is asked),
+`bind/voice.go` (`teach`, `taught`, `owner.json`, the checks with `not_owner`).
 
 ## Hearing your turn
 
@@ -192,7 +244,8 @@ Files: `ears.go` (voice detection, speech to text), `turn.go` (when the turn is 
 Talk mode is a chat you speak in. "Hey xenon" or the mic button starts it in the chat on screen, or in a
 new chat that the event `talk` names. Tap the mic button again to stop.
 
-- **Your turn is asked in the chat,** exactly as if you had typed it.
+- **Your turn is asked in the chat,** exactly as if you had typed it, once the owner check knows your
+  voice ([Only my voice](#only-my-voice)).
 - **After a wake,** talk ends 5 s after nothing is said, written or spoken, so you can follow up without
   "Hey xenon" again. Talk the mic button started has no such end.
 - **"Stop", "never mind"…** as a whole turn stops the chat's reply and hushes xenon, as the Stop button
@@ -313,6 +366,19 @@ xenon.jsonc's `voice`, read into `Config` (`config.go`).
 | `detector` | `tcn-l.onnx` | the detector thresholds.json names |
 | `lowEndDetector` | `tcn-m.onnx` | under `lowEndGB`, the cheaper one (42 k weights) its `low_end` names |
 
+`owner`, only the owner's voice:
+
+| Setting | Value | Why |
+|---|---|---|
+| `phrases` | 3 | "Hey xenon" said this many times: each is only about 2 s, so a few |
+| `sentences` | 2 | then this many sentences read out, the longer prints the strict ask check needs; one `voice.read_<n>` word each, the line the app shows |
+| `readOutSeconds` | 2 | a line read out shorter than this is too little to know a voice by, so it isn't kept |
+| `wakeAt` | 0.58 | the wake check, lenient, as 2 s tells voices apart poorly: you fail it about 2% of the time, others pass about 40% (80 LibriSpeech speakers) |
+| `askAt` | 0.81 | the ask check on the whole turn, strict: you fail it about 2% of the time, others pass about 2% |
+| `checkerScore` | 1.5 | with the check on, the wake checker passes at this, not thresholds.json's 2.25, as the owner check turns other voices away (owner, 2026-11-29) |
+| `threads` | 1 | a voiceprint is made once a wake and once a turn: one thread is enough |
+| `model` | `csukuangfj/speaker-embedding-models`: `wespeaker_en_voxceleb_resnet34_LM.onnx` | WeSpeaker ResNet34, trained on VoxCeleb, as sherpa-onnx runs it; 27 MB |
+
 `naturalVoice`, Pocket TTS on its own `llama-server`:
 
 | Setting | Value | Why |
@@ -322,7 +388,7 @@ xenon.jsonc's `voice`, read into `Config` (`config.go`).
 
 Kept in Go, as contracts: the wake models' shapes (`wake.go`: 20 ms steps, two frames of 40 bands each,
 the checker's 198-frame window), with their thresholds in thresholds.json; "Hey xenon" as speech to text
-spells it (`wakeWord`); 24 kHz speech (`SpeechRate`, what Pocket makes and the apps play) and
+spells it (`wakeWord`); `owner.json`'s format; 24 kHz speech (`SpeechRate`, what Pocket makes and the apps play) and
 `voice.sock` (the socket, beside `llama.sock`, in `thinking/local`). The llama-server's flags, and how
 long it may take to load, come from `thinking.local` (`thinking/local/README.md#start`).
 
@@ -332,17 +398,18 @@ long it may take to load, come from `thinking.local` (`thinking/local/README.md#
 
 | File | Feature | What it does |
 |---|---|---|
-| `bind/voice.go` | all | The door: the calls, the mic queue, getting ready, starting Pocket, the wake word and the chat it talks in, whether the mic cancels echo |
+| `bind/voice.go` | all | The door: the calls, the mic queue, getting ready, starting Pocket, the wake word and the chat it talks in, whether the mic cancels echo; teaching, `owner.json` and the owner checks |
 | `download.go` | Getting ready | The pinned model files, and downloading them |
-| `sherpa.go` | Getting ready | sherpa-onnx's C API, opened at run time |
-| `ears.go` | Hearing, wake word | 30 s of sound; the wake word, voice detection and speech to text, and listening after a wake |
+| `sherpa.go` | Getting ready | sherpa-onnx's C API, opened at run time: voice detection, speech to text, voiceprints |
+| `ears.go` | Hearing, wake word, only my voice | 30 s of sound; the wake word, voice detection, speech to text and voiceprints, and listening after a wake |
+| `owner.go` | Only my voice | Your voice as taught, teaching it, and the wake and ask checks |
 | `wake.go` | Wake word | The two stages |
 | `turn.go` | Hearing, cutting in | When the turn is over; stop words; own words, cut-in, what was missed |
-| `talk.go` | Talk mode, wake word, cutting in | Ask in the chat, or stop it; a wake's talk and its 5 s follow-up; cut-in; whether hearing listens over xenon's voice |
+| `talk.go` | Talk mode, wake word, only my voice, cutting in | Ask in the chat, or stop it; only the owner's turns; a wake's talk and its 5 s follow-up; cut-in; whether hearing listens over xenon's voice |
 | `spoken.go` | Speaking | The reply cut into pieces to speak |
 | `reply.go` | Speaking, cutting in | Speak the reply in the natural voice once it is ready, the device's own voice until then; hush; what was heard of it, and its echo |
 | `speak.go` | Speaking | Pocket's streamed `/tts` |
-| `config.go` | all | xenon.jsonc's `voice`: the models, how hearing hears, the wake word, how soon a reply is spoken, the natural voice, cutting in |
+| `config.go` | all | xenon.jsonc's `voice`: the models, how hearing hears, the wake word, the owner's voice, how soon a reply is spoken, the natural voice, cutting in |
 | `internal/desktop/audio.go` | all, desktop | The desktop mic and speaker (malgo) |
 | `internal/sound` | all | Reading a recording; the apps' float32 samples, both ways |
 | `internal/libs` | Getting ready | Where an app ships a shared library |
@@ -352,7 +419,9 @@ long it may take to load, come from `thinking.local` (`thinking/local/README.md#
 No sound is played: speakers are fakes and mics are files. Cutting in is tested on words and a fake
 speaker's `Played`: xenon's own words heard back, the person's two words, what they missed, and when a
 mic without echo cancelling listens. A wake's talk is tested the same way: its words lose "Hey xenon",
-it ends after 5 s of nothing, and a wake phrase over xenon's voice or its echo is dropped. Tests that
+it ends after 5 s of nothing, and a wake phrase over xenon's voice or its echo is dropped. Only my voice
+is tested on made-up voiceprints: how alike they are, teaching kept in `owner.json`, the wake refused
+until taught, and a turn checked on its sound from its wake phrase. Tests that
 need the models skip unless `XENON_VOICE` (the models) and `XENON_VOICE_LIBS` (ONNX Runtime,
 sherpa-onnx) are set. With the test sets they also check:
 - **Wake against its reference run, score by score** (`XENON_WAKE`, the models' test clips), with both
@@ -360,6 +429,9 @@ sherpa-onnx) are set. With the test sets they also check:
 - **Wake on the phones' raw recordings,** 16 of 20 on the A33 and 19 of 20 on the S26 (`XENON_PLAYS`).
 - **No false wake in an hour of speech** (`XENON_LIBRI`, LibriSpeech test-clean), logging the fires and
   the share of a core, about 1%.
+- **Only my voice on 80 speakers,** each taught as teaching does, logging how often the owner fails each
+  check and others pass it (`XENON_OWNERS`: a folder of 16 kHz `.wav` per speaker, from LibriSpeech
+  test-clean and dev-clean).
 - **The word error rate and how soon each line is ready** (`XENON_CLIPS`, recorded asks and their
   words). Pocket on a real
 llama-server logs its first sound and speed, never played (`go test -tags real -run TestPocket` with

@@ -190,7 +190,7 @@ func TestWakeLikeThePhones(t *testing.T) {
 					t.Fatal(err)
 				}
 				for _, h := range heard {
-					if h.Woke {
+					if h.Woke != nil {
 						woke++
 					}
 				}

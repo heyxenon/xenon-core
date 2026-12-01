@@ -23,7 +23,12 @@ static void *symbol(void *lib, const char *name) { return dlsym(lib, name); }
 	X(SherpaOnnxVoiceActivityDetectorPop) X(SherpaOnnxDestroySpeechSegment) X(SherpaOnnxVoiceActivityDetectorReset) \
 	X(SherpaOnnxCreateOfflineRecognizer) X(SherpaOnnxDestroyOfflineRecognizer) \
 	X(SherpaOnnxCreateOfflineStream) X(SherpaOnnxDestroyOfflineStream) X(SherpaOnnxAcceptWaveformOffline) \
-	X(SherpaOnnxDecodeOfflineStream) X(SherpaOnnxGetOfflineStreamResult) X(SherpaOnnxDestroyOfflineRecognizerResult)
+	X(SherpaOnnxDecodeOfflineStream) X(SherpaOnnxGetOfflineStreamResult) X(SherpaOnnxDestroyOfflineRecognizerResult) \
+	X(SherpaOnnxCreateSpeakerEmbeddingExtractor) X(SherpaOnnxDestroySpeakerEmbeddingExtractor) \
+	X(SherpaOnnxSpeakerEmbeddingExtractorDim) X(SherpaOnnxSpeakerEmbeddingExtractorCreateStream) \
+	X(SherpaOnnxOnlineStreamAcceptWaveform) X(SherpaOnnxOnlineStreamInputFinished) \
+	X(SherpaOnnxSpeakerEmbeddingExtractorIsReady) X(SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding) \
+	X(SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding) X(SherpaOnnxDestroyOnlineStream)
 
 #define POINTER(f) static __typeof__(&f) p_##f;
 SHERPA(POINTER)
@@ -39,6 +44,8 @@ static const char *openSherpa(const char *path) {
 typedef const SherpaOnnxVoiceActivityDetector *VAD;
 typedef const SherpaOnnxOfflineRecognizer *Recognizer;
 typedef const SherpaOnnxOfflineStream *Line;
+typedef const SherpaOnnxSpeakerEmbeddingExtractor *Speaker;
+typedef const SherpaOnnxOnlineStream *Take;
 
 static VAD vadOpen(const SherpaOnnxVadModelConfig *c, float buffer) { return p_SherpaOnnxCreateVoiceActivityDetector(c, buffer); }
 static void vadClose(VAD v) { p_SherpaOnnxDestroyVoiceActivityDetector(v); }
@@ -60,6 +67,24 @@ static char *sttWords(Recognizer r, const float *s, int n) {
 	p_SherpaOnnxDestroyOfflineRecognizerResult(res);
 	p_SherpaOnnxDestroyOfflineStream(l);
 	return words;
+}
+
+static Speaker speakerOpen(const SherpaOnnxSpeakerEmbeddingExtractorConfig *c) { return p_SherpaOnnxCreateSpeakerEmbeddingExtractor(c); }
+static void speakerClose(Speaker sp) { p_SherpaOnnxDestroySpeakerEmbeddingExtractor(sp); }
+static int speakerDim(Speaker sp) { return p_SherpaOnnxSpeakerEmbeddingExtractorDim(sp); }
+static int speakerVoice(Speaker sp, const float *s, int n, float *out) {
+	Take t = p_SherpaOnnxSpeakerEmbeddingExtractorCreateStream(sp);
+	p_SherpaOnnxOnlineStreamAcceptWaveform(t, 16000, s, n);
+	p_SherpaOnnxOnlineStreamInputFinished(t);
+	int dim = 0;
+	if (p_SherpaOnnxSpeakerEmbeddingExtractorIsReady(sp, t)) {
+		const float *v = p_SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding(sp, t);
+		dim = p_SherpaOnnxSpeakerEmbeddingExtractorDim(sp);
+		memcpy(out, v, dim * sizeof(float));
+		p_SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding(v);
+	}
+	p_SherpaOnnxDestroyOnlineStream(t);
+	return dim;
 }
 */
 import "C"
@@ -189,3 +214,29 @@ func (r *stt) forSpeech(pcm []float32) []float32 {
 	}
 	return out
 }
+
+// speaker makes voiceprints: WeSpeaker's summary of how a voice sounds.
+type speaker struct {
+	p   C.Speaker
+	dim int
+}
+
+func openSpeaker(model string, threads int) (*speaker, error) {
+	var s cStrings
+	defer s.free()
+	var c C.SherpaOnnxSpeakerEmbeddingExtractorConfig
+	c.model, c.num_threads, c.provider = s.of(model), C.int32_t(threads), s.of("cpu")
+	if sp := C.speakerOpen(&c); sp != nil {
+		return &speaker{sp, int(C.speakerDim(sp))}, nil
+	}
+	return nil, errors.New("voiceprints didn't open " + model)
+}
+
+// voice is pcm's voiceprint, or none for sound too short to have one.
+func (sp *speaker) voice(pcm []float32) []float32 {
+	out := make([]float32, sp.dim)
+	n := C.speakerVoice(sp.p, (*C.float)(&pcm[0]), C.int(len(pcm)), (*C.float)(&out[0]))
+	return out[:n]
+}
+
+func (sp *speaker) close() { C.speakerClose(sp.p) }
