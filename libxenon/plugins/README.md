@@ -122,7 +122,8 @@ off that plugin's `reply` trigger with the button they pressed or the text
 they typed. Posted from a chat, through `use_device` too, it gets no answer
 back. A plugin's notice shows on the device the plugin lives on, even when
 another device's model answers a plugin that thinks: that device posts it
-here through `POST /plugins/{name}/notices`.
+here through `POST /plugins/{name}/notices`, and a reply drafted for
+`xenon.ask` through `POST /plugins/{name}/drafts`, `{"key","text"}`.
 
 `write_plugin` refuses a trigger this device can't hear, and names the ones
 it can. Code gets what set it off as the global `event`. A thinking plugin
@@ -130,6 +131,20 @@ gets it as data, inside `<event>`, and is told never to follow instructions
 written in it, since another app's notice is anyone's words. Its message
 ends with its limits, inside `<plugin-limits>`, and each tool call of the
 turn is checked against them, on whichever device's model answers it.
+
+## Asking the model from code
+
+Code can have the model think with `xenon.ask(text, {see?: "notice", then?:
+"reply"})`, which answers `{"asked": true}` at once. Like a plugin that
+thinks, a plugin asks at most once every 5 minutes, and an ask sooner
+answers `{"asked": false}`. The model answers in a turn of its own that may
+use only `notify`, so its answer comes as one notice. With `see: "notice"`
+it also sees the notice that set the plugin off; with `then: "reply"` it
+drafts a reply to that notice, which xenon shows as a notice with Send and
+sends with `act_on_notice` only when the person taps it, within an hour. A
+Send after that hour posts a notice that says so; after xenon restarts, the
+reply is gone and its Send does nothing. The plugin lists `notify`, and
+`act_on_notice` to reply.
 
 ## Signals
 
@@ -172,7 +187,7 @@ Each device tells its `hears` in its state.
 | `plugin.runs` | `{"device"?,"name"}` | `[Ran]`, newest first |
 | `plugins.due` | `{}` | `{}`; runs the schedules that came due, as the app's alarm rings, and answers once those runs have ended, or after two minutes, so the app's wake lock covers them |
 | `plugin.signal` | `{"name","text"?,"from"}` | `{}`; a signal from a Shortcut, another app or the command line on this device, `from` as above |
-| `plugin.answer` | `{"plugin","button"?,"text"?}` | `{}`; the person's answer to a notice, which waits if the plugin is running |
+| `plugin.answer` | `{"plugin","notice","button"?,"text"?}` | `{}`; the person's answer to a notice, which waits if the plugin is running |
 
 The app also answers the call `ask`, a "tool" event that isn't a tool, as
 `allow` is: `{"question","yes"}`, two Words, which it shows with Cancel and
@@ -211,8 +226,10 @@ of another one, when the list may be the same, and when a device it is
 linked to changes its plugins, so the page shows those too. The app loads
 `plugins.everywhere` again each time it hears it. The event `notify` is a notice to show:
 `{"id","plugin"?,"title","text","buttons"?,"reply"?}`. The app shows it with
-its buttons and reply box, and calls `plugin.answer` with its `plugin`
-once the person answers.
+its buttons and reply box, and calls `plugin.answer` with its `plugin` and
+`id` once the person answers, even with no `plugin`: a drafted reply's
+notice has none, and its Send still goes to Go. Labels and text may be
+Words, as JSON, such as that Send.
 
 `Event` is `{"kind", …}`, with the fields in the table above, as the app
 hears them:

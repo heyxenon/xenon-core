@@ -298,6 +298,9 @@ func (p *Plugins) RunNow(ctx context.Context, name string) error {
 // answered, even within thinkSoonest, since the person asked. An answer
 // heard while the plugin runs waits for that run to end.
 func (p *Plugins) Answer(ctx context.Context, a Answer) error {
+	if a.Plugin == "" {
+		return p.sendDraft(ctx, a) // a chat's notice is nobody's to hear, but a drafted reply goes on its Send
+	}
 	plugin, err := p.Get(a.Plugin)
 	if err != nil {
 		return err
@@ -518,10 +521,18 @@ func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) err
 	}
 	kept, resetErr := storageOf(data)
 	storage := map[string]any{"get": kept.get, "set": kept.set, "remove": kept.remove}
+	ask := func(question string, args map[string]any) (any, error) {
+		slow.Stop()
+		defer slow.Reset(codeMost)
+		see, _ := args["see"].(string)
+		then, _ := args["then"].(string)
+		asked, err := p.askFor(ctx, e, l, askArgs{Question: question, See: see, Then: then})
+		return map[string]any{"asked": asked}, err
+	}
 	signal := func(name string, args map[string]any) (any, error) {
 		return call("signal", map[string]any{"name": name, "device": args["device"], "text": args["text"]})
 	}
-	if err := vm.Set("xenon", map[string]any{"call": call, "signal": signal, "storage": storage}); err != nil {
+	if err := vm.Set("xenon", map[string]any{"call": call, "ask": ask, "signal": signal, "storage": storage}); err != nil {
 		return err
 	}
 	if err := vm.Set("event", map[string]any(e)); err != nil {
