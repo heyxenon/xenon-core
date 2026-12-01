@@ -16,11 +16,16 @@ const (
 	// the app: a key frame is many times a delta's size.
 	keyFrameGap = 500 * time.Millisecond
 
+	// askAgain is how long a watcher waits for the key frame it asked for
+	// before asking again.
+	askAgain = time.Second
+
 	// frameWait and packetsHeld: a frame waits for a lost packet at most
-	// frameWait of newer frames, long enough for its resend over Wi-Fi, in a
-	// buffer of packetsHeld (about 5 MB), which the sharer keeps as long to
-	// resend from, so a lost packet costs a key frame, not the picture.
-	frameWait   = 500 * time.Millisecond
+	// frameWait of newer frames, long enough for its resend over Wi-Fi behind
+	// a paced key frame, in a buffer of packetsHeld (about 5 MB), which the
+	// sharer keeps as long to resend from, so a lost packet costs a key
+	// frame, not the picture.
+	frameWait   = time.Second
 	packetsHeld = 4096
 
 	// nackGap is how often a watcher asks again for the packets it misses.

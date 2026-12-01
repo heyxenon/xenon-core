@@ -203,7 +203,8 @@ device goes on as before:
   of them.
 
 It also fails, with `anyway` too, when the device can't sign out of the
-network: `leave.couldnt_sign_out`.
+network: `leave.couldnt_sign_out`. Once it has signed out, the app hears
+`removed` and joins again, as when another device removes it.
 
 With `anyway`, a turn running here stops, messages waiting here are lost,
 and so is anything no device online copied. When the app's `peers` list is

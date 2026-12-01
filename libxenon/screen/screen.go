@@ -20,16 +20,19 @@ import (
 
 // Screen is this device's screen sharing and watching.
 type Screen struct {
-	node  *network.Node
-	api   *webrtc.API
-	track *webrtc.TrackLocalStaticSample // this device's screen, as the app encodes it
-	last  int64                          // when the last frame was captured, in microseconds
+	node *network.Node
+	// Watching and sharing each have a UDP port, as one carries a single
+	// connection to each device, and two devices may watch each other.
+	watchAPI, shareAPI *webrtc.API
+	track              *webrtc.TrackLocalStaticSample // this device's screen, as the app encodes it
+	last               int64                          // when the last frame was captured, in microseconds
 	// told is Go telling the app something, from this package to the app's
 	// Host.Event: "encode" {"on":true,"bitrate":8000000,"size":1920} starts,
 	// tunes or stops its capture and encoder as watchers come and go and the
 	// network allows,
 	// "keyframe" asks it for a whole picture after a watcher lost one,
-	// "watchers" {"devices":["mac"]} says who watches this screen now, and
+	// "watchers" {"devices":["My Mac"]} says who watches this screen now, by
+	// label, and
 	// "unwatched" {"device":"s26"} says a screen this device watched has
 	// ended, with "error" when s26 stopped answering.
 	told func(topic string, v any)
@@ -62,23 +65,11 @@ type watcher struct {
 // New is node's screen; told and shown are how it reaches the app (see
 // Screen).
 func New(node *network.Node, told func(topic string, v any), shown func(device string, frame []byte)) (*Screen, error) {
-	conn, err := node.ListenPacket()
-	if err != nil {
-		return nil, err
-	}
-	return newScreen(node, conn, told, shown)
+	return newScreen(node, node.ListenPacket, told, shown)
 }
 
-// newScreen is New on conn, a UDP port on node's address.
-func newScreen(node *network.Node, conn net.PacketConn, told func(topic string, v any), shown func(device string, frame []byte)) (*Screen, error) {
-	// The network's own address is the only way in: no local interfaces,
-	// mDNS or STUN.
-	var settings webrtc.SettingEngine
-	settings.SetICEUDPMux(webrtc.NewICEUDPMux(nil, conn))
-	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
-	settings.SetICETimeouts(quietLimit, quietMore, keepAlive)
-	// A resend comes up to packetsHeld packets late, past SRTP's usual 64.
-	settings.SetSRTPReplayProtectionWindow(packetsHeld)
+// newScreen is New on UDP ports on node's address that listen opens.
+func newScreen(node *network.Node, listen func() (net.PacketConn, error), told func(topic string, v any), shown func(device string, frame []byte)) (*Screen, error) {
 	track, err := webrtc.NewTrackLocalStaticSample(h264.RTPCodecCapability, "screen", node.Name)
 	if err != nil {
 		return nil, err
@@ -91,7 +82,10 @@ func newScreen(node *network.Node, conn net.PacketConn, told func(topic string, 
 		watchers: map[*webrtc.PeerConnection]watcher{},
 		watching: map[string]*watch{},
 	}
-	if s.api, err = s.newAPI(settings); err != nil {
+	if s.watchAPI, err = s.newAPI(listen); err != nil {
+		return nil, err
+	}
+	if s.shareAPI, err = s.newAPI(listen); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -107,10 +101,24 @@ var h264 = webrtc.RTPCodecParameters{
 	PayloadType: 102,
 }
 
-// newAPI is WebRTC with settings, which also estimates how much each
-// watcher's connection carries, as Google's congestion control does from the
-// watcher's reports of when each packet arrived.
-func (s *Screen) newAPI(settings webrtc.SettingEngine) (*webrtc.API, error) {
+// newAPI is WebRTC on a UDP port listen opens, which also estimates how
+// much each watcher's connection carries, as Google's congestion control
+// does from the watcher's reports of when each packet arrived. Its pacer
+// spreads each frame over time at that rate: a key frame sent at once
+// overflows the queue of a link slower than the sender's, and loses its tail.
+func (s *Screen) newAPI(listen func() (net.PacketConn, error)) (*webrtc.API, error) {
+	conn, err := listen()
+	if err != nil {
+		return nil, err
+	}
+	// The network's own address is the only way in: no local interfaces,
+	// mDNS or STUN.
+	var settings webrtc.SettingEngine
+	settings.SetICEUDPMux(webrtc.NewICEUDPMux(nil, conn))
+	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
+	settings.SetICETimeouts(quietLimit, quietMore, keepAlive)
+	// A resend comes up to packetsHeld packets late, past SRTP's usual 64.
+	settings.SetSRTPReplayProtectionWindow(packetsHeld)
 	media := &webrtc.MediaEngine{}
 	// H.264 without RTX: pion's congestion control sends only on each
 	// stream's own SSRC, so it would drop every resend on an RTX one.
@@ -123,9 +131,6 @@ func (s *Screen) newAPI(settings webrtc.SettingEngine) (*webrtc.API, error) {
 			gcc.SendSideBWEInitialBitrate(startBitrate),
 			gcc.SendSideBWEMinBitrate(minBitrate),
 			gcc.SendSideBWEMaxBitrate(maxBitrate),
-			// The app's encoder follows the estimate, so packets go out as
-			// they come rather than wait in a pacer's queue.
-			gcc.SendSideBWEPacer(gcc.NewNoOpPacer()),
 		)
 	})
 	if err != nil {

@@ -22,7 +22,6 @@
     "leave": "Leave",
     "not_now": "Not now",
     "on": "On",
-    "or": "or",
     "open_settings": "Open settings",
     "quit": "Quit",
     "save": "Save",
@@ -44,13 +43,11 @@
     "joining": "Joining your network…",
     "joining_short": "Joining…",
     "sign_in": "Sign in",
-    "sign_in_on_phone": "Sign in on phone",
     "sign_in_to_join": "Sign in to join your network",
     "waiting": "Waiting for the browser…"
   },
   "account": {
     "cancelled": "{provider} sign-in was cancelled.",
-    "continue_with": "Continue with {provider}",
     "couldnt_keep": "xenon couldn't keep the {provider} sign-in on this device: {why}",
     "didnt_finish": "{provider} didn't finish signing in: {why}",
     "models_failed": "Couldn't get your {provider} models.",
@@ -64,6 +61,7 @@
     "sign_in_failed": "{provider} sign-in didn't finish.",
     "sign_in_first": "Sign in with {provider} first.",
     "sign_in_on_phone": "Sign in on your phone.",
+    "sign_in_with": "Sign in with {provider}",
     "sign_out": "Sign out of {provider}",
     "signed_in": "Signed in to {provider} as {email}",
     "signed_out": "{provider} signed xenon out. Sign in with {provider} again.",
@@ -82,6 +80,14 @@
     "use_ai_on": "Use the AI on {device}"
   },
   "devices": {
+    "add": "Add",
+    "add_code": "Code",
+    "add_couldnt": "Couldn't add it. Try again later.",
+    "add_how": "Type the code the new device shows.",
+    "add_title": "Add a device",
+    "add_too_many": "Too many tries. Wait a minute.",
+    "add_wrong_code": "That code didn't work.",
+    "adding": "Adding…",
     "allow_login_items": "Allow it in Login Items",
     "alone": "No other devices yet",
     "alone_how": "Sign in on your other devices to add them.",
@@ -96,6 +102,9 @@
     "open_at_login_computer": "Lets other devices reach this computer.",
     "open_at_login_mac": "Lets other devices reach this Mac.",
     "others": "Other devices",
+    "remove_about": "It leaves your devices. Sign in on it again to add it back.",
+    "remove_ask": "Remove {device}?",
+    "remove_couldnt": "Couldn't remove it. Try again later.",
     "see_screen": "See screen",
     "sharing_off": "Screen sharing is off. Turn it on there.",
     "status_offline": "Offline",
@@ -275,6 +284,13 @@
     "turn_on_click_and_type": "Turn on Click and type",
     "turn_on_read_windows": "Turn on Read windows"
   },
+  "plugins": {
+    "failed": "Last run failed: {why}",
+    "none": "No plugins yet",
+    "none_how": "Ask xenon to make one, such as “ring my phone every evening at 9”.",
+    "title": "Plugins",
+    "uses": "Uses {tools}"
+  },
   "access": {
     "accessibility_off": "Turn on accessibility, then Continue.",
     "allow_screen_and_input": "Allow screen and input, then Continue.",
@@ -311,7 +327,6 @@
     "who_answers": "Who answers",
     "runs_on": "Runs on",
     "answers": "{device} answers",
-    "add": "Add",
     "add_model": "Add a model",
     "another_device": "Another device",
     "closed_for_memory": "The system closed the model to free memory. If it happens again, pick a smaller model.",
@@ -330,7 +345,24 @@
     "starting": "Starting the model…",
     "downloading": "Downloading the model… {percent}%",
     "didnt_start": "The model didn't start: {why}",
-    "on_this_computer": "On this computer"
+    "on_this_computer": "On this computer",
+    "download": "Download a model",
+    "local_about": "Runs here, so nothing leaves your devices. Downloads once.",
+    "your_models": "Your models",
+    "none_yet": "No models yet. Add one below.",
+    "use_key": "Use an API key",
+    "account_of": "{provider} account",
+    "key_of": "{provider} key",
+    "with_size": "{what} · {size}",
+    "downloading_short": "Downloading… {percent}%",
+    "download_named": "Download {model}",
+    "about_qwen35_08b": "Fastest, for quick questions",
+    "about_qwen3vl_2b": "Small, reads pictures well",
+    "about_qwen35_4b": "Smarter, for newer phones",
+    "about_qwen3vl_8b": "Sharp with pictures, for computers",
+    "about_ui_venus_9b": "Best at using apps, for computers",
+    "in_use": "That model is in use. Choose another one first.",
+    "no_source": "That model isn't on this device any more."
   },
   "chat": {
     "actions": "Rename or delete",
@@ -444,11 +476,10 @@
   },
   "watch": {
     "add_title": "Add this watch",
-    "get_xenon": "No xenon yet? Get it at heyxenon.com",
+    "code_how": "On another device, open Devices › Add a device.",
     "offline": "Offline. Turn on Wi-Fi or bring your phone close.",
     "offline_short": "This watch is offline.",
     "removed": "This watch isn't in your devices any more.",
-    "sign_in_how": "Sign in on your phone to add it.",
     "try_now": "Try now",
     "wifi": "Wi-Fi settings"
   }

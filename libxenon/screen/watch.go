@@ -55,7 +55,7 @@ func (s *Screen) WatchShown(ctx context.Context, device string, size int) error 
 		if w.why != nil {
 			return w.why
 		}
-		return &words.Word{Key: "watching.ended", Args: words.Args{"device": device}}
+		return &words.Word{Key: "watching.ended", Args: words.Args{"device": s.node.Label(device)}}
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -63,7 +63,7 @@ func (s *Screen) WatchShown(ctx context.Context, device string, size int) error 
 
 // watch is Watch, returning the watch it opened.
 func (s *Screen) watch(ctx context.Context, device string, size int) (*watch, error) {
-	pc, err := s.api.NewPeerConnection(webrtc.Configuration{})
+	pc, err := s.watchAPI.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +77,7 @@ func (s *Screen) watch(ctx context.Context, device string, size int) (*watch, er
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		switch state {
 		case webrtc.PeerConnectionStateFailed: // nothing came from device for seconds
-			s.unwatched(device, w, &words.Word{Key: "watching.not_answering", Args: words.Args{"device": device}})
+			s.unwatched(device, w, &words.Word{Key: "watching.not_answering", Args: words.Args{"device": s.node.Label(device)}})
 		case webrtc.PeerConnectionStateClosed:
 			s.unwatched(device, w, nil)
 		}
@@ -140,7 +140,7 @@ func (s *Screen) offer(ctx context.Context, device string, size int, pc *webrtc.
 	req, _ := http.NewRequestWithContext(ctx, "POST", s.node.URL(device, path), bytes.NewReader(body))
 	resp, err := s.node.HTTPClient().Do(req)
 	if errors.Is(err, context.DeadlineExceeded) {
-		return &words.Word{Key: "watching.not_answering", Args: words.Args{"device": device}}
+		return &words.Word{Key: "watching.not_answering", Args: words.Args{"device": s.node.Label(device)}}
 	}
 	if err != nil {
 		return err
@@ -158,14 +158,14 @@ func (s *Screen) offer(ctx context.Context, device string, size int, pc *webrtc.
 }
 
 // receive hands each whole frame of track to the app until the watch ends. It
-// asks for a key frame at the start and after a loss, so the picture
+// asks for a key frame at the start and whenever picture says, so the picture
 // recovers.
 func (s *Screen) receive(device string, w *watch, track *webrtc.TrackRemote) {
 	pc := w.pc
 	lost := []rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(track.SSRC())}}
 	pc.WriteRTCP(lost)
+	picture := picture{asked: time.Now()}
 	frames := newFrames(track.Codec().ClockRate)
-	var chain chain
 	shown := false
 	for {
 		packet, _, err := track.ReadRTP()
@@ -179,8 +179,11 @@ func (s *Screen) receive(device string, w *watch, track *webrtc.TrackRemote) {
 			frames.push(packet)
 		}
 		for frame := frames.Pop(); frame != nil; frame = frames.Pop() {
-			if !chain.drawable(frame) {
+			draw, ask := picture.take(frame, time.Now())
+			if ask {
 				pc.WriteRTCP(lost)
+			}
+			if !draw {
 				continue
 			}
 			s.shown(device, frame.Data)
@@ -191,6 +194,28 @@ func (s *Screen) receive(device string, w *watch, track *webrtc.TrackRemote) {
 		}
 		track.SetReadDeadline(frames.pauseAt())
 	}
+}
+
+// picture follows a watched screen's frames: which can be drawn, and when to
+// ask for a key frame. It asks after a loss, and again only after askAgain: a
+// key frame paced over a slow link takes a while to come, and the frames that
+// can't be drawn meanwhile aren't new losses.
+type picture struct {
+	chain chain
+	asked time.Time // when it last asked for a key frame
+}
+
+// take says whether frame, come at now, can be drawn, and whether to ask for
+// a key frame.
+func (p *picture) take(frame *media.Sample, now time.Time) (draw, ask bool) {
+	if p.chain.drawable(frame) {
+		return true, false
+	}
+	if now.Sub(p.asked) < askAgain {
+		return false, false
+	}
+	p.asked = now
+	return false, true
 }
 
 // frames rebuilds a watched screen's frames from its packets, in order and
