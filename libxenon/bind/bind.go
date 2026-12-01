@@ -25,6 +25,7 @@ import (
 	"github.com/heyxenon/xenon/libxenon/internal/secrets"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/plugins"
 	"github.com/heyxenon/xenon/libxenon/providers"
 	"github.com/heyxenon/xenon/libxenon/screen"
 	"github.com/heyxenon/xenon/libxenon/thinking"
@@ -65,11 +66,14 @@ type Xenon struct {
 	answered chan struct{} // closed when chats.Run returns
 	accounts []*providers.Account
 	tools    *tools.Tools
+	plugins  *plugins.Plugins
 	thinking thinking.Config // xenon.json's, which every model's agent starts from
 	zone     string          // the device's time zone, e.g. "Asia/Kolkata"
 	dir      string          // the device's folder, where local models are kept
 	libs     string          // where the app ships llama-server, if it does
 	local    localModel      // the model this device runs, if it runs one
+
+	joinWithCode bool // the device has no browser to sign in with
 
 	mu       sync.Mutex
 	net      *network.Node   // nil until Start joins
@@ -95,6 +99,8 @@ type device struct {
 	Libs  string     `json:"libs"` // where the app ships llama-server, if it does
 	Model whoAnswers `json:"model"`
 	Tools []string   `json:"tools"` // what this app runs, from the tools folder
+
+	JoinWithCode bool `json:"joinWithCode"` // e.g. a watch, which has no browser
 }
 
 // New reads the app's settings, e.g.
@@ -118,12 +124,13 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}}
+	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, joinWithCode: d.JoinWithCode, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}}
 	x.toolHolds = newHolds(toolIdle, x.releaseFromTools)
 	x.accounts = providers.Open(c.Accounts, host, func(s providers.Status) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
+	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Tell: x.send}
 	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send, Wake: x.wake})
 	if err != nil {
 		cancel()
@@ -138,6 +145,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		Reach:    func(device string) mcp.Transport { return toolsOn{x, device} },
 		Files:    x.files,
 		Skills:   filepath.Join(d.Dir, "skills"),
+		Plugins:  x.plugins,
 		Allow:    x.allow,
 		Screens: tools.Screens{
 			StopShowing: x.stopShowing,
@@ -157,12 +165,22 @@ func New(settings string, host Host) (*Xenon, error) {
 		return nil, err
 	}
 	x.startWith(d.Model)
+	go x.plugins.Run(ctx, x.tools)
 	x.answered = make(chan struct{})
 	go func() {
 		defer close(x.answered)
 		x.chats.Run(ctx)
 	}()
 	return x, nil
+}
+
+// zoneOf is the device's time zone, or the system's when Go can't read it.
+func zoneOf(name string) *time.Location {
+	zone, err := time.LoadLocation(name)
+	if err != nil {
+		return time.Local
+	}
+	return zone
 }
 
 // newAgent is an agent that answers with m.
@@ -214,8 +232,9 @@ func (x *Xenon) setState(change func(*network.State)) {
 }
 
 // Start joins the network and returns once the device is on it. A device
-// that has not signed in yet gets the event "link" to show; it can take
-// minutes, so the app calls Start off its UI thread.
+// that has not signed in yet gets the event "link" to show, or "code" when
+// it joins with a code; it can take minutes, so the app calls Start off its
+// UI thread.
 func (x *Xenon) Start() error {
 	x.mu.Lock()
 	config := x.config
@@ -234,8 +253,7 @@ func (x *Xenon) Start() error {
 		node, err = network.Up(x.ctx, config)
 	}
 	if errors.Is(err, network.ErrSignIn) {
-		shown := func(link string) { x.send("link", map[string]string{"link": link}) }
-		node, err = network.Ask(x.ctx, config, shown)
+		node, err = x.signIn(config)
 	}
 	if err != nil {
 		if x.ctx.Err() != nil {
@@ -397,6 +415,10 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		})
 		return "{}", err
 	}
+	if do := pluginCall(name, x.plugins); do != nil {
+		return do(args)
+
+	}
 	x.mu.Lock()
 	node, buddy, controller, screen := x.net, x.buddy, x.controller, x.screen
 	x.mu.Unlock()
@@ -406,6 +428,10 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	switch name {
 	case "leave":
 		return "{}", x.leave(node, args)
+	case "devices.add": // {"code":"482913"} adds the device showing it to this network
+		return with(func(a struct{ Code string }) error { return node.Add(x.ctx, x.config.MemberURL, a.Code) })(args)
+	case "devices.remove": // {"device":"old-phone"} takes that device off this network
+		return with(func(a struct{ Device string }) error { return node.Remove(x.ctx, x.config.MemberURL, a.Device) })(args)
 	}
 	if do := controlCall(x.ctx, name, buddy, controller, x.toolHolds); do != nil {
 		return do(args)

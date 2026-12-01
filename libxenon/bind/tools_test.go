@@ -50,7 +50,8 @@ func TestToolsOnAnotherDevice(t *testing.T) {
 	for i, tl := range listed.Tools {
 		names[i] = tl.Name
 	}
-	if !slices.Equal(names, []string{"bluetooth_key", "bluetooth_status", "bluetooth_swipe", "bluetooth_tap", "bluetooth_type", "delete_skill", "device_state", "devices", "list_files", "list_skills", "read_skill", "screen", "send_files", "share_screen", "use_device", "write_skill"}) {
+	if !slices.Equal(names, []string{"bluetooth_key", "bluetooth_status", "bluetooth_swipe", "bluetooth_tap", "bluetooth_type", "delete_skill", "device_state", "devices", "list_files", "list_plugins", "list_skills", "read_skill", "remove_plugin", "screen", "send_files", "share_screen", "use_device", "write_plugin", "write_skill"}) {
+
 		t.Errorf("the phone lists %v", names)
 	}
 	if tl := listed.Tools[0]; tl.Description == "" || tl.InputSchema == nil {

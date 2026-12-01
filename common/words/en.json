@@ -43,7 +43,6 @@
     "joining": "Joining your network…",
     "joining_short": "Joining…",
     "sign_in": "Sign in",
-    "sign_in_on_phone": "Sign in on phone",
     "sign_in_to_join": "Sign in to join your network",
     "waiting": "Waiting for the browser…"
   },
@@ -81,6 +80,14 @@
     "use_ai_on": "Use the AI on {device}"
   },
   "devices": {
+    "add": "Add",
+    "add_code": "Code",
+    "add_couldnt": "Couldn't add it. Try again later.",
+    "add_how": "Type the code the new device shows.",
+    "add_title": "Add a device",
+    "add_too_many": "Too many tries. Wait a minute.",
+    "add_wrong_code": "That code didn't work.",
+    "adding": "Adding…",
     "allow_login_items": "Allow it in Login Items",
     "alone": "No other devices yet",
     "alone_how": "Sign in on your other devices to add them.",
@@ -95,6 +102,9 @@
     "open_at_login_computer": "Lets other devices reach this computer.",
     "open_at_login_mac": "Lets other devices reach this Mac.",
     "others": "Other devices",
+    "remove_about": "It leaves your devices. Sign in on it again to add it back.",
+    "remove_ask": "Remove {device}?",
+    "remove_couldnt": "Couldn't remove it. Try again later.",
     "see_screen": "See screen",
     "sharing_off": "Screen sharing is off. Turn it on there.",
     "status_offline": "Offline",
@@ -273,6 +283,13 @@
     "title": "Permissions",
     "turn_on_click_and_type": "Turn on Click and type",
     "turn_on_read_windows": "Turn on Read windows"
+  },
+  "plugins": {
+    "failed": "Last run failed: {why}",
+    "none": "No plugins yet",
+    "none_how": "Ask xenon to make one, such as “ring my phone every evening at 9”.",
+    "title": "Plugins",
+    "uses": "Uses {tools}"
   },
   "access": {
     "accessibility_off": "Turn on accessibility, then Continue.",
@@ -459,11 +476,10 @@
   },
   "watch": {
     "add_title": "Add this watch",
-    "get_xenon": "No xenon yet? Get it at heyxenon.com",
+    "code_how": "On another device, open Devices › Add a device.",
     "offline": "Offline. Turn on Wi-Fi or bring your phone close.",
     "offline_short": "This watch is offline.",
     "removed": "This watch isn't in your devices any more.",
-    "sign_in_how": "Sign in on your phone to add it.",
     "try_now": "Try now",
     "wifi": "Wi-Fi settings"
   }

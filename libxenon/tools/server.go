@@ -27,6 +27,7 @@ import (
 	"github.com/heyxenon/xenon/libxenon/files"
 	"github.com/heyxenon/xenon/libxenon/internal/wait"
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/plugins"
 )
 
 //go:embed catalogue/*/*.jsonc
@@ -97,6 +98,7 @@ type Device struct {
 	Reach    func(device string) mcp.Transport             // connects to a device's tools, this one's too
 	Files    string                                        // its xenon folder, where files sent to it arrive
 	Skills   string                                        // keeps <app>/<skill>/SKILL.md, what xenon learned about apps
+	Plugins  *plugins.Plugins                              // the programs xenon wrote to run on a schedule
 
 	// Allow asks the app's gate for an access, e.g. "files".
 	Allow func(ctx context.Context, access string) error
@@ -146,6 +148,9 @@ func (d Device) goTools(folder files.Folder) map[string]func(*mcp.Server, *mcp.T
 		"read_skill":       add(d.readSkill),
 		"write_skill":      add(d.writeSkill),
 		"delete_skill":     add(d.deleteSkill),
+		"write_plugin":     add(d.writePlugin),
+		"list_plugins":     add(d.listPlugins),
+		"remove_plugin":    add(d.removePlugin),
 		"share_screen":     add(d.shareScreen),
 		"bluetooth_status": add(d.bluetoothStatus),
 		"bluetooth_tap":    add(d.bluetoothTap),
