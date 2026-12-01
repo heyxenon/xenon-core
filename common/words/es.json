@@ -184,7 +184,7 @@
     },
     "pair": {
         "how": "En {device}, toca este teléfono en Ajustes › Bluetooth y luego Enlazar.",
-        "how_iphone": "Toca {device} en Ajustes › Bluetooth aquí, luego Enlazar, y activa AssistiveTouch y Acceso total con teclado en Ajustes › Accesibilidad.",
+        "how_iphone": "Toca {device} en Ajustes › Bluetooth aquí, luego Enlazar, y activa AssistiveTouch en Ajustes › Accesibilidad › Tocar.",
         "title": "Ser el teclado de {device}"
     },
     "doorbell": {

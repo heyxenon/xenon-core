@@ -224,7 +224,7 @@
   },
   "pair": {
     "how": "On {device}, tap this phone in Settings › Bluetooth, then Pair.",
-    "how_iphone": "Tap {device} in Settings › Bluetooth here, then Pair, and turn on AssistiveTouch and Full Keyboard Access in Settings › Accessibility.",
+    "how_iphone": "Tap {device} in Settings › Bluetooth here, then Pair, and turn on AssistiveTouch in Settings › Accessibility › Touch.",
     "title": "Be {device}'s keyboard"
   },
   "doorbell": {

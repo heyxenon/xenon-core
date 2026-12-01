@@ -170,7 +170,7 @@ every press do, or to think, when the iPhone answers for it.
 watch iphone, or hand it a chat
 ├─ xenon there doesn't answer (no link)
 │  ├─ a keyboard serves a doorbell ──► Ring ──► xenon, woken, shows a notification and writes the ring back
-│  │  └─ tap its banner ──► xenon's link within 15 s, or "may be locked"
+│  │  └─ Globe+N: Notification Center ──► tap its notification ──► xenon in front within 15 s, or "may be locked"
 │  └─ none does ──► "open xenon on iphone", at once (a chat isn't held up)
 └─ watch asks for frames ──► xenon offers iOS's broadcast sheet ──► state "offering" ──► tap Start Sharing ──► the picture
 ```
@@ -189,10 +189,14 @@ watch iphone, or hand it a chat
 - **Ring** (`Buddy.Ring`, `POST /ring/{target}` on another keyboard) takes no control. It returns
   once the iPhone writes its signed answer back: its notification shows, "pixel-10 wants to use this
   iPhone", as iOS lets no app come to the front by itself.
-- **Taps** go where iOS puts things on every iPhone: the banner at the top, Start Sharing just below
-  the middle of the sheet. The pointer needs AssistiveTouch on. The banner's tap lets go after it, so
-  the model on the iPhone, which presses next, can take control.
-- **Waits** follow the network (`Node.Changed`): xenon's link, its `offering` state. None is a timer.
+- **Opening it** goes through Notification Center, which Globe+N opens (the consumer key 0x29D), so
+  a Focus that holds the banner back doesn't matter. The iPhone answers a ring only once its
+  notification is there. The pointer taps the top notification, xenon's, or the summary a Focus
+  holds it in and then xenon's below it; the keyboard lets go after, so the model on the iPhone,
+  which presses next, can take control. Start Sharing sits just below the middle of the sheet. The
+  pointer needs AssistiveTouch on.
+- **Waits** follow the network (`Node.Changed`): xenon's `front` and `offering` states. Only
+  Notification Center sliding down is a timer.
 - **An iPhone watching itself,** for its own model's tools, has its own broadcast's frames, with no
   connection. Its keyboard then goes Home, so typing lands in other apps, not in xenon's chat, and the
   broadcast keeps xenon running behind them. The model opens apps by tapping their icons there.
