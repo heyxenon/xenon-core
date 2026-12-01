@@ -15,7 +15,8 @@ import (
 )
 
 // hearing is the Go end of the mic: the app hands it the sound, and it
-// hears the person's turns while talk is on.
+// hears "Hey xenon" while wake is on, and the person's turns while talk is
+// on.
 type hearing struct {
 	x      *Xenon
 	frames chan []float32
@@ -28,7 +29,10 @@ type hearing struct {
 	ears        *voice.Ears // nil until open
 	opening     bool
 	failed      bool   // hearing didn't open: not tried again until a call asks for it
-	fresh       bool   // the mic was closed and opened again: start over
+	fresh       bool   // talk turned, or a recording plays: the line being heard is forgotten
+	wakeAgain   bool   // the app said what to hear, as after its mic opened again, or a recording plays: the wake word starts over
+	wake        bool   // the wake word is on
+	chat        string // the chat on screen, which a wake talks in; "" starts one
 	playing     bool   // hear_file plays a recording: the mic's sound is not heard
 	cancelsEcho bool   // the app's mic cancels the echo of xenon's voice; Go's own, on desktops, doesn't
 	micOff      func() // closes the mic Go opened itself, on desktops
@@ -43,7 +47,8 @@ func newHearing(x *Xenon) *hearing {
 
 // Hear takes the next sound from the mic: 16 kHz mono float32
 // little-endian samples, best 100-200 ms at a time. The app calls it from
-// one thread while the mic is open: while talk is on. It returns at once.
+// one thread while the mic is open: while wake or talk is on. It returns at
+// once.
 func (x *Xenon) Hear(pcm []byte) {
 	x.hearing.mu.Lock()
 	playing := x.hearing.playing
@@ -63,11 +68,15 @@ func (h *hearing) push(pcm []float32) {
 // voiceCall is the voice call named name, or nil if there's none.
 func voiceCall(name string, h *hearing) func(args string) (string, error) {
 	switch name {
-	case "hearing": // {"cancelsEcho":true}: the app's mic cancels the echo of xenon's voice
-		return with(func(a struct{ CancelsEcho bool }) error {
+	case "hearing": // {"wake":true,"chat":"…","cancelsEcho":true}: the wake word, the chat on screen a wake talks in, and whether the app's mic cancels the echo of xenon's voice; told each time the mic opens
+		return with(func(a struct {
+			Wake, CancelsEcho bool
+			Chat              string
+		}) error {
 			h.mu.Lock()
-			defer h.mu.Unlock()
-			h.cancelsEcho = a.CancelsEcho
+			h.wake, h.chat, h.cancelsEcho, h.wakeAgain = a.Wake, a.Chat, a.CancelsEcho, true
+			h.mu.Unlock()
+			h.ready()
 			return nil
 		})
 	case "talk": // {"chat":"…","on":true}, the mic button; chat "" starts one, which the event "talk" names
@@ -76,6 +85,9 @@ func voiceCall(name string, h *hearing) func(args string) (string, error) {
 			On   bool
 		}) error {
 			h.talk.Set(a.Chat, a.On)
+			h.mu.Lock()
+			h.fresh = true
+			h.mu.Unlock()
 			h.ready()
 			return nil
 		})
@@ -89,13 +101,13 @@ func voiceCall(name string, h *hearing) func(args string) (string, error) {
 // failed before, and opens or closes the mic on desktops, where Go opens it.
 func (h *hearing) ready() {
 	h.mu.Lock()
-	h.failed, h.fresh = false, true
+	h.failed = false
 	h.mu.Unlock()
 	h.useMic()
 }
 
-// useMic opens the mic while talk is on, or closes it, where the Host
-// opens it for Go: the desktops, whose apps have no sound code.
+// useMic opens the mic while wake or talk is on, or closes it, where the
+// Host opens it for Go: the desktops, whose apps have no sound code.
 func (h *hearing) useMic() {
 	mic, ok := h.x.host.(interface {
 		Listen(hear func(pcm []byte)) (stop func(), err error)
@@ -105,7 +117,7 @@ func (h *hearing) useMic() {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	switch wanted := h.talk.On() != ""; {
+	switch wanted := h.wake || h.talk.On() != ""; {
 	case wanted && h.micOff == nil:
 		off, err := mic.Listen(h.x.Hear)
 		if err != nil {
@@ -144,10 +156,12 @@ func (h *hearing) behind() bool { return h.busy.Load() || len(h.frames) > 0 }
 
 func (h *hearing) hear(pcm []float32) {
 	h.mu.Lock()
-	ears, fresh, cancelsEcho := h.ears, h.fresh, h.cancelsEcho
-	h.fresh = false
+	ears, fresh, wakeAgain, cancelsEcho, wake := h.ears, h.fresh, h.wakeAgain, h.cancelsEcho, h.wake
+	h.fresh, h.wakeAgain = false, false
 	h.mu.Unlock()
-	if !h.talk.Listens(cancelsEcho) {
+	listen := h.talk.Tick(cancelsEcho)
+	defer h.useMic() // a wake's talk may have ended
+	if !wake && !listen {
 		h.pending = nil
 		return
 	}
@@ -160,13 +174,46 @@ func (h *hearing) hear(pcm []float32) {
 	if fresh {
 		ears.Reset()
 	}
+	if wakeAgain {
+		ears.ResetWake()
+	}
 	if h.pending != nil {
 		pcm, h.pending = append(h.pending, pcm...), nil
 	}
-	for _, hd := range ears.Hear(pcm) {
-		h.x.send("heard", map[string]any{"words": hd.Words, "done": hd.Done})
-		h.talk.Heard(hd)
+	heard, err := ears.Hear(pcm, listen, wake)
+	if err != nil {
+		h.x.send("hearing", failed(&words.Word{Key: "voice.stopped_hearing", Args: words.Args{"why": err.Error()}}))
+		return
 	}
+	for _, hd := range heard {
+		if hd.Woke {
+			h.woke(ears, hd)
+		} else {
+			h.heard(hd)
+		}
+	}
+}
+
+// woke takes "Hey xenon": it starts talk in the chat on screen, or a new
+// one, and hears what was said right after it. One said over xenon's own
+// voice is that voice heard back.
+func (h *hearing) woke(ears *voice.Ears, hd voice.Heard) {
+	if h.talk.Overlaps(hd.Ago) {
+		return
+	}
+	h.mu.Lock()
+	chat := h.chat
+	h.mu.Unlock()
+	h.x.send("woke", map[string]string{"chat": h.talk.Woke(chat)})
+	for _, after := range ears.AfterWake() {
+		h.heard(after)
+	}
+}
+
+// heard tells the app and talk the words heard.
+func (h *hearing) heard(hd voice.Heard) {
+	h.x.send("heard", map[string]any{"words": hd.Words, "done": hd.Done})
+	h.talk.Heard(hd)
 }
 
 // open gets hearing ready in the background, downloading it the first
@@ -256,7 +303,7 @@ func (h *hearing) playFile(path string) error {
 		return &words.Word{Key: "voice.cant_play", Args: words.Args{"why": err.Error()}}
 	}
 	h.mu.Lock()
-	h.playing, h.fresh = true, true
+	h.playing, h.fresh, h.wakeAgain = true, true, true
 	h.mu.Unlock()
 	c := h.x.voice
 	pcm = append(pcm, make([]float32, int(c.FileQuietSeconds*voice.Rate))...)

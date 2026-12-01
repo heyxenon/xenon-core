@@ -403,6 +403,9 @@
         "wifi": "Configuración de Wi-Fi"
     },
   "voice": {
+    "title": "Voz",
+    "wake": "Activar con “Hey xenon”",
+    "wake_while_open": "“Hey xenon” funciona mientras xenon está abierto.",
     "talk": "Hablar",
     "stop_talking": "Dejar de hablar",
     "listening": "Escuchando…",
@@ -412,6 +415,7 @@
     "cant_hear": "xenon no puede oírte por este micrófono.",
     "cant_hear_through": "xenon no puede oírte por {mic}.",
     "not_ready": "No pude prepararme para oírte: {why}",
+    "stopped_hearing": "Dejé de oírte: {why}",
     "cant_play": "No pude reproducir esa grabación: {why}"
   }
 }

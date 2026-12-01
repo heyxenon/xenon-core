@@ -60,6 +60,7 @@
     "behindSeconds": 0.1, // while sound is still queued, the turn looks again this soon
     "filePieceSeconds": 0.1, // hear_file hands over a recording in pieces this long
     "fileQuietSeconds": 1.5, // and this much quiet after it, to end the turn
+    "followUpSeconds": 5, // talk a wake turned on ends after this long with nothing said, written or spoken
     "earlyClauseLetters": 12, // while xenon is quiet, a reply's first clause this long is spoken early
     "earlyWords": 8, // and so are its first words, this many, if they come first
     "cutInWords": 2, // the person's words, heard over xenon's voice, that stop it
@@ -94,6 +95,18 @@
         {"name": "decoder_model_merged.ort", "size": 30412256, "sha256": "cf524c4862d36e9e5ab032eddc73637efd822d70e868ac575cf1a46e1e4708a0"},
         {"name": "tokens.txt", "size": 549350, "sha256": "2870d843e14c1e187bf1913a521562a63b53933814bd7f2145120468f494a049"},
       ]},
+    },
+    // xenon-wake hears "Hey xenon": thresholds.json, the front end and the checker, then the
+    // detector, the cheaper one on a low-end device.
+    "wake": {
+      "threads": 1,
+      "model": {"repo": "FrozenWolf/xenon-wake", "commit": "c409f42198bc5b18bb9a019f1808e5b7a5840cc1", "files": [
+        {"name": "thresholds.json", "size": 771, "sha256": "f5d9337dcdc9d659bca0ca6962703c8841fd6a159c5e4e743dafc1cd1b9c69f0"},
+        {"name": "frontend.onnx", "size": 1097378, "sha256": "47ef8313ca332ab54b18f3c2474e9821b808b93cd906727541b27db6c47ad46d"},
+        {"name": "conformer.onnx", "size": 6435201, "sha256": "836ee00c025bcd6f94f4b7624a78a7d102755ef98fb387e5a940e6407d10f230"},
+      ]},
+      "detector": {"name": "tcn-l.onnx", "size": 324733, "sha256": "b6a2e4d3327409e230c7030da8521d233151323490898740d0d156ea0309cf17"},
+      "lowEndDetector": {"name": "tcn-m.onnx", "size": 170621, "sha256": "afb474001b5bc0f340bb8ba983aa1d3738db9db20c93de80bd577333a5917fc7"},
     },
     // Pocket TTS speaks the replies: its backbone, then the mmproj that holds its voices.
     "naturalVoice": {

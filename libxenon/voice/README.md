@@ -1,7 +1,7 @@
 # voice
 
-Talk to xenon out loud, on the device. You tap the mic and talk; xenon asks your words in the chat as
-if you had typed them and speaks the reply as it is written, in a natural voice once it is ready and
+Talk to xenon out loud, on the device. You say "Hey xenon", or tap the mic, and talk; xenon asks your
+words in the chat as if you had typed them and speaks the reply as it is written, in a natural voice once it is ready and
 the device's own voice until then. Talk over it and it stops to listen. Hearing runs on sherpa-onnx,
 the natural voice on a second `llama-server`. Nothing leaves the device.
 
@@ -10,8 +10,9 @@ the natural voice on a second `llama-server`. Nothing leaves the device.
 | Feature | What you notice | Code |
 |---|---|---|
 | [Getting ready](#getting-ready) | The first time, the voice models download | `download.go`, `bind/voice.go` |
+| [Wake word](#the-wake-word-in-two-stages) | Say "Hey xenon" and it listens; what you say after it in the same breath is your ask | `wake.go`, `ears.go` |
 | [Hearing your turn](#hearing-your-turn) | Your words show as you say them; it knows when you're done | `ears.go`, `turn.go` |
-| [Talk mode](#talk-mode) | Your turn is asked in the chat, as if you had typed it | `talk.go` |
+| [Talk mode](#talk-mode) | Your turn is asked in the chat, as if you had typed it; after a wake it waits 5 s for a follow-up | `talk.go` |
 | [Speaking](#speaking) | The reply is spoken while it is still being written, in a natural voice | `spoken.go`, `reply.go`, `speak.go` |
 | [Cutting in](#cutting-in) | Talk over it to stop it; it doesn't hear itself | `turn.go`, `talk.go`, `reply.go` |
 
@@ -23,10 +24,12 @@ One turn, from your voice to its voice:
  app mic, 16 kHz
    │ Hear(pcm)
    ▼
- ears ─▶ voice detection ─▶ speech to text ─▶ heard lines ─▶ turn
-                                  │                            │ 1 s after your last words
-                                  ▼                            ▼
-                          "heard" to the app           asked in the chat, as typing does
+ ears ─┬─▶ wake word ─────────────────────────────────────▶ talk starts
+       │                                                        │
+       └─▶ voice detection ─▶ speech to text ─▶ heard lines ─▶ turn
+                                    │                           │ 1 s after your last words
+                                    ▼                           ▼
+                            "heard" to the app          asked in the chat, as typing does
                                                                │ reply, as it is written
                                                                ▼
  app speaker, 24 kHz ◀── Speech ◀── Pocket on voice.sock ◀── cut into pieces to say
@@ -38,11 +41,12 @@ Who does what:
 ```
   app (Android, iPhone, Mac)              Go (this folder + bind/voice.go)
  ┌──────────────────────────┐   Hear(pcm)  ┌───────────────────────────────┐
- │ mic  16 kHz              │ ───────────▶ │ ears    voice detection,       │
- │ speaker 24 kHz           │   Played     │         speech to text         │
- │ device voice             │ ◀─────────── │ turn    when your turn is over │
- │ mic button, heard line   │   Speech     │ talk    ask, speak, cut-in     │◀─▶ chats, as typing does
- └──────────────────────────┘   events     └───────────────────────────────┘
+ │ mic  16 kHz              │ ───────────▶ │ ears    wake word, voice       │
+ │ speaker 24 kHz           │   Played     │         detection, speech to   │
+ │ device voice             │ ◀─────────── │         text                   │
+ │ mic button, heard line,  │   Speech     │ turn    when your turn is over │
+ │ Voice section            │   events     │ talk    ask, speak, cut-in     │◀─▶ chats, as typing does
+ └──────────────────────────┘              └───────────────────────────────┘
                                                            │ POST /tts
                                                            ▼
                                            voice.sock: Pocket on its own llama-server
@@ -55,7 +59,7 @@ The apps own the mic, the speaker and the screen. Go owns every decision.
 
 | From the app | |
 |---|---|
-| `hearing` | `cancelsEcho: true`: the app's mic cancels the echo of xenon's voice |
+| `hearing` | `wake`: listen for "Hey xenon"; `chat`: the chat on screen, which a wake talks in; `cancelsEcho: true`: the app's mic cancels the echo of xenon's voice. Told again each time the mic opens, which starts the wake word over |
 | `talk` | The mic button: talk in this chat, or stop |
 | `stop` | The chat's Stop button also hushes xenon |
 | `hear_file` | Hear a `.wav` or `.f32` as if from the mic, at its pace |
@@ -65,6 +69,7 @@ The apps own the mic, the speaker and the screen. Go owns every decision.
 | To the app | |
 |---|---|
 | `hearing` | `getting_ready` (n%), `ready` or `failed` {why} |
+| `woke` | "Hey xenon" was heard: talk is on in `chat` |
 | `heard` | The words so far |
 | `talk` | Talk is on or off in a chat |
 | `Speech(pcm)` | The natural voice's sound, 24 kHz, in order with the events |
@@ -73,35 +78,45 @@ The apps own the mic, the speaker and the screen. Go owns every decision.
 ## Lifecycle
 
 ```
-          mic button
-   off ──────────────▶ getting ready ── models downloaded, opened ──▶ talking in the chat
-    ▲   ("talk" on)     ("getting_ready" n%)                               │
-    │                    │ fails: "failed"{why}                            ▼
-    │                    ▼                                     your turn, heard line by line
-    │                 says why                                             │ 1 s after your last words
-    │                                                                      ▼
-    │                                                         asked in the chat, as typing does
-    │                                                                      │
-    │                                                                      ▼
-    │                                                         reply spoken as it is written
-    │                                                          (you can cut in at any time)
-    │                                                                      │ all of it heard
-    │                                                                      ▼
-    └──── mic button again ("talk" off, "hush") ◀──────────── listening for your next turn
+   off ── hearing{wake:true}, or the mic button ("talk" on) ──▶ getting ready ("getting_ready" n%)
+    ▲                                                               │ fails: "failed"{why}, says why
+    │                                                               │ models downloaded, opened
+    │                       ┌───────────────────────────────────────┤
+    │                       ▼ wake on                               ▼ mic button
+    │          listening for "Hey xenon" ── "Hey xenon" ("woke") ──▶ talking in a chat
+    │                       ▲                                       │
+    │                       │                                       ▼
+    │                       │                          your turn, heard line by line
+    │                       │                                       │ 1 s after your last words
+    │                       │                                       ▼
+    │                       │                          asked in the chat, as typing does
+    │                       │                                       │
+    │                       │                                       ▼
+    │                       │                          reply spoken as it is written
+    │                       │                           (you can cut in at any time)
+    │                       │                                       │ all of it heard
+    │                       │                                       ▼
+    │                       │                          listening for your next turn
+    │                       │  after a wake: 5 s with nothing       │
+    │                       └───── said, written or spoken ◀────────┤
+    │                                                               │
+    └── mic button again ("talk" off, "hush"); with wake on, ◀──────┘
+        back to listening for "Hey xenon"
 ```
 
 ---
 
 ## Getting ready
 
-Tapping the mic button gets hearing ready. The sound said while it gets ready, up to 5 s, is heard once
-it is.
+Turning the wake word on, or tapping the mic button, gets hearing ready. The sound said while it gets
+ready, up to 5 s, is heard once it is.
 
 ```
- "talk" on ─▶ download what's missing ─▶ open the models ─▶ "ready" ─▶ download Pocket, start it, say "Hi." to it
-              ("getting_ready" n%)        │ fails
-                                          ▼
-                                      "failed" {why}; tried again at the next tap
+ "talk" on, or hearing{wake:true}
+   ─▶ download what's missing ─▶ open the models ─▶ "ready" ─▶ download Pocket, start it, say "Hi." to it
+      ("getting_ready" n%)        │ fails
+                                  ▼
+                              "failed" {why}; tried again at the next call
 ```
 
 - **Each model file** is pinned to a commit, a size and a SHA-256 in xenon.jsonc's `voice`, and
@@ -114,10 +129,50 @@ it is.
 |---|---|---|
 | Speech or not | Silero VAD v5 | `<Dir>/voice/csukuangfj/vad/` |
 | Speech to text | Moonshine Base (Tiny under 6 GB) | `<Dir>/voice/csukuangfj2/sherpa-onnx-moonshine-*/` |
+| Wake word | xenon-wake: front end, tcn-l (tcn-m under 6 GB), conformer | `<Dir>/voice/FrozenWolf/xenon-wake/` |
 | Natural voice | Pocket TTS, Q4 plus its voices' mmproj | `<Dir>/voice/FrozenWolf/xenon-voices/` |
 
 Files: `download.go` (the pinned files, downloading them), `sherpa.go` (sherpa-onnx's C API, opened at
 run time), `bind/voice.go` (getting ready, starting Pocket).
+
+## The wake word, in two stages
+
+"Hey xenon" is checked in two stages: a cheap one always on, and a careful one only when the cheap one
+fires.
+
+```
+ every 20 ms   frontend.onnx ─▶ small detector (tcn-l; tcn-m on low-end)   cheap, always on
+                                     │ score ≥ its threshold
+                                     ▼
+ on a fire     conformer on the last ~2 s, 6 windows                       careful, rare
+                                     │ max ≥ 2.25
+                                     ▼
+               woke ─▶ talk starts; what you said right after the phrase is the start of the ask
+```
+
+- **thresholds.json is the models' contract,** from their repo: each stage's model and threshold, at
+  most one fire every 2 s and none in the first 1.5 s, and the checker's 6 windows around a fire. A
+  low-end device takes its `low_end` detector and thresholds. Its notes measure 0.63 false wakes a day
+  on 345 h of test speech.
+- **One breath:** Ears keeps the last 30 s of sound, and after a wake listens from where the detector
+  fired, so "Hey xenon, what's the time" asks "what's the time". The wake word at the start of the
+  words heard is dropped, as speech to text spells it.
+- **Talk by a wake** starts in the chat on screen, or a new one, and the event `woke` names it. On the
+  Mac, Windows and Linux it opens the quick-ask panel there. Said while talk is on, a wake stays in its
+  chat.
+- **Never deaf around its own voice:** while it is on, the wake word hears everything, xenon's voice
+  too, as starting over leaves it deaf for 1.5 s. A wake phrase that overlaps xenon's voice, or its
+  echo, is xenon heard back and is dropped. It starts over each time the app tells `hearing` again, as
+  when the mic opens again.
+- **The switch** is the Model page's Voice section, remembered on the device. The mic is open while it
+  is on: on Android untouched, as speech recognition hears, which the wake word needs, and through the
+  call echo cancelling only while talking, reopening when that changes. While Android silences the mic,
+  as for a call, nothing is sent, and the app tells `hearing` again once the sound comes back. The
+  iPhone listens for "Hey xenon" only while xenon is open.
+- **If the wake models fail** while hearing, `hearing` says `failed` with "I stopped hearing you".
+
+Files: `wake.go` (the two stages), `ears.go` (the 30 s of sound, listening after a wake), `talk.go` (a
+wake's talk), `bind/voice.go` (`hearing`, `woke`).
 
 ## Hearing your turn
 
@@ -134,10 +189,12 @@ Files: `ears.go` (voice detection, speech to text), `turn.go` (when the turn is 
 
 ## Talk mode
 
-Talk mode is a chat you speak in. The mic button starts it in the chat on screen, or in a new chat that
-the event `talk` names. Tap it again to stop.
+Talk mode is a chat you speak in. "Hey xenon" or the mic button starts it in the chat on screen, or in a
+new chat that the event `talk` names. Tap the mic button again to stop.
 
 - **Your turn is asked in the chat,** exactly as if you had typed it.
+- **After a wake,** talk ends 5 s after nothing is said, written or spoken, so you can follow up without
+  "Hey xenon" again. Talk the mic button started has no such end.
 - **"Stop", "never mind"…** as a whole turn stops the chat's reply and hushes xenon, as the Stop button
   does, instead of being asked.
 
@@ -210,7 +267,7 @@ xenon.jsonc's `voice`, read into `Config` (`config.go`).
 | `lowEndGB` | 6 | under it, Moonshine Tiny: Base is too slow there (owner, 2026-11-29) |
 | `micQueue` | 100 | pieces of the mic's sound, 10-20 s of it, held while hearing is busy; past that new ones are dropped |
 | `whileReadySeconds` | 5 | what you said while hearing got ready is heard once it is, so the first words aren't lost |
-| `heldSeconds` | 30 | the sound kept, so a line is read from its start however long it runs |
+| `heldSeconds` | 30 | the sound kept, so a line is read from its start however long it runs, and the words said right after a wake are there to hear |
 | `partSeconds` | 0.5 | how often a line still being said is read, for the words shown as you speak |
 | `preRollSeconds` | 0.3 | read before where voice detection heard a line start, so its first word is whole |
 | `detectedSeconds` | 0.6 | voice detection hears speech about this late, so a line is read from this far back |
@@ -219,6 +276,7 @@ xenon.jsonc's `voice`, read into `Config` (`config.go`).
 | `behindSeconds` | 0.1 | while sound is still queued, the turn isn't over yet: the words after a pause may be waiting there, so it looks again this soon |
 | `filePieceSeconds` | 0.1 | `hear_file` hands a recording over in pieces this long, at the pace it was said, as a mic does |
 | `fileQuietSeconds` | 1.5 | then this much quiet, more than `turnOverSeconds`, so the recording's turn ends |
+| `followUpSeconds` | 5 | after a wake, a follow-up needs no "Hey xenon"; this long with nothing said, written or spoken ends the talk (owner, 2026-11-29: as in the proof of concept) |
 | `earlyClauseLetters` | 12 | while xenon is quiet, a first clause at least this long is spoken before its sentence ends, so you hear the reply sooner; a shorter one ("Well,") is too short to stand alone |
 | `earlyWords` | 8 | or the first this many words, if they come first, for a reply with no early comma |
 | `cutInWords` | 2 | the words, heard over xenon's voice and not its own, that cut it off: one is too often a stray sound; a finished line of one word still cuts in |
@@ -246,6 +304,15 @@ xenon.jsonc's `voice`, read into `Config` (`config.go`).
 | `quietPeak` | 0.2 | -14 dBFS: speech whose loudest sample is quieter is brought up to it, as Moonshine says the same words over and over on quiet speech |
 | `padSeconds` | 0.25 | quiet added after each line, as sound that stops mid-word sets it repeating too |
 
+`wake`, the wake word, xenon-wake on ONNX Runtime:
+
+| Setting | Value | Why |
+|---|---|---|
+| `threads` | 1 | the models are small: one thread keeps up with a step every 20 ms, at about 1% of a core |
+| `model` | `FrozenWolf/xenon-wake`: `thresholds.json`, `frontend.onnx`, `conformer.onnx` | the models' contract, the front end and the checker, which every device runs |
+| `detector` | `tcn-l.onnx` | the detector thresholds.json names |
+| `lowEndDetector` | `tcn-m.onnx` | under `lowEndGB`, the cheaper one (42 k weights) its `low_end` names |
+
 `naturalVoice`, Pocket TTS on its own `llama-server`:
 
 | Setting | Value | Why |
@@ -253,7 +320,9 @@ xenon.jsonc's `voice`, read into `Config` (`config.go`).
 | `voice` | `alba` | the one voice xenon speaks in, of those its mmproj holds (owner, 2026-11-29: one voice, no picker) |
 | `model` | `FrozenWolf/xenon-voices`: `english-q4_k_m.gguf`, then `mmproj-english-voices-q8_0.gguf` | the backbone, Q4, and the mmproj that holds the voices; 106 MB together |
 
-Kept in Go, as contracts: 24 kHz speech (`SpeechRate`, what Pocket makes and the apps play) and
+Kept in Go, as contracts: the wake models' shapes (`wake.go`: 20 ms steps, two frames of 40 bands each,
+the checker's 198-frame window), with their thresholds in thresholds.json; "Hey xenon" as speech to text
+spells it (`wakeWord`); 24 kHz speech (`SpeechRate`, what Pocket makes and the apps play) and
 `voice.sock` (the socket, beside `llama.sock`, in `thinking/local`). The llama-server's flags, and how
 long it may take to load, come from `thinking.local` (`thinking/local/README.md#start`).
 
@@ -263,16 +332,17 @@ long it may take to load, come from `thinking.local` (`thinking/local/README.md#
 
 | File | Feature | What it does |
 |---|---|---|
-| `bind/voice.go` | all | The door: the calls, the mic queue, getting ready, starting Pocket, whether the mic cancels echo |
+| `bind/voice.go` | all | The door: the calls, the mic queue, getting ready, starting Pocket, the wake word and the chat it talks in, whether the mic cancels echo |
 | `download.go` | Getting ready | The pinned model files, and downloading them |
 | `sherpa.go` | Getting ready | sherpa-onnx's C API, opened at run time |
-| `ears.go` | Hearing | 30 s of sound; voice detection and speech to text |
+| `ears.go` | Hearing, wake word | 30 s of sound; the wake word, voice detection and speech to text, and listening after a wake |
+| `wake.go` | Wake word | The two stages |
 | `turn.go` | Hearing, cutting in | When the turn is over; stop words; own words, cut-in, what was missed |
-| `talk.go` | Talk mode, cutting in | Ask in the chat, or stop it; cut-in; whether hearing listens over xenon's voice |
+| `talk.go` | Talk mode, wake word, cutting in | Ask in the chat, or stop it; a wake's talk and its 5 s follow-up; cut-in; whether hearing listens over xenon's voice |
 | `spoken.go` | Speaking | The reply cut into pieces to speak |
 | `reply.go` | Speaking, cutting in | Speak the reply in the natural voice once it is ready, the device's own voice until then; hush; what was heard of it, and its echo |
 | `speak.go` | Speaking | Pocket's streamed `/tts` |
-| `config.go` | all | xenon.jsonc's `voice`: the models, how hearing hears, how soon a reply is spoken, the natural voice, cutting in |
+| `config.go` | all | xenon.jsonc's `voice`: the models, how hearing hears, the wake word, how soon a reply is spoken, the natural voice, cutting in |
 | `internal/desktop/audio.go` | all, desktop | The desktop mic and speaker (malgo) |
 | `internal/sound` | all | Reading a recording; the apps' float32 samples, both ways |
 | `internal/libs` | Getting ready | Where an app ships a shared library |
@@ -281,8 +351,16 @@ long it may take to load, come from `thinking.local` (`thinking/local/README.md#
 
 No sound is played: speakers are fakes and mics are files. Cutting in is tested on words and a fake
 speaker's `Played`: xenon's own words heard back, the person's two words, what they missed, and when a
-mic without echo cancelling listens. Tests that need the models skip unless `XENON_VOICE` (the
-models) and `XENON_VOICE_LIBS` (ONNX Runtime, sherpa-onnx) are set. With `XENON_CLIPS` (recorded asks
-and their words) they log the word error rate and how soon each line is ready. Pocket on a real
+mic without echo cancelling listens. A wake's talk is tested the same way: its words lose "Hey xenon",
+it ends after 5 s of nothing, and a wake phrase over xenon's voice or its echo is dropped. Tests that
+need the models skip unless `XENON_VOICE` (the models) and `XENON_VOICE_LIBS` (ONNX Runtime,
+sherpa-onnx) are set. With the test sets they also check:
+- **Wake against its reference run, score by score** (`XENON_WAKE`, the models' test clips), with both
+  detectors, and log the front end and detector's CPU: about 8 ms a second of sound on the Mac.
+- **Wake on the phones' raw recordings,** 16 of 20 on the A33 and 19 of 20 on the S26 (`XENON_PLAYS`).
+- **No false wake in an hour of speech** (`XENON_LIBRI`, LibriSpeech test-clean), logging the fires and
+  the share of a core, about 1%.
+- **The word error rate and how soon each line is ready** (`XENON_CLIPS`, recorded asks and their
+  words). Pocket on a real
 llama-server logs its first sound and speed, never played (`go test -tags real -run TestPocket` with
 `XENON_LLAMA`, the folder llama-server is in).

@@ -82,9 +82,10 @@ func waitFor(t *testing.T, what string, done func() bool) {
 }
 
 // waits are the settings these tests count on: a turn is over after a
-// second, or 8 s for an open line, a reply's first words are spoken early,
-// and two words cut in unless 70% of them are xenon's from the last 4 s.
-var waits = Config{TurnOverSeconds: 1, LineOpenSeconds: 8, BehindSeconds: 0.1, EarlyClauseLetters: 12, EarlyWords: 8,
+// second, or 8 s for an open line, a wake's talk after 5 s of nothing, a
+// reply's first words are spoken early, and two words cut in unless 70% of
+// them are xenon's from the last 4 s.
+var waits = Config{TurnOverSeconds: 1, LineOpenSeconds: 8, BehindSeconds: 0.1, FollowUpSeconds: 5, EarlyClauseLetters: 12, EarlyWords: 8,
 	CutInWords: 2, OwnWordsPercent: 70, OwnWordsSeconds: 4}
 
 func newTalk(a *app) *Talk {
@@ -139,13 +140,13 @@ func TestTalkSpeaks(t *testing.T) {
 	if spoken := a.told("speak"); strings.Join(spoken, " ") != strings.Join(want, " ") {
 		t.Fatalf("spoke %q, want %q", spoken, want)
 	}
-	if talk.Listens(false) {
+	if talk.Tick(false) {
 		t.Fatal("talk listens while xenon speaks")
 	}
 	a.mu.Lock()
 	a.played = int64(len("Sure.The weather in Paris is sunny and warm today.Tomorrow brings"))
 	a.mu.Unlock()
-	if !talk.Listens(false) {
+	if !talk.Tick(false) {
 		t.Fatal("talk doesn't listen once the reply was heard")
 	}
 }
@@ -160,8 +161,8 @@ func TestTalkHushes(t *testing.T) {
 	talk.Hush()
 	talk.Told("step", []byte(`{"chat":"c1","parts":[{"text":". Three."}]}`))
 	talk.Told("turn", []byte(`{"chat":"c1","state":"done"}`))
-	if spoken := a.told("speak"); len(spoken) != 1 || !talk.Listens(false) {
-		t.Fatalf("spoke %q, and listens: %v", spoken, talk.Listens(false))
+	if spoken := a.told("speak"); len(spoken) != 1 || !talk.Tick(false) {
+		t.Fatalf("spoke %q, and listens: %v", spoken, talk.Tick(false))
 	}
 }
 
@@ -277,17 +278,65 @@ func TestTalkListensOverItsVoice(t *testing.T) {
 	talk.Set("c1", true)
 	talk.Told("turn", []byte(`{"chat":"c1","state":"running"}`))
 	talk.Told("step", []byte(`{"chat":"c1","parts":[{"text":"Sure. "}]}`))
-	if !talk.Listens(true) || talk.Listens(false) {
+	if !talk.Tick(true) || talk.Tick(false) {
 		t.Fatal("over the device voice, only a mic that cancels echo listens")
 	}
 	a.playedAll(int64(len("Sure.")))
-	if talk.Listens(false) {
+	if talk.Tick(false) {
 		t.Fatal("a mic that doesn't cancel echo listens before the echo ends")
 	}
-	waitFor(t, "the echo to end", func() bool { return talk.Listens(false) })
+	waitFor(t, "the echo to end", func() bool { return talk.Tick(false) })
 	talk.SetVoice(to(tts))
 	talk.Told("step", []byte(`{"chat":"c1","parts":[{"text":"Hello there. "}]}`))
-	if !speaking(talk) || !talk.Listens(false) {
+	if !speaking(talk) || !talk.Tick(false) {
 		t.Fatal("over the natural voice, a mic that doesn't cancel echo doesn't listen")
 	}
+}
+
+// "Hey xenon" turns talk on in a new chat, the words after it lose the wake
+// word, and the talk ends after FollowUpSeconds with nothing said, written
+// or spoken.
+func TestTalkByWake(t *testing.T) {
+	a := &app{}
+	talk := newTalk(a)
+	chat := talk.Woke("")
+	if chat == "" || talk.On() != chat {
+		t.Fatalf("a wake turned talk on in %q", talk.On())
+	}
+	talk.Heard(Heard{Words: "Xenon, what time is it", Done: true})
+	waitFor(t, "the ask", func() bool { return len(a.asks()) > 0 })
+	if asked := a.asks(); asked[0] != chat+": what time is it" {
+		t.Fatalf("asked %q", asked[0])
+	}
+	if !talk.Tick(true) {
+		t.Fatal("talk a wake turned on ended at once")
+	}
+	talk.mu.Lock()
+	talk.idle = time.Now().Add(-seconds(waits.FollowUpSeconds))
+	talk.mu.Unlock()
+	if talk.Tick(true) || talk.On() != "" {
+		t.Fatal("talk a wake turned on didn't end after FollowUpSeconds")
+	}
+	if ends := a.told("talk"); ends[len(ends)-1] != `{"chat":"`+chat+`","on":false}` {
+		t.Fatalf("talk events %q", ends)
+	}
+}
+
+// A wake phrase said over xenon's voice, or its echo just after, is xenon
+// heard back; one said after the echo ended is the person.
+func TestWakeOverItsVoice(t *testing.T) {
+	a := &app{}
+	talk := newTalk(a)
+	talk.Config.EchoTailSeconds = 0.2
+	talk.Set("c1", true)
+	talk.Told("turn", []byte(`{"chat":"c1","state":"running"}`))
+	talk.Told("step", []byte(`{"chat":"c1","parts":[{"text":"Sure. "}]}`))
+	if !talk.Overlaps(time.Second) {
+		t.Fatal("a wake while xenon speaks isn't its echo")
+	}
+	a.playedAll(int64(len("Sure.")))
+	if !talk.Overlaps(0) {
+		t.Fatal("a wake in xenon's echo isn't its echo")
+	}
+	waitFor(t, "the echo to end", func() bool { return !talk.Overlaps(0) })
 }

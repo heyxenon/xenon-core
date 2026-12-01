@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -12,8 +13,9 @@ import (
 // Talk is talk mode in one chat: it hears the person's turn out, asks it in
 // the chat as typing does, and speaks the reply as it is written (reply.go):
 // in the natural voice once it is ready, and the device's own voice until
-// then. The person cuts in by talking over it, and their next ask is told
-// what they missed.
+// then. The mic button or "Hey xenon" starts it; a wake's talk ends once
+// nothing has happened for a while. The person cuts in by talking over it,
+// and their next ask is told what they missed.
 type Talk struct {
 	Ask    func(chat, text string) error // asks text in chat, as the composer's send does
 	Stop   func(chat string)             // stops chat's turn, as its Stop button does
@@ -24,7 +26,10 @@ type Talk struct {
 	Config Config
 
 	mu        sync.Mutex
-	chat      string // talk is on in it; "" while off
+	chat      string    // talk is on in it; "" while off
+	byWake    bool      // a wake turned talk on, so it ends after FollowUpSeconds with nothing said, written or spoken
+	idle      time.Time // since then nothing was said, written or spoken
+	strip     bool      // the words heard next may start with the wake word
 	turn      Turn
 	over      *time.Timer // ends the turn once the person has finished
 	writing   bool        // a reply in the chat is being written
@@ -53,18 +58,19 @@ func (t *Talk) Set(chat string, on bool) {
 		t.off()
 		return
 	}
-	t.start(chat)
+	t.start(chat, false)
 }
 
-// start turns talk on in chat, or a new chat for "". t.mu is held.
-func (t *Talk) start(chat string) {
+// start turns talk on in chat, or a new chat for "", by a wake or not. t.mu
+// is held.
+func (t *Talk) start(chat string, byWake bool) {
 	if chat == "" {
 		chat = rand.Text() // named here, so the event "talk" can name it
 	}
 	if t.chat == "" {
 		t.turn = NewTurn(t.Config)
 	}
-	t.chat = chat
+	t.chat, t.byWake, t.idle = chat, byWake, time.Now()
 	t.Tell("talk", map[string]any{"chat": chat, "on": true})
 }
 
@@ -75,7 +81,7 @@ func (t *Talk) off() {
 	}
 	t.hush(false)
 	t.Tell("talk", map[string]any{"chat": t.chat, "on": false})
-	t.chat, t.turn = "", Turn{}
+	t.chat, t.turn, t.byWake, t.strip = "", Turn{}, false, false
 	t.writing, t.reply, t.cutOff, t.missed = false, "", false, ""
 	if t.over != nil {
 		t.over.Stop()
@@ -89,14 +95,53 @@ func (t *Talk) On() string {
 	return t.chat
 }
 
-// Listens says whether hearing listens now: while talk is on. A mic that
-// doesn't cancel echo is deaf while the device voice, or its echo, may be
-// heard; the natural voice's own words are told apart by Turn.
-func (t *Talk) Listens(cancelsEcho bool) bool {
+// Woke turns talk on in chat for "Hey xenon", unless it is on already,
+// cutting in on what xenon says; the words heard next lose the wake word.
+// It returns the chat talk is on in.
+func (t *Talk) Woke(chat string) string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.speaking() {
+		t.hush(true)
+	}
+	if t.chat == "" {
+		t.start(chat, true)
+	}
+	t.strip, t.idle = true, time.Now()
+	return t.chat
+}
+
+// Overlaps says whether a wake phrase that began ago overlaps xenon's own
+// voice, or its echo: then it is xenon heard back, not the person.
+func (t *Talk) Overlaps(ago time.Duration) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.echoing() || !time.Now().Add(-ago).After(t.quietFrom)
+}
+
+// Tick runs with each sound the mic hands over, the clock of a wake's talk:
+// it ends that talk after FollowUpSeconds with nothing said, written or
+// spoken; while the system silences the mic, as for a call, it waits for the
+// sound to come back. It says whether hearing listens now: while talk is on,
+// but a mic that doesn't cancel echo is deaf while the device voice, or its
+// echo, may be heard; the natural voice's own words are told apart by Turn.
+func (t *Talk) Tick(cancelsEcho bool) (listen bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := time.Now()
+	if t.speaking() || t.writing || t.turn.Said() != "" || t.turn.Speaking() {
+		t.idle = now
+	}
+	if t.byWake && now.Sub(t.idle) >= seconds(t.Config.FollowUpSeconds) {
+		t.off()
+	}
 	return t.chat != "" && (cancelsEcho || t.voice != nil || !t.echoing())
 }
+
+// wakeWord is "Hey xenon" at the start of the words heard right after it,
+// as speech to text spells it: listening starts at the detector's fire,
+// which may be before the phrase ends.
+var wakeWord = regexp.MustCompile(`(?i)^\W*(hey\W+)?(xenon|zenon|non)\b\W*`)
 
 // Heard takes a line speech to text heard, Done once it is finished. Words
 // that cut in stop xenon, and the turn is asked once the person has
@@ -106,6 +151,10 @@ func (t *Talk) Heard(h Heard) {
 	if t.chat == "" {
 		t.mu.Unlock()
 		return
+	}
+	if t.strip {
+		h.Words = wakeWord.ReplaceAllString(h.Words, "")
+		t.strip = !h.Done
 	}
 	now, speaking := time.Now(), t.echoing()
 	var cut bool

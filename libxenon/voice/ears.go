@@ -2,9 +2,11 @@ package voice
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	ort "github.com/yalue/onnxruntime_go"
 
@@ -15,18 +17,22 @@ import (
 const Rate = 16000
 
 // Heard is what hearing made of the sound: the words of the person's line,
-// none yet as it starts, Done once it is finished.
+// none yet as it starts, Done once it is finished; or "Hey xenon", Woke,
+// which began Ago before the end of the sound heard.
 type Heard struct {
 	Words string
 	Done  bool
+	Woke  bool
+	Ago   time.Duration
 }
 
-// Ears is xenon's hearing: voice detection and speech to text while the
-// person talks to xenon. Sound is 16 kHz mono. It is not safe for use by
-// more than one goroutine.
+// Ears is xenon's hearing: the wake word, and voice detection and speech to
+// text while the person talks to xenon. Sound is 16 kHz mono. It is not safe
+// for use by more than one goroutine.
 type Ears struct {
-	vad *vad
-	stt *stt
+	vad  *vad
+	stt  *stt
+	wake *wake
 
 	held, partEvery, preRoll, detected int64 // Config's, in samples
 
@@ -37,6 +43,9 @@ type Ears struct {
 	listening bool      // voice detection heard the last sound
 	vadFrom   int64     // where the sound voice detection hears since its reset begins
 	heardTo   int64     // where the last line heard ends
+	waking    bool      // the wake word heard the last sound
+	wakeFrom  int64     // where the sound the wake word hears since starting over begins
+	wokeAt    int64     // where listening starts after the last wake: the end of the step the detector fired on
 }
 
 var (
@@ -68,6 +77,9 @@ func OpenEars(c Config, dir, libs string, lowEnd bool) (_ *Ears, err error) {
 	if e.stt, err = openSTT(path("encoder_model.ort"), path("decoder_model_merged.ort"), path("tokens.txt"), c.SpeechToText); err != nil {
 		return nil, err
 	}
+	if e.wake, err = openWake(filepath.Dir(path("thresholds.json")), c.Wake, lowEnd); err != nil {
+		return nil, fmt.Errorf("the wake word didn't open: %w", err)
+	}
 	return e, nil
 }
 
@@ -89,16 +101,57 @@ func openLibs(dir string) error {
 	return nil
 }
 
-// Hear takes the next sound and gives what was heard of the person in it:
-// voice detection hears it, and speech to text reads each line it finishes,
-// and every partSeconds the line still being said.
-func (e *Ears) Hear(pcm []float32) (heard []Heard) {
+// Hear takes the next sound: while wake, the wake word hears it, and while
+// listen, what the person says. Each starts over as it turns on. The wake
+// word is never turned off around xenon's own voice, as starting over leaves
+// it deaf for its warm-up, a second and a half.
+func (e *Ears) Hear(pcm []float32, listen, wake bool) (heard []Heard, err error) {
 	e.keep(pcm)
-	if !e.listening {
+	if wake && !e.waking {
+		e.wake.reset()
+		e.wakeFrom = e.at - int64(len(pcm))
+	}
+	if listen && !e.listening {
 		e.vad.reset()
 		e.line, e.vadFrom, e.heardTo = -1, e.at-int64(len(pcm)), e.at-int64(len(pcm))
-		e.listening = true
 	}
+	e.waking, e.listening = wake, listen
+	if wake {
+		if heard, err = e.woke(pcm); err != nil {
+			return nil, err
+		}
+	}
+	if listen {
+		heard = append(heard, e.listen(pcm)...)
+	}
+	return heard, nil
+}
+
+// woke has the wake word hear pcm, and gives each "Hey xenon" in it.
+func (e *Ears) woke(pcm []float32) (woke []Heard, err error) {
+	fires, err := e.wake.hear(pcm)
+	for _, f := range fires {
+		if f.Woke {
+			from := e.wakeFrom + int64(f.End-window)*frameStep - keep
+			e.wokeAt = e.wakeFrom + int64(f.Step+1)*step
+			woke = append(woke, Heard{Woke: true, Ago: time.Duration(e.at-from) * time.Second / Rate})
+		}
+	}
+	return woke, err
+}
+
+// AfterWake listens from the end of the last wake phrase, so the words said
+// right after it, in the same breath, are the start of the person's ask.
+func (e *Ears) AfterWake() []Heard {
+	e.vad.reset()
+	e.line, e.vadFrom, e.heardTo, e.listening = -1, e.wokeAt, e.wokeAt, true
+	return e.listen(e.since(e.wokeAt, e.at))
+}
+
+// listen has voice detection hear pcm, the last sound kept, and speech to
+// text read each line it finishes, and every partSeconds the line still
+// being said.
+func (e *Ears) listen(pcm []float32) (heard []Heard) {
 	if len(pcm) == 0 {
 		return nil
 	}
@@ -127,6 +180,11 @@ func (e *Ears) Reset() {
 	e.listening = false
 }
 
+// ResetWake starts the wake word over, as after the mic opened again.
+func (e *Ears) ResetWake() {
+	e.waking = false
+}
+
 func (e *Ears) keep(pcm []float32) {
 	e.sound = append(e.sound, pcm...)
 	if over := len(e.sound) - int(e.held); over > 0 {
@@ -147,6 +205,9 @@ func (e *Ears) since(from, to int64) []float32 {
 
 // Close frees hearing.
 func (e *Ears) Close() {
+	if e.wake != nil {
+		e.wake.close()
+	}
 	if e.vad != nil {
 		e.vad.close()
 	}

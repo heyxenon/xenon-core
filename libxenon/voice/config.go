@@ -3,8 +3,8 @@ package voice
 import "time"
 
 // Config is xenon.jsonc's "voice": the models hearing downloads, how it
-// hears, how soon a reply is spoken, the natural voice, and how the person
-// cuts in (README.md#settings).
+// hears, the wake word, how soon a reply is spoken, the natural voice, and
+// how the person cuts in (README.md#settings).
 type Config struct {
 	LowEndGB          int     `json:"lowEndGB"`
 	MicQueue          int     `json:"micQueue"`
@@ -18,6 +18,7 @@ type Config struct {
 	BehindSeconds     float64 `json:"behindSeconds"`
 	FilePieceSeconds  float64 `json:"filePieceSeconds"`
 	FileQuietSeconds  float64 `json:"fileQuietSeconds"`
+	FollowUpSeconds   float64 `json:"followUpSeconds"`
 
 	EarlyClauseLetters int `json:"earlyClauseLetters"`
 	EarlyWords         int `json:"earlyWords"`
@@ -29,6 +30,7 @@ type Config struct {
 
 	VAD          VADConfig          `json:"vad"`
 	SpeechToText STTConfig          `json:"speechToText"`
+	Wake         WakeConfig         `json:"wake"`
 	NaturalVoice NaturalVoiceConfig `json:"naturalVoice"`
 }
 
@@ -52,6 +54,15 @@ type STTConfig struct {
 	Threads     int     `json:"threads"`
 	QuietPeak   float32 `json:"quietPeak"`
 	PadSeconds  float64 `json:"padSeconds"`
+}
+
+// WakeConfig is the wake word, xenon-wake: thresholds.json, the front end
+// and the checker, and the detector, the cheaper one on a low-end device.
+type WakeConfig struct {
+	Threads        int   `json:"threads"`
+	Model          Model `json:"model"`
+	Detector       File  `json:"detector"`
+	LowEndDetector File  `json:"lowEndDetector"`
 }
 
 // NaturalVoiceConfig is the natural voice, Pocket TTS: its files, the

@@ -451,6 +451,9 @@
     "wifi": "Wi-Fi settings"
   },
   "voice": {
+    "title": "Voice",
+    "wake": "Wake with “Hey xenon”",
+    "wake_while_open": "Hey xenon works while xenon is open.",
     "talk": "Talk",
     "stop_talking": "Stop talking",
     "listening": "Listening…",
@@ -460,6 +463,7 @@
     "cant_hear": "xenon can't hear you through this microphone.",
     "cant_hear_through": "xenon can't hear you through {mic}.",
     "not_ready": "I couldn't get ready to hear you: {why}",
+    "stopped_hearing": "I stopped hearing you: {why}",
     "cant_play": "I couldn't play that recording: {why}"
   }
 }

@@ -31,13 +31,14 @@ func TestTalkAsksAndSpeaks(t *testing.T) {
 	}
 }
 
-// A recording that isn't there says so, and the app says whether its mic
-// cancels echo.
+// A recording that isn't there says so, and the app tells hearing whether
+// the wake word is on, the chat on screen, and whether its mic cancels echo.
 func TestHearingCalls(t *testing.T) {
 	x, _, _ := onThisDevice(t)
 	failsWith(t, x, "hear_file", `{"path":"nowhere.wav"}`, "voice.cant_play")
-	if call(t, x, "hearing", `{"cancelsEcho":true}`); !x.hearing.cancelsEcho {
-		t.Fatal("the app's mic cancels echo, but hearing doesn't know it")
+	call(t, x, "hearing", `{"wake":true,"chat":"c1","cancelsEcho":true}`)
+	if h := x.hearing; !h.wake || h.chat != "c1" || !h.cancelsEcho {
+		t.Fatalf("hearing has the wake word %v in %q, echo cancelled %v", h.wake, h.chat, h.cancelsEcho)
 	}
 }
 
