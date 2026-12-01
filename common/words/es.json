@@ -234,6 +234,13 @@
         "turn_on_click_and_type": "Activar Hacer clic y escribir por ti",
         "turn_on_read_windows": "Activar Leer lo que hay en cada ventana"
     },
+    "plugins": {
+        "failed": "La última ejecución falló: {why}",
+        "none": "Aún no hay plugins",
+        "none_how": "Pídele a xenon que haga uno, como “haz sonar mi teléfono cada noche a las 9”.",
+        "title": "Plugins",
+        "uses": "Usa {tools}"
+    },
     "access": {
         "accessibility_off": "xenon no puede leer la pantalla hasta que la accesibilidad del escritorio esté activada: en GNOME, Configuración > Accesibilidad, o ejecuta gsettings set org.gnome.desktop.interface toolkit-accessibility true. Luego haz clic en Continuar en xenon en esta computadora.",
         "allow_screen_and_input": "xenon necesita ver la pantalla y controlar el mouse y el teclado. Permítelo cuando el escritorio lo pida y luego haz clic en Continuar en xenon en esta computadora.",
