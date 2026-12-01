@@ -383,7 +383,7 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	if do := chatCall(x.ctx, name, x.chats); do != nil {
 		return do(args)
 	}
-	if name == "set" { // changes only the fields given, e.g. {"label":"My Mac"}, also before joining
+	if name == "set" { // changes only the fields given, e.g. {"label":"My Mac"}
 		var err error
 		x.setState(func(s *network.State) {
 			next := *s

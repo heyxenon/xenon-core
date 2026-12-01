@@ -100,7 +100,6 @@ var keyNumbers = map[string]uint16{
 // mediaKeys are the keys Key names that go as a media key.
 var mediaKeys = map[string]uint16{
 	"home": 0x223, "back": 0x224, "volumeUp": 0xe9, "volumeDown": 0xea,
-	"globe": 0x29d, // the Fn key of Apple keyboards; Globe+N opens Notification Center
 }
 
 // cleared lets go of every key, mouse button and media key.

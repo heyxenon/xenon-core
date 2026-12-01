@@ -267,7 +267,7 @@ func buddyFor(t *testing.T, target string, radio func(Op) error) (*Controller, c
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := buddy.paired(target, "iPhone"); err != nil {
+	if err := buddy.paired(target, "iPhone", network.IOS); err != nil {
 		t.Fatal(err)
 	}
 	ended := make(chan string, 1)

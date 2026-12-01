@@ -59,6 +59,9 @@ type pairing struct {
 	Device string `gorm:"primaryKey"`
 	Name   string // its Bluetooth name, which an iPhone can't tell itself
 	Secret []byte // what its doorbell's rings are signed with (bell.go)
+	// Platform is its platform when paired, for when it tells none: an iPhone
+	// whose xenon iOS paused still needs the pointer, not a finger.
+	Platform network.Platform
 }
 
 // NewBuddy is node's buddy, remembering in <dir>/control.db whom it is paired
@@ -169,21 +172,14 @@ func (b *Buddy) link(linked, target string) error {
 }
 
 // platformOf is target's platform: from its state while it tells one, else
-// from the system the network knows it by, as an iPhone whose xenon iOS
-// paused tells nothing and still needs the pointer, not a finger.
+// as remembered when it was paired.
 func (b *Buddy) platformOf(target string) network.Platform {
 	if platform := b.node.StateOf(target).Platform; platform != "" {
 		return platform
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	peers, _ := b.node.Peers(ctx)
-	for _, p := range peers {
-		if p.Name == target && p.OS == "iOS" {
-			return network.IOS
-		}
-	}
-	return ""
+	var p pairing
+	b.db.Limit(1).Find(&p, "device = ?", target)
+	return p.Platform
 }
 
 func (b *Buddy) unlink(linked string) error {
@@ -234,7 +230,8 @@ func (b *Buddy) Pair(ctx context.Context, device, bluetooth, via string) error {
 	defer b.pairing.Unlock()
 	// A device not heard from yet is tried: it may be one this device can be
 	// the keyboard of.
-	if target := b.node.StateOf(device).Platform; target != "" && !canBeKeyboard(b.node.StateOf(b.node.Name).Platform, target) {
+	platform := b.node.StateOf(device).Platform
+	if platform != "" && !canBeKeyboard(b.node.StateOf(b.node.Name).Platform, platform) {
 		return &words.Word{Key: "bluetooth.cant_be_keyboard"}
 	}
 	b.mu.Lock()
@@ -243,7 +240,7 @@ func (b *Buddy) Pair(ctx context.Context, device, bluetooth, via string) error {
 	if err := b.radio(Op{Do: "pair", Name: bluetooth, Descriptor: descriptor(touch)}); err != nil {
 		return err
 	}
-	return b.paired(device, bluetooth)
+	return b.paired(device, bluetooth, platform)
 }
 
 // Forget removes a buddy's pairing with device on the buddy's side: this
@@ -307,10 +304,10 @@ func (b *Buddy) bluetoothOf(device string) (string, error) {
 	return p.Name, nil
 }
 
-// paired remembers that this device is paired with device.
-func (b *Buddy) paired(device, bluetooth string) error {
-	// A pairing made again keeps its doorbell's secret, which the device has already.
-	if err := b.db.Where(pairing{Device: device}).Assign(pairing{Name: bluetooth}).FirstOrCreate(&pairing{}).Error; err != nil {
+// paired remembers this device is paired with device, of platform when known.
+func (b *Buddy) paired(device, bluetooth string, platform network.Platform) error {
+	// Pairing again keeps the doorbell's secret, which the device has already.
+	if err := b.db.Where(pairing{Device: device}).Assign(pairing{Name: bluetooth, Platform: platform}).FirstOrCreate(&pairing{}).Error; err != nil {
 		return err
 	}
 	return b.publish()

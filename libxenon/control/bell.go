@@ -43,10 +43,9 @@ func sign(secret []byte, what, target string, number int64) string {
 }
 
 // Ring rings the doorbell a buddy serves beside its keyboard: this device's,
-// or via's when it names another. It says "<number> <signature>", and returns
-// once target's xenon, woken, answers with its own signature; the app's
-// radio gives up after 10 s. It takes no
-// control: nothing is pressed.
+// or via's when it names another. It says "<number> <signature>" and returns
+// once target's xenon, woken, answers with its own signature, which the app's
+// radio waits 10 s for. It takes no control: nothing is pressed.
 func (b *Buddy) Ring(ctx context.Context, target, via string) error {
 	if via != "" && via != b.node.Name {
 		return answered(via, b.node.Call(ctx, via, "POST", ringPath+target, nil, nil))
@@ -91,14 +90,21 @@ func (b *Buddy) LearnBells(ctx context.Context, peers []network.Peer, keep secre
 		return nil
 	}
 	defer b.learning.Unlock()
-	kept, _ := keep.Secret(doorbells)
+	kept, err := keep.Secret(doorbells) // "" when nothing is kept yet
+	if err != nil {
+		return err
+	}
 	bells := Doorbells{Device: b.node.Name, Keyboards: map[string][]byte{}}
-	json.Unmarshal([]byte(kept), &bells)
+	if kept != "" {
+		if err := json.Unmarshal([]byte(kept), &bells); err != nil {
+			return err
+		}
+	}
 	bells.Device = b.node.Name
 	linked := b.node.Linked()
 	for _, p := range peers {
 		if !slices.Contains(linked, p.Name) {
-			continue // its state is known only while linked: it may list this device still
+			continue // its state is fresh only while linked: it may list this device still
 		}
 		listed := slices.Contains(p.State.BuddyFor, b.node.Name)
 		gained := listed && !b.listedBy[p.Name]
@@ -109,7 +115,7 @@ func (b *Buddy) LearnBells(ctx context.Context, peers []network.Peer, keep secre
 			if b.node.Call(ctx, p.Name, "GET", bellPath+b.node.Name, nil, &secret) == nil && len(secret) > 0 {
 				bells.Keyboards[p.Name] = secret
 			}
-		case !listed:
+		case !listed: // linked, so p.State is fresh, and it no longer lists this device
 			delete(bells.Keyboards, p.Name)
 		}
 	}

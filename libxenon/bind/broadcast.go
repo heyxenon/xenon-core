@@ -115,7 +115,11 @@ func (x *Xenon) openXenon(ctx context.Context, device string, devices []network.
 		return err
 	}
 	for _, next := range [][]control.Input{searchXenon, openTopHit} {
-		time.Sleep(searchWait)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(searchWait):
+		}
 		if _, err := x.pressOn(ctx, device, next); err != nil {
 			return err
 		}
