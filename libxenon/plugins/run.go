@@ -22,6 +22,7 @@ const (
 	runMost      = 2 * time.Minute // how long a run of code may take, with the tools it calls
 	codeMost     = 5 * time.Second // how long its own code may run between those calls
 	thinkSoonest = 5 * time.Minute // how often a plugin that thinks may run at most, since each run is a model's turn
+	lateAfter    = 2 * time.Minute // how long after its time a schedule's run counts as late
 	low          = 15              // the battery's percent that counts as low
 )
 
@@ -46,42 +47,119 @@ func (e Event) sender() string { return cmp.Or(e.text("from"), e.text("title")) 
 // never leave this device.
 func (e Event) fromNotice() bool { return e.kind() == "notice" || e.kind() == "notice_removed" }
 
-// Run runs each plugin that is on when its time comes, until ctx ends.
+// Run runs each plugin that is on when its time comes, until ctx ends. An
+// app whose Go sleeps, as Android's does in Doze, also wakes it with Due.
 func (p *Plugins) Run(ctx context.Context) {
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
-	last := time.Now()
+	p.due(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case now := <-tick.C:
-			p.runDue(ctx, last, now)
-			last = now
+		case <-tick.C:
+			p.due(ctx)
 		}
 	}
 }
 
-// runDue starts each plugin that is on and was due between since and now.
-func (p *Plugins) runDue(ctx context.Context, since, now time.Time) {
+// Due runs the plugins that came due, as the app's alarm asks, and returns
+// once those runs have ended, or after runMost, so the app's wake lock
+// covers them.
+func (p *Plugins) Due(ctx context.Context) {
+	limit := time.After(runMost)
+	for _, done := range p.due(ctx) {
+		select {
+		case <-done:
+		case <-limit:
+			return
+		}
+	}
+}
+
+// due starts each plugin that is on and came due since it last looked, or,
+// right after Go starts, since the plugin last ran, so a schedule Go slept
+// through still runs, late, and none runs twice. Nothing it missed while it
+// was off runs. It tells the app when the next is due, and gives the runs
+// it started, each closed when it ends.
+func (p *Plugins) due(ctx context.Context) []<-chan struct{} {
+	now := time.Now().In(p.Zone)
 	list, err := p.List()
 	if err != nil {
-		return
+		return nil
 	}
+	p.live.Lock()
+	looked := p.looked
+	p.looked = now
+	p.live.Unlock()
+	var runs []<-chan struct{}
 	for _, plugin := range list {
-		if plugin.On && slices.ContainsFunc(plugin.When, func(t Trigger) bool { return t.At != "" && due(t.At, since.In(p.Zone), now) }) {
-			p.start(ctx, plugin, trigger{Event: Event{"kind": "time"}})
+		since := latest(looked, plugin.Ran, plugin.OnSince)
+		if since.IsZero() {
+			continue // never ran, and Go just started: nothing was missed
+		}
+		if at := plugin.nextTick(since); plugin.On && !at.IsZero() && !at.After(now) {
+			if done := p.start(ctx, plugin, trigger{Event: Event{"kind": "time"}, Late: now.Sub(at) > lateAfter}); done != nil {
+				runs = append(runs, done)
+			}
 		}
 	}
+	p.tellNext(list, now)
+	return runs
 }
 
-// due reports whether at came after since and by now.
-func due(at string, since, now time.Time) bool {
-	next, err := gronx.NextTickAfter(at, since, false)
-	return err == nil && !next.After(now)
+// latest is the latest of times.
+func latest(times ...time.Time) time.Time {
+	var last time.Time
+	for _, t := range times {
+		if t.After(last) {
+			last = t
+		}
+	}
+	return last
 }
 
-// Heard starts each plugin that is on and waits for e.
+// nextTick is the first time after from that one of plugin's schedules
+// comes, or the zero time when none does.
+func (plugin Plugin) nextTick(from time.Time) time.Time {
+	var first time.Time
+	for _, t := range plugin.When {
+		if t.At == "" {
+			continue
+		}
+		if at, err := gronx.NextTickAfter(t.At, from, false); err == nil && (first.IsZero() || at.Before(first)) {
+			first = at
+		}
+	}
+	return first
+}
+
+// tellNext tells the app as plugins.next when the next schedule of a plugin
+// that is on comes, null when none does, each time that changes. The first
+// time it always tells, so the app drops an alarm left from before.
+func (p *Plugins) tellNext(list []Plugin, now time.Time) {
+	var next time.Time
+	for _, plugin := range list {
+		if at := plugin.nextTick(now); plugin.On && !at.IsZero() && (next.IsZero() || at.Before(next)) {
+			next = at
+		}
+	}
+	p.live.Lock()
+	changed := !p.toldNext || !next.Equal(p.next)
+	p.next, p.toldNext = next, true
+	p.live.Unlock()
+	if !changed {
+		return
+	}
+	var at any // null when no schedule comes
+	if !next.IsZero() {
+		at = next
+	}
+	p.Tell("plugins.next", map[string]any{"at": at})
+}
+
+// Heard starts each plugin that is on and whose trigger e is, and returns
+// without waiting for their runs.
 func (p *Plugins) Heard(ctx context.Context, e Event) error {
 	events := []Event{e}
 	switch e.kind() {
@@ -92,18 +170,24 @@ func (p *Plugins) Heard(ctx context.Context, e Event) error {
 			return nil
 		}
 	}
+	return p.startAll(ctx, events, trigger{Hop: p.chain.hopNow()})
+}
+
+// startAll starts each plugin that is on and waits for one of events, as t
+// says, with the event it waits for.
+func (p *Plugins) startAll(ctx context.Context, events []Event, t trigger) error {
 	list, err := p.List()
 	if err != nil {
 		return err
 	}
-	hop := p.chain.hopNow()
 	for _, plugin := range list {
 		if !plugin.On {
 			continue
 		}
 		for _, heard := range events {
 			if plugin.hears(heard) && heard.isFor(plugin.Name) {
-				p.start(ctx, plugin, trigger{Event: heard, Hop: hop})
+				t.Event = heard
+				p.start(ctx, plugin, t)
 			}
 		}
 	}
@@ -128,7 +212,7 @@ type power struct {
 }
 
 // changes are the power events that what the app told makes: plugged or
-// unplugged, and low as the battery falls to low. The first the app tells
+// unplugged, low as the battery falls to low, and okay as it climbs back. The first the app tells
 // is how it is, not a change, and the same told again changes nothing.
 func (w *power) changes(e Event) []Event {
 	plugged, _ := e["plugged"].(bool)
@@ -150,6 +234,9 @@ func (w *power) changes(e Event) []Event {
 	}
 	if wasPercent > low && percent <= low {
 		events = append(events, Event{"kind": "power", "state": "low", "percent": percent})
+	}
+	if wasPercent <= low && percent > low {
+		events = append(events, Event{"kind": "power", "state": "okay", "percent": percent})
 	}
 	return events
 }
@@ -211,6 +298,9 @@ func (p *Plugins) RunNow(ctx context.Context, name string) error {
 // answered, even within thinkSoonest, since the person asked. An answer
 // heard while the plugin runs waits for that run to end.
 func (p *Plugins) Answer(ctx context.Context, a Answer) error {
+	if a.Plugin == "" {
+		return p.sendDraft(ctx, a) // a chat's notice is nobody's to hear, but a drafted reply goes on its Send
+	}
 	plugin, err := p.Get(a.Plugin)
 	if err != nil {
 		return err
@@ -230,16 +320,19 @@ func (p *Plugins) Answer(ctx context.Context, a Answer) error {
 
 // trigger is what sets one run of a plugin off.
 type trigger struct {
-	Event Event
-	Hop   int  // how many plugins in a row set it off
-	Asked bool // the person asked for this run
+	Event      Event
+	Hop        int  // how many plugins in a row set it off
+	Asked      bool // the person asked for this run
+	FromNotice bool // a signal from a run that a notice set off set it off
+	Late       bool // a schedule's run long after its time, as after Go slept through it
 }
 
 // start runs plugin for t, if it may run and isn't running already, and
-// records how that went.
-func (p *Plugins) start(ctx context.Context, plugin Plugin, t trigger) {
+// records how that went. done is closed once the run it started ends, and
+// nil when it started none.
+func (p *Plugins) start(ctx context.Context, plugin Plugin, t trigger) (done <-chan struct{}) {
 	if p.Paused().On && !t.Asked {
-		return // nothing runs, and so nothing is recorded, while all are paused
+		return nil // nothing runs, and so nothing is recorded, while all are paused
 	}
 	r := Ran{At: time.Now(), Trigger: t.Event.kind()}
 	r.Outcome, r.Why = p.mayRun(plugin, t)
@@ -248,21 +341,29 @@ func (p *Plugins) start(ctx context.Context, plugin Plugin, t trigger) {
 	}
 	if r.Outcome != outcomeRan {
 		p.record(plugin.Name, r)
-		return
+		return nil
 	}
 	if !p.claim(plugin.Name, t) {
 		r.Outcome, r.Why = outcomeSkipped, word("plugins.why_running", nil)
 		p.record(plugin.Name, r)
-		return
+		return nil
 	}
-	go p.runToEnd(ctx, plugin, t, r)
+	if t.Late {
+		r.Outcome, r.Why = outcomeLate, word("plugins.why_late", nil)
+	}
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		p.runToEnd(ctx, plugin, t, r)
+	}()
+	return ended
 }
 
 // runToEnd runs plugin for t and records the run r with the tools it used.
 // The app hears of it once it has ended, so another may start, and then
 // the answer that waited for it starts.
 func (p *Plugins) runToEnd(ctx context.Context, plugin Plugin, t trigger, r Ran) {
-	err := p.runOnce(ctx, plugin, t.Event, limitsOf(plugin, t.Event, t.Hop))
+	err := p.runOnce(ctx, plugin, t.Event, limitsOf(plugin, t))
 	problem := ""
 	if err != nil {
 		problem = whyFailed(err)
@@ -420,7 +521,18 @@ func (p *Plugins) run(ctx context.Context, plugin Plugin, e Event, l limits) err
 	}
 	kept, resetErr := storageOf(data)
 	storage := map[string]any{"get": kept.get, "set": kept.set, "remove": kept.remove}
-	if err := vm.Set("xenon", map[string]any{"call": call, "storage": storage}); err != nil {
+	ask := func(question string, args map[string]any) (any, error) {
+		slow.Stop()
+		defer slow.Reset(codeMost)
+		see, _ := args["see"].(string)
+		then, _ := args["then"].(string)
+		asked, err := p.askFor(ctx, e, l, askArgs{Question: question, See: see, Then: then})
+		return map[string]any{"asked": asked}, err
+	}
+	signal := func(name string, args map[string]any) (any, error) {
+		return call("signal", map[string]any{"name": name, "device": args["device"], "text": args["text"]})
+	}
+	if err := vm.Set("xenon", map[string]any{"call": call, "ask": ask, "signal": signal, "storage": storage}); err != nil {
 		return err
 	}
 	if err := vm.Set("event", map[string]any(e)); err != nil {

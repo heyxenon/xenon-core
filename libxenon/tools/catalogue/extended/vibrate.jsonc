@@ -1,5 +1,5 @@
 {
-  "description": "Buzz this watch now, with no sound; pattern is [ms on, ms off, ...], up to 5000 ms.",
+  "description": "Buzz this device now, with no sound; pattern is [ms on, ms off, ...], up to 5000 ms; an iPhone buzzes once, and only while xenon is open.",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -11,5 +11,5 @@
     "additionalProperties": false,
   },
   "whileLocked": true,
-  "platforms": ["wearos"],
+  "platforms": ["wearos", "android", "ios"],
 }

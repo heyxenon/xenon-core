@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	mostHop = 3                // how many plugins in a row may set each other off
-	settle  = 10 * time.Second // how long after a plugin's tool call an event counts as set off by it
+	mostHop   = 3                // how many plugins in a row may set each other off
+	settle    = 10 * time.Second // how long after a plugin's tool call an event counts as set off by it
+	guardWait = 30 * time.Second // how long a thinking plugin's own tool may take, such as a signal to another device
 )
 
 // otherDevice are the tools that reach another device, which a run that a
@@ -34,10 +35,14 @@ type limits struct {
 	Hop        int      `json:"hop"`                  // how many plugins in a row set this run off
 	FromNotice bool     `json:"fromNotice,omitempty"` // a notice set it off, so nothing it does reaches another device
 	Device     string   `json:"device,omitempty"`     // where the plugin lives, which a model on another device answers for
+	Draft      string   `json:"draft,omitempty"`      // the notice whose reply its notify drafts, for xenon.ask
 }
 
-func limitsOf(plugin Plugin, e Event, hop int) limits {
-	return limits{Plugin: plugin.Name, Title: plugin.Title, Tools: plugin.Tools, Hop: hop, FromNotice: e.fromNotice()}
+// limitsOf is what a run of plugin for t may do. A run that a notice set
+// off, or a signal from such a run, keeps to this device.
+func limitsOf(plugin Plugin, t trigger) limits {
+	fromNotice := t.Event.fromNotice() || t.FromNotice
+	return limits{Plugin: plugin.Name, Title: plugin.Title, Tools: plugin.Tools, Hop: t.Hop, FromNotice: fromNotice}
 }
 
 // check says why the run may not call tool with args, if it may not: a tool
@@ -57,6 +62,8 @@ func (l limits) check(tool string, args map[string]any) error {
 		return nil
 	case inner == "use_device":
 		return refusal("plugins.refused_nested", words.Args{"title": l.Title})
+	case inner == "signal":
+		return refusal("plugins.refused_signal", words.Args{"title": l.Title})
 	case slices.Contains(never, inner):
 		return neverErr(l.Title, inner)
 	case !slices.Contains(l.Tools, inner):
@@ -124,13 +131,16 @@ func (p *Plugins) Guard(ctx context.Context, said, tool string, args map[string]
 	if !ok {
 		return nil, nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, guardWait)
+	defer cancel()
 	return p.intercept(ctx, l, tool, args)
 }
 
-// intercept checks a plugin's tool call against l, and answers it in the
-// tool's place when it posts a notice, which goes to the plugin's own
-// device so the answer comes back to the plugin. A nil answer lets the
-// call reach the tool.
+// intercept checks a plugin's tool call against l, and answers in the
+// tool's place the tools that act for the plugin itself: its notices,
+// posted on its own device so their answers come back to it, and its
+// signals, which carry its place in a chain. A nil answer lets the call
+// reach the tool.
 func (p *Plugins) intercept(ctx context.Context, l limits, tool string, args map[string]any) (map[string]any, error) {
 	if err := l.check(tool, args); err != nil {
 		return nil, err
@@ -139,20 +149,30 @@ func (p *Plugins) intercept(ctx context.Context, l limits, tool string, args map
 	if p.IsHere(l.Device) {
 		p.used(l.Plugin, tool) // a plugin on another device keeps its runs there
 	}
-	if tool == "notify" {
+	switch tool {
+	case "notify":
 		return p.notifyHome(ctx, l, args)
+	case "signal":
+		return map[string]any{}, p.signalFor(ctx, l, args)
 	}
 	return nil, nil
 }
 
-// notifyHome posts a thinking plugin's notice on the device it lives on,
-// which may not be the one whose model answers it.
+// notifyHome posts a thinking plugin's notice, or the reply it drafts, on
+// the device it lives on, which may not be the one whose model answers it.
 func (p *Plugins) notifyHome(ctx context.Context, l limits, args map[string]any) (map[string]any, error) {
-	if p.IsHere(l.Device) {
+	path := "/plugins/" + url.PathEscape(l.Plugin) + "/notices"
+	switch {
+	case p.IsHere(l.Device) && l.Draft != "":
+		return p.draftFor(l, args)
+	case p.IsHere(l.Device):
 		return p.notifyFor(l.Plugin, args)
+	case l.Draft != "":
+		path = "/plugins/" + url.PathEscape(l.Plugin) + "/drafts"
+		args = map[string]any{"key": l.Draft, "text": args["text"]}
 	}
 	var posted map[string]any
-	err := p.Call(ctx, l.Device, "POST", "/plugins/"+url.PathEscape(l.Plugin)+"/notices", args, &posted)
+	err := p.Call(ctx, l.Device, "POST", path, args, &posted)
 	return posted, err
 }
 

@@ -4,17 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
-	"sync"
 	"time"
 
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/plugins"
 )
-
-// listWait is how long a device gets to list its plugins, so an away one
-// doesn't hold up the page.
-const listWait = 3 * time.Second
 
 // pluginsKind is the message a device sends the ones it is linked to when
 // its plugins change, so their Plugins pages list them again.
@@ -83,6 +78,10 @@ func (x *Xenon) pluginCall(name string) func(args string) (string, error) {
 		})
 	case "plugin.answer": // e.g. {"plugin":"drink-water","button":"Done"}
 		return with(func(a plugins.Answer) error { return p.Answer(ctx, a) })
+	case "plugin.signal": // e.g. {"name":"leaving-home","text":"…","from":"shortcut"}, from this device
+		return with(func(a signalArgs) error { return p.Hear(ctx, plugins.Signal{Name: a.Name, Text: a.Text, From: a.From}) })
+	case "plugins.due": // {}; the app's alarm woke Go for the next schedule, as plugins.next said
+		return with(func(struct{}) error { p.Due(ctx); return nil })
 	case "plugin.event": // e.g. {"kind":"screen","state":"locked"}
 		return with(func(e plugins.Event) error { return p.Heard(ctx, e) })
 	}
@@ -93,6 +92,12 @@ type pluginArgs struct {
 	Device string // "" or this device's name for this one
 	Name   string
 	On     bool
+}
+
+// signalArgs is a signal from something on this device: shortcut, app, an
+// app's package or command_line, as From says.
+type signalArgs struct {
+	Name, Text, From string
 }
 
 func (a pluginArgs) path(rest string) string { return "/plugins/" + url.PathEscape(a.Name) + rest }
@@ -140,21 +145,19 @@ func (x *Xenon) everywhere(ctx context.Context) (everywhere, error) {
 		return all, nil
 	}
 	listed := make([]devicePlugins, len(peers))
-	var wg sync.WaitGroup
 	for i, peer := range peers {
 		listed[i] = devicePlugins{Device: peer.Name, Online: peer.Online, Plugins: []plugins.Plugin{}}
-		if peer.Online {
-			wg.Go(func() { listed[i].list(ctx, node) })
-		}
 	}
-	wg.Wait()
+	network.AskEach(ctx, len(listed), func(ctx context.Context, i int) {
+		if listed[i].Online {
+			listed[i].list(ctx, node)
+		}
+	})
 	all.Devices = append(all.Devices, listed...)
 	return all, nil
 }
 
 func (d *devicePlugins) list(ctx context.Context, node *network.Node) {
-	ctx, cancel := context.WithTimeout(ctx, listWait)
-	defer cancel()
 	if err := node.Call(ctx, d.Device, "GET", "/plugins", nil, &d.Plugins); err != nil {
 		// A list half read, as from a device on another version, isn't shown.
 		d.Plugins = []plugins.Plugin{}
@@ -188,4 +191,13 @@ func (x *Xenon) callPeer(ctx context.Context, device, method, path string, in, o
 		return err
 	}
 	return node.Call(ctx, device, method, path, in, out)
+}
+
+// heardPresence tells the plugins that device came or went.
+func (x *Xenon) heardPresence(device string, came bool) {
+	state := "went"
+	if came {
+		state = "came"
+	}
+	x.plugins.Heard(x.ctx, plugins.Event{"kind": "presence", "state": state, "name": device})
 }

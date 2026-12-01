@@ -309,10 +309,12 @@ func (x *Xenon) Start() error {
 	node.SetState(func(s *network.State) {
 		s.Buddy, s.Presses, s.Model = app.Buddy, app.Presses, app.Model
 		s.PluginsPaused, s.PluginsPausedAt = paused.On, paused.At
+		s.Hears = x.plugins.Hears
 	})
 	x.mu.Unlock()
 
 	x.send("up", node)
+	presence := &presence{x: x}
 	node.OnPeers(func(peers []network.Peer) {
 		own := node.StateOf(node.Name)
 		x.send("peers", peers)
@@ -320,6 +322,7 @@ func (x *Xenon) Start() error {
 		x.send("control", control.ViewOf(node.Name, own, peers))
 		x.send("status", x.status(peers))
 		x.followPause(peers)
+		presence.heard(peers)
 	})
 	node.OnRemoved(func() {
 		x.forget(node)

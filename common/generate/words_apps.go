@@ -63,6 +63,11 @@ func (g generated) addAppleWords(words Words, groups []group) error {
 		return err
 	}
 	g["apple/Shared/Words.xcstrings"] = catalog
+	shortcuts, err := encodeCatalog(appleShortcuts(words.languages()))
+	if err != nil {
+		return err
+	}
+	g["apple/Shared/AppShortcuts.xcstrings"] = shortcuts
 	return g.render("apple/Shared/Design/Words.swift", "Words.swift", groups)
 }
 
@@ -188,11 +193,35 @@ func appleCatalog(english []Word, languages []Language) ([]byte, error) {
 		}
 		words.Strings[source.Key] = entry
 	}
+	return encodeCatalog(words)
+}
+
+// shortcutPhrase is the Siri phrase of the Tell xenon shortcut, as the Apple
+// app writes it.
+const shortcutPhrase = "Tell ${applicationName}"
+
+// appleShortcuts is the catalog of the app's Siri phrases: each language
+// says plugins.tell_xenon, with the app's name where it says xenon.
+func appleShortcuts(languages []Language) catalog {
+	phrases := catalog{SourceLanguage: "en", Strings: map[string]catalogEntry{}, Version: "1.0"}
+	entry := catalogEntry{ExtractionState: "manual", Localizations: map[string]localization{}}
+	for _, language := range languages {
+		if word, ok := language.Words["plugins.tell_xenon"]; ok {
+			phrase := strings.ReplaceAll(word.Text, "xenon", "${applicationName}")
+			entry.Localizations[language.Tag] = localization{StringUnit: stringUnit{"translated", phrase}}
+		}
+	}
+	phrases.Strings[shortcutPhrase] = entry
+	return phrases
+}
+
+// encodeCatalog writes c as Xcode does, so opening it in Xcode changes nothing.
+func encodeCatalog(c catalog) ([]byte, error) {
 	var b bytes.Buffer
 	encoder := json.NewEncoder(&b)
 	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(words); err != nil {
+	if err := encoder.Encode(c); err != nil {
 		return nil, err
 	}
 	return catalogKey.ReplaceAll(b.Bytes(), []byte(`$1" : `)), nil

@@ -19,20 +19,29 @@ const (
 	mostTriggers = 4
 )
 
-// states are the events an app may hear, each with the states it has;
+// states are the events that set plugins off, each with the states it has;
 // a notice has none.
 var states = map[string][]string{
 	"notice":         nil,
 	"notice_removed": nil,
-	"power":          {"plugged", "unplugged", "low"},
+	"power":          {"plugged", "unplugged", "low", "okay"},
+	"motion":         nil,
 	"screen":         {"locked", "unlocked"},
 	"place":          {"enter", "exit"},
 	"bluetooth":      {"connected", "gone"},
 	"focus":          {"on", "off"},
+	"presence":       {"came", "went"},
 }
 
-// always are the triggers every device has, besides a schedule.
-var always = []string{"run", "reply"}
+// always are the triggers every device has besides at, which Go hears
+// itself, with no app to hear them.
+var always = []string{"run", "reply", "signal", "presence"}
+
+// Hearable is the triggers a device has besides at: those every device has,
+// and the events its app hears.
+func Hearable(hears []string) []string {
+	return slices.Concat(always, hears)
+}
 
 // Trigger is one thing that sets a plugin off: a schedule, At, or what it
 // is On.
@@ -43,7 +52,7 @@ type Trigger struct {
 	Words  []string `json:"words,omitempty"`  // a notice: the words or phrases it must say, all of them
 	App    string   `json:"app,omitempty"`    // a notice: words the app's name has
 	From   string   `json:"from,omitempty"`   // a notice: words its sender's name has
-	Name   string   `json:"name,omitempty"`   // bluetooth: words the device's name has
+	Name   string   `json:"name,omitempty"`   // words the name has: the Bluetooth device's, the signal's or the device's that came or went
 	Lat    float64  `json:"lat,omitempty"`    // place: the circle's middle and size
 	Lon    float64  `json:"lon,omitempty"`    //
 	Metres float64  `json:"metres,omitempty"` //
@@ -112,10 +121,10 @@ func checkTrigger(t Trigger, now time.Time, hears []string) error {
 		return errors.New(`A trigger has at, a cron line such as {"at":"0 8 * * 1-5"}, or on, such as {"on":"notice","words":["parcel"]}.`)
 	case t.At != "":
 		return checkSoonest(t.At, now)
-	case slices.Contains(always, t.On):
-		return nil
-	case !isEvent || !slices.Contains(hears, t.On):
-		return fmt.Errorf("This device can't hear %q; besides at, run and reply, it hears %s.", t.On, orNothing(hears))
+	case t.On == "signal" && strings.TrimSpace(t.Name) == "":
+		return errors.New(`A signal trigger names the signal, such as {"on":"signal","name":"leaving-home"}.`)
+	case !slices.Contains(always, t.On) && (!isEvent || !slices.Contains(hears, t.On)):
+		return fmt.Errorf("This device can't hear %q; besides at, %s, it hears %s.", t.On, strings.Join(always, ", "), orNothing(hears))
 	case wanted != nil && !slices.Contains(wanted, t.State):
 		return fmt.Errorf("%s has the state %s.", t.On, strings.Join(wanted, ", "))
 	case t.On == "place" && (t.Lat < -90 || t.Lat > 90 || t.Lon < -180 || t.Lon > 180 || t.Metres < 100 || t.Metres > 10000):
