@@ -44,8 +44,8 @@ func sign(secret []byte, what, target string, number int64) string {
 
 // Ring rings the doorbell a buddy serves beside its keyboard: this device's,
 // or via's when it names another. It says "<number> <signature>", and returns
-// once target's xenon, woken, answers with its own signature that its
-// notification shows; the app's radio gives up after 10 s. It takes no
+// once target's xenon, woken, answers with its own signature; the app's
+// radio gives up after 10 s. It takes no
 // control: nothing is pressed.
 func (b *Buddy) Ring(ctx context.Context, target, via string) error {
 	if via != "" && via != b.node.Name {

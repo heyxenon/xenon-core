@@ -187,10 +187,6 @@
         "how_iphone": "Toca {device} en Ajustes › Bluetooth aquí, luego Enlazar, y activa AssistiveTouch en Ajustes › Accesibilidad › Tocar.",
         "title": "Ser el teclado de {device}"
     },
-    "doorbell": {
-        "body": "Abre xenon para mostrarle esta pantalla.",
-        "title": "{device} quiere usar este iPhone"
-    },
     "presser": {
         "about": "Permite que tus otros dispositivos toquen, escriban y deslicen en este celular, y vean su pantalla cuando la miran.",
         "label": "Control remoto de xenon",

@@ -227,10 +227,6 @@
     "how_iphone": "Tap {device} in Settings › Bluetooth here, then Pair, and turn on AssistiveTouch in Settings › Accessibility › Touch.",
     "title": "Be {device}'s keyboard"
   },
-  "doorbell": {
-    "body": "Open xenon to show it this screen.",
-    "title": "{device} wants to use this iPhone"
-  },
   "presser": {
     "about": "Let your devices control this phone.",
     "label": "xenon remote control",

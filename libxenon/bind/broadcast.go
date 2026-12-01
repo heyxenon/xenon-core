@@ -13,29 +13,24 @@ import (
 // An iPhone shows its screen only through a broadcast that someone starts
 // on it, and iOS pauses xenon there, taking it off the network, once it
 // isn't in front. A keyboard of the network brings both back as its person
-// would: it rings the doorbell it serves, which wakes xenon to show a
-// notification, and taps that; xenon, asked for its screen, offers the
-// broadcast's sheet, and the keyboard taps Start Sharing.
+// would: it rings the doorbell it serves, which wakes xenon back onto the
+// network, and opens xenon from Spotlight; xenon, asked for its screen,
+// offers the broadcast's sheet, and the keyboard taps Start Sharing.
 
 // The waits of bringing xenon on an iPhone to the front.
 const (
-	listWait   = 500 * time.Millisecond // Notification Center sliding down
-	frontWait  = 2 * time.Second        // xenon coming to the front from its notification
+	searchWait = 500 * time.Millisecond // Spotlight sliding down, or finding xenon
 	onlineWait = 15 * time.Second       // xenon, opened, answering in front
 )
 
 var (
-	// notificationCenter opens Notification Center,
-	// whether or not a Focus held the notification back from a banner.
-	notificationCenter = keys("globe+n")
-	// Where the keyboard's pointer taps, as 0..1 of the screen, on iPhones
-	// with and without a notch: the top notification, which is xenon's
-	// newest, or the summary a Focus holds it in, which that tap opens, and
-	// then xenon's below it; and the sheet's Start Sharing, just below the
-	// middle.
-	topNotification  = tap(0.5, 0.41)
-	heldNotification = tap(0.5, 0.53)
-	startSharing     = tap(0.5, 0.6)
+	spotlight   = keys("cmd+space")
+	searchXenon = []control.Input{{Text: "xenon"}}
+	openTopHit  = keys("enter")
+	// Where the keyboard's pointer taps the sheet's Start Sharing, as 0..1
+	// of the screen, just below the middle on iPhones with and without a
+	// notch.
+	startSharing = tap(0.5, 0.6)
 )
 
 // broadcastable says whether device is an iPhone or iPad that a Bluetooth
@@ -94,10 +89,9 @@ func (x *Xenon) wake(ctx context.Context, device string) {
 }
 
 // openXenon brings xenon on device, among devices, to the front, unless it
-// is there already. Its keyboard's doorbell wakes xenon to show a
-// notification, and the keyboard opens it from Notification Center, where it
-// is whether or not a Focus kept it from showing as a banner. With no doorbell to ring,
-// only its person can open it, which the error says at once.
+// is there already. Its keyboard's doorbell wakes xenon, and the keyboard
+// opens it from Spotlight. With no doorbell to ring, only its person can
+// open it, which the error says at once.
 func (x *Xenon) openXenon(ctx context.Context, device string, devices []network.Peer) error {
 	if x.inFront(device) {
 		return nil
@@ -113,33 +107,25 @@ func (x *Xenon) openXenon(ctx context.Context, device string, devices []network.
 	if err := buddy.Ring(ctx, device, bell); err != nil {
 		return err
 	}
-	tookIt, err := x.pressOn(ctx, device, notificationCenter)
+	tookIt, err := x.pressOn(ctx, device, spotlight)
 	if tookIt {
 		defer controller.Release(device) // the model on the iPhone presses next, through the same keyboard
 	}
 	if err != nil {
 		return err
 	}
-	time.Sleep(listWait)
-	if _, err := x.pressOn(ctx, device, topNotification); err != nil {
-		return err
-	}
-	if !x.frontWithin(ctx, device, frontWait) {
-		if _, err := x.pressOn(ctx, device, heldNotification); err != nil {
+	for _, next := range [][]control.Input{searchXenon, openTopHit} {
+		time.Sleep(searchWait)
+		if _, err := x.pressOn(ctx, device, next); err != nil {
 			return err
 		}
 	}
-	if !x.frontWithin(ctx, device, onlineWait) {
+	ctx, cancel := context.WithTimeout(ctx, onlineWait)
+	defer cancel()
+	if x.waitUntil(ctx, func() bool { return x.inFront(device) }) != nil {
 		return &words.Word{Key: "watching.locked", Args: words.Args{"device": device}}
 	}
 	return nil
-}
-
-// frontWithin says whether xenon on device comes to the front within wait.
-func (x *Xenon) frontWithin(ctx context.Context, device string, wait time.Duration) bool {
-	ctx, cancel := context.WithTimeout(ctx, wait)
-	defer cancel()
-	return x.waitUntil(ctx, func() bool { return x.inFront(device) }) == nil
 }
 
 // startBroadcast taps Start Sharing once device offers its broadcast's
