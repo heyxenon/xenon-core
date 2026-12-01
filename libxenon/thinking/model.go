@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"charm.land/catwalk/v3/pkg/catwalk"
 	"charm.land/catwalk/v3/pkg/embedded"
@@ -69,7 +68,7 @@ func modelFor(c Config, p catwalk.Provider, m catwalk.Model) (model.LLM, *genai.
 	if strings.HasPrefix(url, "$") {
 		url = "" // ADK's default
 	}
-	client := &http.Client{Transport: waitForHeaders(c)}
+	client := &http.Client{Transport: bounded(c)}
 
 	switch api := m.EffectiveType(p.Type); api {
 	case catwalk.TypeMessages:
@@ -99,14 +98,6 @@ func modelFor(c Config, p catwalk.Provider, m catwalk.Model) (model.LLM, *genai.
 		return llm, openAIThinking(c, m), err
 	}
 	return nil, nil, fmt.Errorf("unsupported API type %q", p.Type)
-}
-
-// waitForHeaders is a transport that waits WaitSeconds at most for a reply's
-// headers: a long reply keeps streaming.
-func waitForHeaders(c Config) *http.Transport {
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.ResponseHeaderTimeout = time.Duration(c.WaitSeconds) * time.Second
-	return t
 }
 
 // openAIThinking asks an OpenAI model to think with c.Effort and show

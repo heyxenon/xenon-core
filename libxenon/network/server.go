@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"slices"
 	"strings"
 	"time"
 
@@ -139,8 +138,8 @@ func (n *Node) dial(ctx context.Context, network, address string) (net.Conn, err
 	return n.ts.Dial(ctx, network, net.JoinHostPort(ip.String(), port))
 }
 
-// addressOf finds the address of a named device, this one or a peer. An
-// address passes through.
+// addressOf finds the address of a named device, this one or a peer, or of
+// a service such as the join service. An address passes through.
 func (n *Node) addressOf(ctx context.Context, host string) (netip.Addr, error) {
 	if ip, err := netip.ParseAddr(host); err == nil {
 		return ip, nil
@@ -148,13 +147,14 @@ func (n *Node) addressOf(ctx context.Context, host string) (netip.Addr, error) {
 	if host == n.Name {
 		return n.IP, nil
 	}
-	peers, err := n.Peers(ctx)
+	status, err := n.lc.Status(ctx)
 	if err != nil {
 		return netip.Addr{}, err
 	}
-	i := slices.IndexFunc(peers, func(p Peer) bool { return p.Name == host })
-	if i < 0 {
-		return netip.Addr{}, fmt.Errorf("no device named %q", host)
+	for _, p := range status.Peer {
+		if shortName(n.suffix, p.DNSName) == host && len(p.TailscaleIPs) > 0 {
+			return p.TailscaleIPs[0], nil
+		}
 	}
-	return peers[i].IP, nil
+	return netip.Addr{}, fmt.Errorf("no device named %q", host)
 }

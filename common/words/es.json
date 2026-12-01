@@ -40,15 +40,14 @@
         "joining": "Uniéndose a tu red…",
         "joining_short": "Uniéndose…",
         "sign_in": "Iniciar sesión",
-        "sign_in_on_phone": "Iniciar sesión en el celular",
         "sign_in_to_join": "Inicia sesión para unirte a tu red",
         "waiting": "Esperando al navegador…"
     },
     "account": {
-        "continue_with": "Continuar con {provider}",
         "not_web_address": "Eso no es una dirección web.",
         "sign_in_failed": "No se completó el inicio de sesión con {provider}.",
         "sign_in_on_phone": "Inicia sesión en tu celular.",
+        "sign_in_with": "Iniciar sesión con {provider}",
         "sign_out": "Cerrar sesión en {provider}",
         "signed_in": "Sesión iniciada en {provider} como {email}",
         "use": "Usar {provider}",
@@ -234,6 +233,13 @@
         "turn_on_click_and_type": "Activar Hacer clic y escribir por ti",
         "turn_on_read_windows": "Activar Leer lo que hay en cada ventana"
     },
+    "plugins": {
+        "failed": "La última ejecución falló: {why}",
+        "none": "Aún no hay plugins",
+        "none_how": "Pídele a xenon que haga uno, como “haz sonar mi teléfono cada noche a las 9”.",
+        "title": "Plugins",
+        "uses": "Usa {tools}"
+    },
     "access": {
         "accessibility_off": "xenon no puede leer la pantalla hasta que la accesibilidad del escritorio esté activada: en GNOME, Configuración > Accesibilidad, o ejecuta gsettings set org.gnome.desktop.interface toolkit-accessibility true. Luego haz clic en Continuar en xenon en esta computadora.",
         "allow_screen_and_input": "xenon necesita ver la pantalla y controlar el mouse y el teclado. Permítelo cuando el escritorio lo pida y luego haz clic en Continuar en xenon en esta computadora.",
@@ -281,7 +287,24 @@
         "starting": "Iniciando el modelo…",
         "downloading": "Descargando el modelo… {percent} %",
         "didnt_start": "El modelo no arrancó: {why}",
-        "on_this_computer": "En esta computadora"
+        "on_this_computer": "En esta computadora",
+        "download": "Descargar un modelo",
+        "local_about": "Se ejecuta aquí, así que nada sale de tus dispositivos. Se descarga una vez.",
+        "your_models": "Tus modelos",
+        "none_yet": "Todavía no hay modelos. Agrega uno abajo.",
+        "use_key": "Usar una clave de API",
+        "account_of": "Cuenta de {provider}",
+        "key_of": "Clave de {provider}",
+        "with_size": "{what} · {size}",
+        "downloading_short": "Descargando… {percent} %",
+        "download_named": "Descargar {model}",
+        "about_qwen35_08b": "El más rápido, para preguntas rápidas",
+        "about_qwen3vl_2b": "Pequeño, lee bien las imágenes",
+        "about_qwen35_4b": "Más listo, para celulares nuevos",
+        "about_qwen3vl_8b": "Muy bueno con imágenes, para computadoras",
+        "about_ui_venus_9b": "El mejor usando apps, para computadoras",
+        "in_use": "Ese modelo está en uso. Elige otro primero.",
+        "no_source": "Ese modelo ya no está en este dispositivo."
     },
     "chat": {
         "actions": "Cambiar nombre o eliminar",
@@ -394,11 +417,9 @@
     },
     "watch": {
         "add_title": "Agregar este reloj",
-        "get_xenon": "¿Todavía no tienes xenon? Consíguelo en heyxenon.com",
         "offline": "Este reloj está sin conexión. Activa el Wi-Fi o acerca tu celular.",
         "offline_short": "Este reloj está sin conexión.",
         "removed": "Este reloj ya no está en tus dispositivos.",
-        "sign_in_how": "Inicia sesión en tu celular para agregarlo a tu red.",
         "try_now": "Intentar ahora",
         "wifi": "Configuración de Wi-Fi"
     }
