@@ -14,11 +14,10 @@ import (
 )
 
 // Bluetooth is what the bluetooth tools do on this device: through it, or
-// through another device of the network, a device that can't run xenon,
-// such as a TV, gets a Bluetooth keyboard, mouse and touchscreen.
+// through another device of the network, a device that can't press on
+// itself, such as an iPhone, gets a Bluetooth keyboard, mouse and
+// touchscreen.
 type Bluetooth struct {
-	// Forget unpairs device's keyboard on this device, or on via.
-	Forget func(ctx context.Context, device, via string) error
 	// Press presses inputs on device, in order, through its keyboard.
 	Press func(ctx context.Context, device string, inputs []control.Input) error
 	// State is this device's own state, which says whose keyboard it is.
@@ -47,10 +46,6 @@ type pairings struct {
 
 // The schemas are in catalogue/extended/bluetooth_*.jsonc.
 type (
-	bluetoothForgetArgs struct {
-		Device string `json:"device"`
-		Via    string `json:"via,omitempty"`
-	}
 	bluetoothTapArgs struct {
 		Device  string  `json:"device"`
 		X       int     `json:"x"`
@@ -79,16 +74,6 @@ type (
 type bluetoothDone struct {
 	Device string `json:"device"`
 	Screen string `json:"screen,omitempty"`
-}
-
-func (d Device) bluetoothForget(ctx context.Context, _ *mcp.CallToolRequest, in bluetoothForgetArgs) (*mcp.CallToolResult, any, error) {
-	if err := d.unlocked(ctx); err != nil {
-		return nil, nil, err
-	}
-	if err := d.Bluetooth.Forget(ctx, in.Device, in.Via); err != nil {
-		return nil, nil, err
-	}
-	return nil, bluetoothDone{Device: in.Device}, nil
 }
 
 func (d Device) bluetoothStatus(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {

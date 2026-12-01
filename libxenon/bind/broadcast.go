@@ -12,10 +12,10 @@ import (
 
 // An iPhone shows its screen only through a broadcast that someone starts
 // on it, and iOS pauses xenon there, taking it off the network, once it
-// isn't in front. A keyboard of the network brings both back as its person
-// would: it rings the doorbell it serves, which wakes xenon back onto the
-// network, and opens xenon from Spotlight; xenon, asked for its screen,
-// offers the broadcast's sheet, and the keyboard taps Start Sharing.
+// isn't in front. A doorbell nearby wakes xenon back onto the network, and
+// a keyboard of the network brings both back as its person would: it opens
+// xenon from Spotlight; xenon, asked for its screen, offers the broadcast's
+// sheet, and the keyboard taps Start Sharing.
 
 // The waits of bringing xenon on an iPhone to the front.
 const (
@@ -33,15 +33,18 @@ var (
 	startSharing = tap(0.5, 0.6)
 )
 
-// broadcastable says whether device is an iPhone or iPad that a Bluetooth
-// keyboard among devices can bring the screen of up. A device's platform is
-// in its state only while it is online, but its OS always shows.
-func broadcastable(device string, devices []network.Peer) bool {
+// pausable says whether device, among devices, is an iPhone or iPad, whose
+// xenon iOS pauses. A device's platform is in its state only while it is
+// online, but its OS always shows.
+func pausable(device string, devices []network.Peer) bool {
 	i := slices.IndexFunc(devices, func(p network.Peer) bool { return p.Name == device })
-	if i < 0 || devices[i].OS != "iOS" && devices[i].State.Platform != network.IOS {
-		return false
-	}
-	return slices.ContainsFunc(devices, func(p network.Peer) bool { return slices.Contains(p.State.BuddyFor, device) })
+	return i >= 0 && (devices[i].OS == "iOS" || devices[i].State.Platform == network.IOS)
+}
+
+// broadcastable says whether device is an iPhone or iPad that a Bluetooth
+// keyboard among devices can bring the screen of up.
+func broadcastable(device string, devices []network.Peer) bool {
+	return pausable(device, devices) && slices.ContainsFunc(devices, func(p network.Peer) bool { return slices.Contains(p.State.BuddyFor, device) })
 }
 
 // answers says whether xenon on device answers now, as it does on this
@@ -78,33 +81,56 @@ func (x *Xenon) bringUp(ctx context.Context, device string) (start func(context.
 	return func(ctx context.Context) { x.startBroadcast(ctx, device) }, nil
 }
 
-// wake opens xenon on device through its keyboard's doorbell when it is an
-// iPhone that has one, so a chat it thinks for reaches it. One it can't wake
-// is left to the chat's own handing on.
+// wake brings xenon back on device, an iPhone whose xenon doesn't answer,
+// so a chat it thinks for reaches it: a doorbell wakes it, and its
+// keyboard, when it has one, opens it, as iOS soon pauses xenon again
+// behind other apps. One it can't wake is left to the chat's own handing on.
 func (x *Xenon) wake(ctx context.Context, device string) {
 	devices, err := x.everyone(ctx)
-	if err == nil && broadcastable(device, devices) && control.Doorbell(device, devices) != "" {
+	switch {
+	case err != nil || !pausable(device, devices) || x.answers(device):
+	case broadcastable(device, devices):
 		x.openXenon(ctx, device, devices)
+	default:
+		x.ring(ctx, device, devices)
 	}
 }
 
+// ring rings the doorbells of devices for device, the nearest first, until
+// one answers: xenon there is awake then. With no doorbell, only its person
+// can open it, which the error says at once.
+func (x *Xenon) ring(ctx context.Context, device string, devices []network.Peer) error {
+	buddy, _, err := x.controlNow()
+	if err != nil {
+		return err
+	}
+	me, err := x.selfName()
+	if err != nil {
+		return err
+	}
+	err = &words.Word{Key: "watching.open_xenon", Args: words.Args{"device": device}}
+	for _, bell := range control.Doorbells(me, device, devices) {
+		if err = buddy.Ring(ctx, device, bell); err == nil {
+			return nil
+		}
+	}
+	return err
+}
+
 // openXenon brings xenon on device, among devices, to the front, unless it
-// is there already. Its keyboard's doorbell wakes xenon, and the keyboard
-// opens it from Spotlight. With no doorbell to ring, only its person can
-// open it, which the error says at once.
+// is there already: a doorbell wakes it, and its keyboard opens it from
+// Spotlight.
 func (x *Xenon) openXenon(ctx context.Context, device string, devices []network.Peer) error {
 	if x.inFront(device) {
 		return nil
 	}
-	bell := control.Doorbell(device, devices)
-	if bell == "" {
-		return &words.Word{Key: "watching.open_xenon", Args: words.Args{"device": device}}
+	if !x.answers(device) {
+		if err := x.ring(ctx, device, devices); err != nil {
+			return err
+		}
 	}
-	buddy, controller, err := x.controlNow()
+	_, controller, err := x.controlNow()
 	if err != nil {
-		return err
-	}
-	if err := buddy.Ring(ctx, device, bell); err != nil {
 		return err
 	}
 	tookIt, err := x.pressOn(ctx, device, spotlight)

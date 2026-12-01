@@ -2,7 +2,6 @@ package control
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -18,8 +17,7 @@ import (
 // a target, e.g. /press/iphone.
 const (
 	pressPath  = "/press/"
-	pairPath   = "/pair/"
-	forgetPath = "/forget/"
+	unlinkPath = "/unlink/"
 	ringPath   = "/ring/"
 	bellPath   = "/bell/"
 )
@@ -27,37 +25,24 @@ const (
 // Routes adds to routes what the other devices call on this one for control.
 func (b *Buddy) Routes(routes *http.ServeMux) {
 	routes.HandleFunc("GET "+pressPath+"{target}", b.serve)
-	routes.HandleFunc("POST "+pairPath+"{target}", b.pair)
-	routes.HandleFunc("POST "+forgetPath+"{target}", b.forget)
-	routes.HandleFunc("POST "+ringPath+"{target}", b.ring)
+	routes.HandleFunc("POST "+unlinkPath+"{target}", b.serveUnlink)
+	routes.HandleFunc("POST "+ringPath+"{target}", b.serveRing)
 	routes.HandleFunc("GET "+bellPath+"{target}", b.serveBell)
 }
 
-// pair is the peers' POST /pair/{target}: a device asks this one to become
-// target's buddy, target's Bluetooth name in the body as JSON. It answers
-// once the person accepted on both, or why not in plain words.
-func (b *Buddy) pair(w http.ResponseWriter, r *http.Request) {
-	var name string
-	if err := json.NewDecoder(r.Body).Decode(&name); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+// serveUnlink is the peers' POST /unlink/{target}: another keyboard links
+// to target, so this one lets go of it, unless someone presses through it.
+func (b *Buddy) serveUnlink(w http.ResponseWriter, r *http.Request) {
+	if b.node.StateOf(b.node.Name).ControlledBy != "" {
+		http.Error(w, errBusy.Error(), http.StatusConflict)
 		return
 	}
-	if err := b.Pair(r.Context(), r.PathValue("target"), name, ""); err != nil {
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
-	}
+	b.Press(r.PathValue("target"), Input{Release: true})
 }
 
-// forget is the peers' POST /forget/{target}: a device asks this one to stop
-// being target's buddy.
-func (b *Buddy) forget(w http.ResponseWriter, r *http.Request) {
-	if err := b.Forget(r.Context(), r.PathValue("target"), ""); err != nil {
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
-	}
-}
-
-// ring is the peers' POST /ring/{target}: a device asks this one to ring the
-// doorbell it serves for target.
-func (b *Buddy) ring(w http.ResponseWriter, r *http.Request) {
+// serveRing is the peers' POST /ring/{target}: a device asks this one to ring
+// the doorbell it serves for target.
+func (b *Buddy) serveRing(w http.ResponseWriter, r *http.Request) {
 	if err := b.Ring(r.Context(), r.PathValue("target"), ""); err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 	}

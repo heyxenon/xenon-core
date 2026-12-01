@@ -13,7 +13,7 @@ import (
 
 // bluetoothTools run wherever a model may drive a paired device, pressing
 // through whichever device of the network is its keyboard.
-var bluetoothTools = []string{"bluetooth_forget", "bluetooth_key", "bluetooth_status", "bluetooth_swipe", "bluetooth_tap", "bluetooth_type"}
+var bluetoothTools = []string{"bluetooth_key", "bluetooth_status", "bluetooth_swipe", "bluetooth_tap", "bluetooth_type"}
 
 func TestServer(t *testing.T) {
 	for _, c := range []struct {

@@ -83,7 +83,7 @@ type Xenon struct {
 	screen     *screen.Screen
 	toolCalls  map[string]chan toolResult
 
-	toolControls map[string]*time.Timer // lets go of a device the tools took control of
+	toolHolds *holds // the devices the tools took control of
 }
 
 // device is the part of the settings that differs per device.
@@ -118,7 +118,8 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
+	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}}
+	x.toolHolds = newHolds(toolIdle, x.releaseFromTools)
 	x.accounts = providers.Open(c.Accounts, host, func(s providers.Status) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
@@ -146,9 +147,8 @@ func New(settings string, host Host) (*Xenon, error) {
 			Picture:     x.screenPicture,
 		},
 		Bluetooth: tools.Bluetooth{
-			Forget: x.forgetKeyboard,
-			Press:  x.pressForTool,
-			State:  x.ownState,
+			Press: x.pressForTool,
+			State: x.ownState,
 		},
 	})
 	if err != nil {
@@ -278,6 +278,7 @@ func (x *Xenon) Start() error {
 		s.Buddy, s.Presses, s.Model, s.Front, s.Offering = app.Buddy, app.Presses, app.Model, app.Front, app.Offering
 	})
 	x.mu.Unlock()
+	go buddy.Show()
 
 	x.send("up", node)
 	node.OnPeers(func(peers []network.Peer) {
@@ -295,9 +296,9 @@ func (x *Xenon) Start() error {
 	return nil
 }
 
-// learnBells keeps the doorbell secrets of this device's keyboards among
-// peers in the app's secrets, where its app checks their rings with them,
-// and their platforms in its pairings.
+// learnBells keeps the secrets of the doorbells among peers in the app's
+// secrets, where its app checks their rings with them, and learns which
+// peers this keyboard is bonded with, and their platforms.
 func (x *Xenon) learnBells(peers []network.Peer) {
 	buddy, _, err := x.controlNow()
 	if err != nil {
@@ -307,9 +308,10 @@ func (x *Xenon) learnBells(peers []network.Peer) {
 	ctx, cancel := context.WithTimeout(x.ctx, bellWait)
 	defer cancel()
 	buddy.LearnBells(ctx, peers, x.host)
+	buddy.Learn(peers)
 }
 
-// bellWait is how long fetching a keyboard's doorbell secret may take.
+// bellWait is how long fetching a doorbell's secret may take.
 const bellWait = 10 * time.Second
 
 // Stop takes the device off the network, also while Start is still
@@ -405,7 +407,7 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	case "leave":
 		return "{}", x.leave(node, args)
 	}
-	if do := controlCall(x.ctx, name, buddy, controller); do != nil {
+	if do := controlCall(x.ctx, name, buddy, controller, x.toolHolds); do != nil {
 		return do(args)
 	}
 	if do := screenCall(x.ctx, name, screen); do != nil {

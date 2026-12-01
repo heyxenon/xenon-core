@@ -46,13 +46,22 @@ func route(me, target string, devices []network.Peer) (tries [][]string, control
 	return tries, ""
 }
 
-// Doorbell names the online keyboard of target that serves a doorbell, among
-// devices, this one included, or "" when none does.
-func Doorbell(target string, devices []network.Peer) string {
+// Doorbells names the online devices that serve a doorbell, among devices,
+// this one, me, included, the likeliest near target first: me, as target's
+// person may be here, then target's keyboards, bonded with it over
+// Bluetooth, then the rest.
+func Doorbells(me, target string, devices []network.Peer) []string {
+	var near, far []string
 	for _, d := range devices {
-		if d.Online && d.State.Doorbell && slices.Contains(d.State.BuddyFor, target) {
-			return d.Name
+		switch {
+		case !d.Online || !d.State.Doorbell || d.Name == target:
+		case d.Name == me:
+			near = append([]string{me}, near...)
+		case slices.Contains(d.State.BuddyFor, target):
+			near = append(near, d.Name)
+		default:
+			far = append(far, d.Name)
 		}
 	}
-	return ""
+	return append(near, far...)
 }

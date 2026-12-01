@@ -138,7 +138,7 @@ func (x *Xenon) ownAgent() (chats.Agent, error) {
 	case x.agent == nil:
 		return nil, &words.Word{Key: "model.nothing_answers"}
 	}
-	return x.agent, nil
+	return toolTurn{x.agent, x.toolHolds}, nil
 }
 
 // answererName names the device that answers the chats this one would, or "".
@@ -200,13 +200,13 @@ func (x *Xenon) status(peers []network.Peer) words.Word {
 	return words.Word{}
 }
 
-// wakeable says whether a keyboard's doorbell, this device's or a peer's,
-// wakes xenon on device when a chat needs it.
+// wakeable says whether a doorbell, this device's or a peer's, can wake
+// xenon on device when a chat needs it.
 func (x *Xenon) wakeable(device string, peers []network.Peer) bool {
 	node, err := x.node()
 	if err != nil {
 		return false
 	}
 	me := network.Peer{Name: node.Name, Online: true, State: node.StateOf(node.Name)}
-	return control.Doorbell(device, append(peers, me)) != ""
+	return len(control.Doorbells(node.Name, device, append(peers, me))) > 0
 }
