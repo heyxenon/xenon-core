@@ -16,6 +16,7 @@ func (*Host) Radio(string) error       { return errors.New("no Bluetooth in test
 func (*Host) Press(string) error       { return errors.New("nothing to press in tests") }
 func (*Host) Frame(string, []byte)     {}
 func (*Host) OpenURL(string) error     { return errors.New("no browser in tests") }
+func (*Host) Speech([]byte)            {}
 func (*Host) Played() int64            { return 0 }
 
 func (h *Host) Secret(name string) (string, error) {

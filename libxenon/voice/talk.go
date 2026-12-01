@@ -1,20 +1,24 @@
 package voice
 
 import (
+	"context"
 	"crypto/rand"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
 )
 
 // Talk is talk mode in one chat: it hears the person's turn out, asks it in
-// the chat as typing does, and speaks the reply as it is written, in the
-// device's own voice (reply.go).
+// the chat as typing does, and speaks the reply as it is written (reply.go):
+// in the natural voice once it is ready, and the device's own voice until
+// then.
 type Talk struct {
 	Ask    func(chat, text string) error // asks text in chat, as the composer's send does
 	Stop   func(chat string)             // stops chat's turn, as its Stop button does
 	Tell   func(topic string, v any)     // tells the app "talk", "speak" and "hush"
-	Played func() int64                  // the characters "speak" has said since the last "hush"
+	Speech func(pcm []byte)              // plays the natural voice's sound, in order with "speak" and "hush"
+	Played func() int64                  // what the app played since the last "hush": samples of Speech, characters of "speak"
 	Behind func() bool                   // sound has come that hearing hasn't heard yet
 	Config Config
 
@@ -24,7 +28,14 @@ type Talk struct {
 	over  *time.Timer // ends the turn once the person has finished
 	aloud bool        // the reply being written is spoken
 	reply string      // what is written of it and not yet spoken
-	said  int64       // characters handed to "speak" since the last "hush"
+	said  int64       // handed to the app since the last "hush", as Played counts it
+
+	voice  *http.Client       // the natural voice it speaks in; nil: the device voice
+	next   *http.Client       // the natural voice, once ready, until the device voice is heard out
+	queue  []string           // pieces waiting for the natural voice
+	saying bool               // sayQueue runs
+	ctx    context.Context    // the natural voice's pieces since the last "hush"
+	hushed context.CancelFunc // cancels ctx
 }
 
 // Set turns talk on in chat, as the mic button does, or off: off drops what

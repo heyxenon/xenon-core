@@ -29,11 +29,14 @@ func (c Config) Hearing(lowEnd bool) []Part {
 	if lowEnd {
 		stt = c.SpeechToText.LowEndModel
 	}
-	var parts []Part
-	for _, m := range []Model{c.VAD.Model, stt} {
-		for _, f := range m.Files {
-			parts = append(parts, Part{m.Repo, m.Commit, f})
-		}
+	return append(c.VAD.Model.Parts(), stt.Parts()...)
+}
+
+// Parts are m's files, as voice downloads them.
+func (m Model) Parts() []Part {
+	parts := make([]Part, len(m.Files))
+	for i, f := range m.Files {
+		parts[i] = Part{m.Repo, m.Commit, f}
 	}
 	return parts
 }

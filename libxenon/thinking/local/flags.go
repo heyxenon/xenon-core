@@ -16,6 +16,9 @@ const (
 	// reaches it, never the network or the tailnet, so it needs no key.
 	// llama-server takes a host ending in .sock as a socket.
 	socketName = "llama.sock"
+	// voiceSocket is the socket the natural voice's llama-server listens
+	// on, beside socketName.
+	voiceSocket = "voice.sock"
 	// port is no port, as llama-server ignores it with a socket; the iPhone's
 	// in-app llama-server is stopped by it (shared/llama/patches/ios/server.patch).
 	port = 8080
@@ -62,4 +65,18 @@ func size(path string) int64 {
 		return info.Size()
 	}
 	return 0
+}
+
+// voiceFlags are the natural voice's llama-server's whole command line for
+// Pocket TTS in f speaking in voice, listening on socket. Its threads sleep
+// between requests rather than poll, leaving the cores to the chat model.
+// Android runs it on the CPU, as Pocket doesn't open on every phone's NPU or
+// GPU, with as many threads as the chat model gets.
+func voiceFlags(f Files, voice string, c Config, socket string) []string {
+	args := []string{"--host", socket, "--port", strconv.Itoa(port),
+		"-m", f.Model, "--mmproj", f.Picture, "--tts-voice", voice, "-np", strconv.Itoa(c.Slots), "--poll", "0"}
+	if runtime.GOOS == "android" {
+		args = append(args, "--device", "none", "-t", strconv.Itoa(device.Threads(c.Device, os.DirFS("/"))))
+	}
+	return args
 }

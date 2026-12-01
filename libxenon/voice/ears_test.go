@@ -17,18 +17,23 @@ import (
 
 // config is xenon.jsonc's "voice".
 func config(t *testing.T) Config {
+	var c struct{ Voice Config }
+	jsonc(t, &c)
+	return c.Voice
+}
+
+// jsonc reads xenon.jsonc into v.
+func jsonc(t *testing.T, v any) {
 	body, err := os.ReadFile("../xenon.jsonc")
 	if err == nil {
 		body, err = hujson.Standardize(body)
 	}
-	var c struct{ Voice Config }
 	if err == nil {
-		err = json.Unmarshal(body, &c)
+		err = json.Unmarshal(body, v)
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c.Voice
 }
 
 // openEars opens hearing from XENON_VOICE, a folder it downloads the parts

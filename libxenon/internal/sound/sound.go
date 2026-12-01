@@ -54,3 +54,12 @@ func Floats(pcm []byte) []float32 {
 	}
 	return f
 }
+
+// Bytes writes samples as float32 little-endian.
+func Bytes(pcm []float32) []byte {
+	b := make([]byte, 4*len(pcm))
+	for i, s := range pcm {
+		binary.LittleEndian.PutUint32(b[4*i:], math.Float32bits(s))
+	}
+	return b
+}

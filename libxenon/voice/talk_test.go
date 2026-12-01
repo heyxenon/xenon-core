@@ -2,19 +2,22 @@ package voice
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
-// app is talk's app: it keeps what it was told and asked, and has heard
-// what played says of what was said.
+// app is talk's app and its speaker: it keeps what it was told and asked,
+// and has heard what played says of what was said.
 type app struct {
 	mu     sync.Mutex
 	events []string // "topic body"
 	asked  []string // "chat: text"
 	stops  int
+	speech int64 // samples of Speech
 	played int64
 }
 
@@ -42,6 +45,12 @@ func (a *app) stop(string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.stops++
+}
+
+func (a *app) Speech(pcm []byte) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.speech += int64(len(pcm) / 4)
 }
 
 func (a *app) Played() int64 {
@@ -77,7 +86,7 @@ func waitFor(t *testing.T, what string, done func() bool) {
 var waits = Config{TurnOverSeconds: 1, LineOpenSeconds: 8, BehindSeconds: 0.1, EarlyClauseLetters: 12, EarlyWords: 8}
 
 func newTalk(a *app) *Talk {
-	return &Talk{Ask: a.ask, Stop: a.stop, Tell: a.tell, Played: a.Played, Config: waits}
+	return &Talk{Ask: a.ask, Stop: a.stop, Tell: a.tell, Speech: a.Speech, Played: a.Played, Config: waits}
 }
 
 // A turn is asked once, a second after its last words, and two lines with
@@ -151,5 +160,60 @@ func TestTalkHushes(t *testing.T) {
 	talk.Told("turn", []byte(`{"chat":"c1","state":"done"}`))
 	if spoken := a.told("speak"); len(spoken) != 1 || !talk.Listens() {
 		t.Fatalf("spoke %q, and listens: %v", spoken, talk.Listens())
+	}
+}
+
+// playedAll has the app have played all that was said.
+func (a *app) playedAll(characters int64) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.played = characters + a.speech
+}
+
+// The natural voice speaks once it is ready, from the first piece after
+// the device voice has been heard out, never cutting it off.
+func TestTalkNaturalVoice(t *testing.T) {
+	tts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(make([]byte, 4*SpeechRate/10)) // 0.1 s a piece
+	}))
+	defer tts.Close()
+	a := &app{}
+	talk := newTalk(a)
+	talk.Set("c1", true)
+	talk.Told("turn", []byte(`{"chat":"c1","state":"running"}`))
+	talk.Told("step", []byte(`{"chat":"c1","parts":[{"text":"Sure. "}]}`))
+	talk.SetVoice(to(tts))
+	talk.Told("step", []byte(`{"chat":"c1","parts":[{"text":"Hello there. "}]}`))
+	a.playedAll(int64(len("Sure.Hello there.")))
+	talk.Told("step", []byte(`{"chat":"c1","parts":[{"text":"How are you? "}]}`))
+	talk.Told("turn", []byte(`{"chat":"c1","state":"done"}`))
+	waitFor(t, "the natural voice", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.speech == SpeechRate/10 })
+	if spoken, want := a.told("speak"), []string{`{"text":"Sure."}`, `{"text":"Hello there."}`}; strings.Join(spoken, " ") != strings.Join(want, " ") {
+		t.Fatalf("the device voice spoke %q, want %q", spoken, want)
+	}
+	if talk.Listens() {
+		t.Fatal("talk listens while the natural voice speaks")
+	}
+	a.playedAll(int64(len("Sure.Hello there.")))
+	waitFor(t, "talk to listen once the natural voice was heard", talk.Listens)
+}
+
+// If the natural voice fails, the device voice says the piece, and the rest.
+func TestTalkNaturalVoiceFails(t *testing.T) {
+	tts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "no voice", http.StatusInternalServerError)
+	}))
+	defer tts.Close()
+	a := &app{}
+	talk := newTalk(a)
+	talk.Set("c1", true)
+	talk.SetVoice(to(tts))
+	talk.Told("turn", []byte(`{"chat":"c1","state":"running"}`))
+	talk.Told("step", []byte(`{"chat":"c1","parts":[{"text":"Sure. "}]}`))
+	waitFor(t, "the device voice", func() bool { return len(a.told("speak")) == 1 })
+	talk.Told("step", []byte(`{"chat":"c1","parts":[{"text":"Hello there."}]}`))
+	talk.Told("turn", []byte(`{"chat":"c1","state":"done"}`))
+	if spoken, want := a.told("speak"), []string{`{"text":"Sure."}`, `{"text":"Hello there."}`}; strings.Join(spoken, " ") != strings.Join(want, " ") || a.speech != 0 {
+		t.Fatalf("the device voice spoke %q, want %q; the natural voice %d samples", spoken, want, a.speech)
 	}
 }

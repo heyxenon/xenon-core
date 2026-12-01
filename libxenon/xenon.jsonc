@@ -91,6 +91,14 @@
         {"name": "tokens.txt", "size": 549350, "sha256": "2870d843e14c1e187bf1913a521562a63b53933814bd7f2145120468f494a049"},
       ]},
     },
+    // Pocket TTS speaks the replies: its backbone, then the mmproj that holds its voices.
+    "naturalVoice": {
+      "voice": "alba", // the one voice xenon speaks in
+      "model": {"repo": "FrozenWolf/xenon-voices", "commit": "4c6b77ec3ccc5f5c4e41eefc98b4ca730cf814ef", "files": [
+        {"name": "english-q4_k_m.gguf", "size": 48730176, "sha256": "e1cf673d22b4f52545be56a628b01a1e0ec0ea42830700dd5b694848fb5a43e8"},
+        {"name": "mmproj-english-voices-q8_0.gguf", "size": 57396736, "sha256": "cdf1bf22c4e859a0a6cfb0ccc23184a25abf468276173b539b39cf50f5083b8b"},
+      ]},
+    },
   },
 
   // Accounts the person signs in to with their own subscription (providers/README.md).

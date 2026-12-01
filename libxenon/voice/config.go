@@ -3,7 +3,8 @@ package voice
 import "time"
 
 // Config is xenon.jsonc's "voice": the models hearing downloads, how it
-// hears, and how soon a reply is spoken (README.md#settings).
+// hears, how soon a reply is spoken, and the natural voice
+// (README.md#settings).
 type Config struct {
 	LowEndGB          int     `json:"lowEndGB"`
 	MicQueue          int     `json:"micQueue"`
@@ -21,8 +22,9 @@ type Config struct {
 	EarlyClauseLetters int `json:"earlyClauseLetters"`
 	EarlyWords         int `json:"earlyWords"`
 
-	VAD          VADConfig `json:"vad"`
-	SpeechToText STTConfig `json:"speechToText"`
+	VAD          VADConfig          `json:"vad"`
+	SpeechToText STTConfig          `json:"speechToText"`
+	NaturalVoice NaturalVoiceConfig `json:"naturalVoice"`
 }
 
 // VADConfig is voice detection: Silero VAD.
@@ -45,6 +47,14 @@ type STTConfig struct {
 	Threads     int     `json:"threads"`
 	QuietPeak   float32 `json:"quietPeak"`
 	PadSeconds  float64 `json:"padSeconds"`
+}
+
+// NaturalVoiceConfig is the natural voice, Pocket TTS: its files, the
+// backbone first and then the mmproj that holds its voices, and the one
+// voice it speaks in.
+type NaturalVoiceConfig struct {
+	Model Model  `json:"model"`
+	Voice string `json:"voice"`
 }
 
 // Model is a model voice downloads: files of a Hugging Face repo at a

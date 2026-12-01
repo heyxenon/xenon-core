@@ -1,16 +1,102 @@
 package desktop
 
 import (
-	"math"
+	"encoding/json"
 	"slices"
+	"sync"
+	"unicode/utf8"
 
 	"github.com/gen2brain/malgo"
 
+	"github.com/heyxenon/xenon/libxenon/internal/sound"
 	"github.com/heyxenon/xenon/libxenon/voice"
 )
 
 // The desktop apps have no sound code: their Go side opens the default mic
-// itself, with miniaudio (WASAPI on Windows, PulseAudio or ALSA on Linux).
+// and speaker itself, with miniaudio (WASAPI on Windows, PulseAudio or ALSA
+// on Linux).
+
+// speaker plays xenon's natural voice. There is one speaker, as there is
+// one app in the process.
+var speaker player
+
+// player plays the sound queued for it, and counts what the person heard
+// since the last hush.
+type player struct {
+	mu     sync.Mutex
+	queue  []float32
+	played int64         // samples played, and characters of the device voice
+	device *malgo.Device // opened on the first sound
+}
+
+// Speech queues xenon's next sound for the default speaker: 24 kHz mono
+// float32 little-endian. Without a speaker, it counts as heard, so talk
+// doesn't wait for it.
+func (Host) Speech(pcm []byte) {
+	speaker.mu.Lock()
+	defer speaker.mu.Unlock()
+	if speaker.device == nil && speaker.open() != nil {
+		speaker.played += int64(len(pcm) / 4)
+		return
+	}
+	speaker.queue = append(speaker.queue, sound.Floats(pcm)...)
+}
+
+// Played is what the person heard since the last hush: samples played, and
+// characters of the device voice.
+func (Host) Played() int64 {
+	speaker.mu.Lock()
+	defer speaker.mu.Unlock()
+	return speaker.played
+}
+
+// Told takes the events about xenon's voice: "hush" drops what is queued
+// and counts from nothing again; "speak", the device's own voice, which the
+// desktops don't have, counts as heard at once, as the reply is shown.
+func (Host) Told(topic, body string) {
+	speaker.mu.Lock()
+	defer speaker.mu.Unlock()
+	switch topic {
+	case "hush":
+		speaker.queue, speaker.played = nil, 0
+	case "speak":
+		var said struct{ Text string }
+		json.Unmarshal([]byte(body), &said)
+		speaker.played += int64(utf8.RuneCountInString(said.Text))
+	}
+}
+
+// open opens the default speaker, which then plays until the app ends:
+// quiet when nothing is queued. p.mu is held.
+func (p *player) open() error {
+	ctx, err := malgo.InitContext(nil, malgo.ContextConfig{}, nil)
+	if err != nil {
+		return err
+	}
+	config := malgo.DefaultDeviceConfig(malgo.Playback)
+	config.Playback.Format, config.Playback.Channels, config.SampleRate = malgo.FormatF32, 1, voice.SpeechRate
+	device, err := malgo.InitDevice(ctx.Context, config, malgo.DeviceCallbacks{Data: func(out, _ []byte, _ uint32) { p.pull(out) }})
+	if err == nil {
+		err = device.Start()
+	}
+	if err != nil {
+		ctx.Uninit()
+		ctx.Free()
+		return err
+	}
+	p.device = device
+	return nil
+}
+
+// pull fills out with the next queued sound, and quiet once there is none.
+func (p *player) pull(out []byte) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := min(len(p.queue), len(out)/4)
+	copy(out, sound.Bytes(p.queue[:n]))
+	clear(out[4*n:])
+	p.queue, p.played = p.queue[n:], p.played+int64(n)
+}
 
 // Listen opens the default mic and hands hear its sound as it comes: 16 kHz
 // mono float32 little-endian, 100 ms at a time. stop closes it.
@@ -37,7 +123,3 @@ func (Host) Listen(hear func(pcm []byte)) (stop func(), err error) {
 		ctx.Free()
 	}, nil
 }
-
-// Played says the person heard all xenon said: the desktop apps don't speak
-// in the device's own voice, so talk never waits for it.
-func (Host) Played() int64 { return math.MaxInt64 }

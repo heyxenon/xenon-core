@@ -3,12 +3,14 @@ package bind
 import (
 	"encoding/json"
 	"errors"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/heyxenon/xenon/libxenon/internal/sound"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon/libxenon/thinking/local"
 	"github.com/heyxenon/xenon/libxenon/voice"
 )
 
@@ -33,7 +35,7 @@ type hearing struct {
 
 func newHearing(x *Xenon) *hearing {
 	h := &hearing{x: x, frames: make(chan []float32, x.voice.MicQueue)}
-	h.talk = &voice.Talk{Ask: h.ask, Stop: h.stop, Tell: x.send, Played: x.host.Played, Behind: h.behind, Config: x.voice}
+	h.talk = &voice.Talk{Ask: h.ask, Stop: h.stop, Tell: x.send, Speech: x.host.Speech, Played: x.host.Played, Behind: h.behind, Config: x.voice}
 	go h.run()
 	return h
 }
@@ -160,8 +162,8 @@ func (h *hearing) hear(pcm []float32) {
 }
 
 // open gets hearing ready in the background, downloading it the first
-// time. If it fails, it says so once, and tries again when a call asks for
-// it.
+// time, then the natural voice. If hearing fails, it says so once, and
+// tries again when a call asks for it.
 func (h *hearing) open() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -179,6 +181,10 @@ func (h *hearing) open() {
 			return
 		}
 		h.x.send("hearing", map[string]string{"state": "ready"})
+		// The iPhone speaks in its own voice for now (owner, 2026-11-29).
+		if runtime.GOOS != "ios" {
+			go h.naturalVoice()
+		}
 	}()
 }
 
@@ -191,6 +197,27 @@ func (h *hearing) openEars() (*voice.Ears, error) {
 		return nil, err
 	}
 	return voice.OpenEars(h.x.voice, h.x.dir, h.x.libs, lowEnd)
+}
+
+// naturalVoice downloads Pocket TTS, runs it on a llama-server of its own,
+// and has talk speak with it; the device voice speaks until then, and again
+// if it ends.
+func (h *hearing) naturalVoice() {
+	ctx, c := h.x.ctx, h.x.voice.NaturalVoice
+	parts := c.Model.Parts()
+	if err := voice.Get(ctx, h.x.dir, parts, func(int) {}); err != nil {
+		return
+	}
+	files := local.Files{Model: parts[0].Path(h.x.dir), Picture: parts[1].Path(h.x.dir)}
+	server, err := local.StartVoice(ctx, files, c.Voice, local.Settings{Folder: h.x.libs, Dir: h.x.dir, Config: h.x.thinking.Local})
+	if err != nil {
+		return
+	}
+	// A first request costs 70-150 ms more, so it is made now.
+	voice.Say(ctx, server.Client(), "Hi.", func([]byte) {})
+	h.talk.SetVoice(server.Client())
+	<-server.Ended
+	h.talk.SetVoice(nil)
 }
 
 // failed is the event "hearing" for err, as a word the app can show.

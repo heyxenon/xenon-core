@@ -51,8 +51,12 @@ type Host interface {
 	// OpenURL shows a sign-in page in a browser, which the app may close on
 	// the event "account".
 	OpenURL(url string) error
+	// Speech plays the next sound of xenon's natural voice: 24 kHz mono
+	// float32 little-endian, in order with the events "speak" and "hush".
+	Speech(pcm []byte)
 	// Played is how much of what xenon said the person has heard since the
-	// last "hush": the characters of what the events "speak" said.
+	// last "hush": the samples of Speech played, and the characters of what
+	// the events "speak" said.
 	Played() int64
 	secrets.Store
 }
