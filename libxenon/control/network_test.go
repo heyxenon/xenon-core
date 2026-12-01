@@ -362,7 +362,7 @@ func TestBell(t *testing.T) {
 }
 
 // A keyboard learns it is bonded with a listener once its doorbell's know
-// is answered, and asks one that didn't answer again only after askAgain.
+// is answered, and asks one that didn't answer again only later.
 func TestLearn(t *testing.T) {
 	control := networktest.Control(t)
 	helper, buddy, radioed := doorbell(t, control)
@@ -393,7 +393,7 @@ func TestLearn(t *testing.T) {
 	}
 
 	buddy.radio = func(op Op) error { radioed <- op; return nil }
-	buddy.asked = map[string]time.Time{}
+	buddy.asked = map[string]ask{}
 	buddy.Learn(peers)
 	<-radioed
 	if got := helper.StateOf("helper").BuddyFor; len(got) != 1 || got[0] != "phone" {

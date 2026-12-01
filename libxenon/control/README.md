@@ -183,7 +183,9 @@ watch iphone, or hand it a chat
 - **The doorbell** is a small Bluetooth LE service any device that can serve one runs while xenon
   does (`Doorbell.kt`, `Doorbell.Linux.cs`, `Doorbell.Windows.cs`, `Bell.swift`); its state says
   `doorbell`. xenon on the iPhone (`Doorbell.swift`) subscribes to every doorbell nearby, and iOS
-  wakes it for every ring, even after ending it to free memory.
+  wakes it for every ring, even after ending it to free memory. A doorbell whose link drops before
+  the listener subscribed, as one beside an encrypted keyboard asks to pair, isn't connected to again
+  while xenon runs, so nobody is asked to pair over and over.
 - **Its trust is a secret per doorbell and listener** (`bell.go`), made the first time the listener
   fetches it and dropped once the doorbell leaves the network or stops serving. The app checks rings
   with it even before Go is up. Each ring, `"<number> <signature>"`, is signed for the iPhone, and so

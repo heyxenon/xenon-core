@@ -41,9 +41,19 @@ type bell struct {
 	Secret []byte
 }
 
-// askAgain is how long Learn waits before asking a device again which bond
-// is its, after it didn't say.
-const askAgain = 10 * time.Minute
+// Learn waits askFirst before asking a device again which bond is its,
+// after it didn't say, and twice as long each time after, up to askAtMost:
+// each ask wakes an iPhone.
+const (
+	askFirst  = 10 * time.Minute
+	askAtMost = 24 * time.Hour
+)
+
+// ask is when Learn may next ask a device, and how long it waits after that.
+type ask struct {
+	at   time.Time
+	wait time.Duration
+}
 
 // sign is what a ring or its answer carries to prove it knows secret: the
 // first half of HMAC-SHA256 of "<what> <target> <number>", in hex.
@@ -82,7 +92,7 @@ func (b *Buddy) ring(op, target string) error {
 // Learn finds which of peers this keyboard is bonded with: it asks each
 // listener that holds its doorbell's secret, isn't known yet and is online,
 // through the doorbell, and the bond whose link answers is that device's.
-// A device that doesn't say is asked again after askAgain.
+// A device that doesn't say is asked again later and later.
 func (b *Buddy) Learn(peers []network.Peer) {
 	own := b.node.StateOf(b.node.Name)
 	if !own.Buddy || !own.Doorbell || !b.learning.TryLock() {
@@ -91,13 +101,17 @@ func (b *Buddy) Learn(peers []network.Peer) {
 	defer b.learning.Unlock()
 	linked := b.node.Linked()
 	for _, p := range peers {
-		if !p.State.Listens || !slices.Contains(linked, p.Name) || slices.Contains(own.BuddyFor, p.Name) || time.Since(b.asked[p.Name]) < askAgain {
+		next := b.asked[p.Name]
+		if !p.State.Listens || !slices.Contains(linked, p.Name) || slices.Contains(own.BuddyFor, p.Name) || time.Now().Before(next.at) {
 			continue
 		}
-		b.asked[p.Name] = time.Now()
 		if b.ring("know", p.Name) == nil {
+			delete(b.asked, p.Name)
 			b.paired(p.Name, p.State.Platform)
+			continue
 		}
+		next.wait = min(max(2*next.wait, askFirst), askAtMost)
+		b.asked[p.Name] = ask{time.Now().Add(next.wait), next.wait}
 	}
 }
 

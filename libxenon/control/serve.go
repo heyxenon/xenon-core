@@ -32,12 +32,17 @@ func (b *Buddy) Routes(routes *http.ServeMux) {
 
 // serveUnlink is the peers' POST /unlink/{target}: another keyboard links
 // to target, so this one lets go of it, unless someone presses through it.
+// A keyboard busy pressing or linking holds b.mu, so it answers at once
+// rather than wait on another keyboard asking the same of it.
 func (b *Buddy) serveUnlink(w http.ResponseWriter, r *http.Request) {
-	if b.node.StateOf(b.node.Name).ControlledBy != "" {
+	if b.node.StateOf(b.node.Name).ControlledBy != "" || !b.mu.TryLock() {
 		http.Error(w, errBusy.Error(), http.StatusConflict)
 		return
 	}
-	b.Press(r.PathValue("target"), Input{Release: true})
+	defer b.mu.Unlock()
+	if target := r.PathValue("target"); b.node.StateOf(b.node.Name).LinkedTo == target {
+		b.finish(target)
+	}
 }
 
 // serveRing is the peers' POST /ring/{target}: a device asks this one to ring

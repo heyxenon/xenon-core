@@ -42,9 +42,9 @@ type Buddy struct {
 	self  func(Input) error // presses on this device itself
 
 	// learning is held while LearnBells or Learn runs; asked is when Learn
-	// last asked each device which bond is its.
+	// may next ask each device which bond is its.
 	learning sync.Mutex
-	asked    map[string]time.Time
+	asked    map[string]ask
 	mu       sync.Mutex
 	keys     held // on the linked device
 	hand     hand // on the linked device
@@ -76,7 +76,7 @@ func NewBuddy(node *network.Node, dir string, radio func(Op) error, self func(In
 	if err := db.AutoMigrate(&pairing{}, &bell{}); err != nil {
 		return nil, err
 	}
-	b := &Buddy{node: node, db: db, radio: radio, self: self, asked: map[string]time.Time{}}
+	b := &Buddy{node: node, db: db, radio: radio, self: self, asked: map[string]ask{}}
 	return b, b.publish()
 }
 
@@ -91,7 +91,7 @@ func (b *Buddy) Press(target string, in Input) error {
 		if linked != target {
 			return nil
 		}
-		return b.unlink(linked)
+		return b.finish(linked)
 	}
 	if linked != target {
 		if err := b.link(linked, target); err != nil {
@@ -147,7 +147,7 @@ func (b *Buddy) touched(target string) {
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		if b.idle == idle && b.node.StateOf(b.node.Name).LinkedTo == target {
-			b.unlink(target)
+			b.finish(target)
 		}
 	})
 	b.idle = idle
@@ -197,14 +197,17 @@ func (b *Buddy) platformOf(target string) network.Platform {
 	return p.Platform
 }
 
-// unlink lets go of linked, and shows the keyboard again for the next press
-// or pairing.
 func (b *Buddy) unlink(linked string) error {
 	defer b.node.SetState(func(s *network.State) { s.LinkedTo = "" })
 	sent := b.radio(Op{Do: "send", Device: linked, Reports: b.hand.released()})
-	unlinked := b.radio(Op{Do: "unlink", Device: linked})
-	b.Show()
-	return errors.Join(sent, unlinked)
+	return errors.Join(sent, b.radio(Op{Do: "unlink", Device: linked}))
+}
+
+// finish unlinks linked, done with it, and shows the keyboard again for the
+// next press or pairing.
+func (b *Buddy) finish(linked string) error {
+	defer b.Show()
+	return b.unlink(linked)
 }
 
 // Show has the app's Bluetooth show the keyboard, for a device's person to
