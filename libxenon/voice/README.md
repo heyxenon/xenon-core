@@ -561,3 +561,7 @@ sherpa-onnx) are set. With the test sets they also check:
   words). Pocket on a real
 llama-server logs its first sound and speed, never played (`go test -tags real -run TestPocket` with
 `XENON_LLAMA`, the folder llama-server is in).
+
+On devices, speech goes in as files, so tests stay silent: Android's debug `HearFile` receiver; on a Mac or
+iPhone, the link `xenon://hear?talk=true` or `xenon://hear?path=Documents/hello.wav` in Debug and Test builds;
+on Windows and Linux, `Xenon.Desktop talk on` and `Xenon.Desktop hear <full path>` in a Debug build.
