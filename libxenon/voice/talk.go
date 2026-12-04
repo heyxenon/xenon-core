@@ -12,8 +12,8 @@ import (
 
 // Talk is talk mode in one chat: it hears the person's turn out, asks it in
 // the chat as typing does, and speaks the reply as it is written (reply.go):
-// in the natural voice once it is ready, and the device's own voice until
-// then. The mic button or "Hey xenon" starts it; a wake's talk ends once
+// in the device's own voice, or in the natural voice while the person has it
+// on and it is ready. The mic button or "Hey xenon" starts it; a wake's talk ends once
 // nothing has happened for a while. Only the owner's turns are asked. With
 // the model on this device, the person's words are read into it as they
 // talk (ahead.go). The person cuts in by talking over it, and their next ask

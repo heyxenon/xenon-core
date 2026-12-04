@@ -41,9 +41,79 @@ func TestHearingCalls(t *testing.T) {
 	x, _, _ := onThisDevice(t)
 	failsWith(t, x, "hear_file", `{"path":"nowhere.wav"}`, "voice.cant_play")
 	failsWith(t, x, "hearing", `{"wake":true}`, "voice.teach_first")
-	call(t, x, "hearing", `{"wake":true,"chat":"c1","cancelsEcho":true,"anyone":true}`)
-	if h := x.hearing; !h.wake || h.chat != "c1" || !h.cancelsEcho || !h.anyone {
-		t.Fatalf("hearing has the wake word %v in %q, echo cancelled %v, anyone %v", h.wake, h.chat, h.cancelsEcho, h.anyone)
+	if x.hearing.natural {
+		t.Fatal("xenon speaks in the natural voice before the app turns it on")
+	}
+	call(t, x, "hearing", `{"wake":true,"chat":"c1","cancelsEcho":true,"anyone":true,"natural":true}`)
+	if h := x.hearing; !h.wake || h.chat != "c1" || !h.cancelsEcho || !h.anyone || !h.natural {
+		t.Fatalf("hearing has the wake word %v in %q, echo cancelled %v, anyone %v, natural %v", h.wake, h.chat, h.cancelsEcho, h.anyone, h.natural)
+	}
+}
+
+// Replies are spoken in the device voice, and while the natural voice gets
+// ready; once it is on and ready, in the natural voice; once it is off
+// again, its llama-server ends, and the device voice speaks.
+func TestNaturalVoiceOption(t *testing.T) {
+	x, app, dir := onThisDevice(t)
+	for _, p := range x.voice.NaturalVoice.Model.Parts() { // downloaded, as their size says
+		os.MkdirAll(filepath.Dir(p.Path(dir)), 0o700)
+		os.WriteFile(p.Path(dir), nil, 0o600)
+		os.Truncate(p.Path(dir), p.Size)
+	}
+	h := x.hearing
+	h.mu.Lock()
+	h.ears = &voice.Ears{} // hearing is ready
+	h.mu.Unlock()
+	call(t, x, "talk", `{"chat":"c1","on":true}`)
+	if said := says(t, x, app); said != "speak" {
+		t.Fatalf("a reply was said with %s by default, want the device voice", said)
+	}
+	call(t, x, "hearing", `{"anyone":true,"natural":true}`)
+	if said := says(t, x, app); said != "speak" {
+		t.Fatalf("a reply was said with %s while the natural voice got ready, want the device voice", said)
+	}
+	for end := time.Now().Add(10 * time.Second); says(t, x, app) != "speech"; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the natural voice never spoke")
+		}
+	}
+	call(t, x, "hearing", `{"anyone":true}`)
+	h.mu.Lock()
+	ended := h.voiceEnded
+	h.mu.Unlock()
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the natural voice's llama-server didn't end")
+	}
+	if said := says(t, x, app); said != "speak" {
+		t.Fatalf("a reply was said with %s once the natural voice was off, want the device voice", said)
+	}
+}
+
+// says has talk speak a reply in c1, and answers which voice spoke it:
+// "speak", the device voice, or "speech", the natural one.
+func says(t *testing.T, x *Xenon, app *modelApp) string {
+	t.Helper()
+	talk := x.hearing.talk
+	talk.Hush() // the app's Played stays 0, so what was said before is still being heard
+	for len(app.spoke)+len(app.speech) > 0 {
+		select {
+		case <-app.spoke:
+		case <-app.speech:
+		}
+	}
+	talk.Told("turn", []byte(`{"chat":"c1","state":"running"}`))
+	talk.Told("step", []byte(`{"chat":"c1","parts":[{"text":"Hello there."}]}`))
+	talk.Told("turn", []byte(`{"chat":"c1","state":"done"}`))
+	select {
+	case <-app.spoke:
+		return "speak"
+	case <-app.speech:
+		return "speech"
+	case <-time.After(10 * time.Second):
+		t.Fatal("nothing was said in 10 s")
+		return ""
 	}
 }
 

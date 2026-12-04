@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"slices"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/gen2brain/malgo"
 
@@ -14,7 +13,7 @@ import (
 
 // The desktop apps have no sound code: their Go side opens the default mic
 // and speaker itself, with miniaudio (WASAPI on Windows, PulseAudio or ALSA
-// on Linux).
+// on Linux), and speaks in the computer's own voice (speak.go).
 
 // speaker plays xenon's natural voice. There is one speaker, as there is
 // one app in the process.
@@ -25,7 +24,7 @@ var speaker player
 type player struct {
 	mu     sync.Mutex
 	queue  []float32
-	played int64         // samples played, and characters of the device voice
+	played int64         // samples played
 	device *malgo.Device // opened on the first sound
 }
 
@@ -47,22 +46,22 @@ func (Host) Speech(pcm []byte) {
 func (Host) Played() int64 {
 	speaker.mu.Lock()
 	defer speaker.mu.Unlock()
-	return speaker.played
+	return speaker.played + deviceVoice.heard()
 }
 
-// Told takes the events about xenon's voice: "hush" drops what is queued
-// and counts from nothing again; "speak", the device's own voice, which the
-// desktops don't have, counts as heard at once, as the reply is shown.
+// Told takes the events about xenon's voice: "hush" stops both voices and
+// counts from nothing again; "speak" is said in the computer's own voice.
 func (Host) Told(topic, body string) {
-	speaker.mu.Lock()
-	defer speaker.mu.Unlock()
 	switch topic {
 	case "hush":
+		deviceVoice.hush()
+		speaker.mu.Lock()
 		speaker.queue, speaker.played = nil, 0
+		speaker.mu.Unlock()
 	case "speak":
 		var said struct{ Text string }
 		json.Unmarshal([]byte(body), &said)
-		speaker.played += int64(utf8.RuneCountInString(said.Text))
+		deviceVoice.say(said.Text)
 	}
 }
 

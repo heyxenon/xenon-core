@@ -1,8 +1,8 @@
 # voice
 
 Talk to xenon out loud, on the device. You say "Hey xenon", or tap the mic, and talk; xenon asks your
-words in the chat as if you had typed them and speaks the reply as it is written, in a natural voice once it is ready and
-the device's own voice until then. It answers only your voice. With the model on this device, it reads your
+words in the chat as if you had typed them and speaks the reply as it is written, in the device's own voice, or
+in a natural voice if you turn it on. It answers only your voice. With the model on this device, it reads your
 words in while you talk, so the answer starts sooner. Talk over it and it stops to listen. Hearing runs on sherpa-onnx,
 the natural voice on a second `llama-server`. Nothing leaves the device.
 
@@ -16,7 +16,8 @@ the natural voice on a second `llama-server`. Nothing leaves the device.
 | [Hearing your turn](#hearing-your-turn) | Your words show as you say them; it knows when you're done | `ears.go`, `turn.go` |
 | [Talk mode](#talk-mode) | Your turn is asked in the chat, as if you had typed it; after a wake it waits 5 s for a follow-up | `talk.go` |
 | [Answering early](#answering-early) | With the model on this device, the reply starts as soon as you stop | `ahead.go`, `talk.go`, `thinking/request.go` |
-| [Speaking](#speaking) | The reply is spoken while it is still being written, in a natural voice | `spoken.go`, `reply.go`, `speak.go` |
+| [Speaking](#speaking) | The reply is spoken while it is still being written | `spoken.go`, `reply.go`, `speak.go` |
+| [Natural voice](#natural-voice) | A switch speaks replies in a natural voice; off, the device's own, and its memory is freed | `bind/voice.go`, `reply.go`, `internal/desktop/speak.go` |
 | [Cutting in](#cutting-in) | Talk over it to stop it; it doesn't hear itself | `turn.go`, `talk.go`, `reply.go` |
 | [In the background](#in-the-background) | The wake word and talking keep going behind Home or locked, where the device allows | the apps |
 
@@ -41,8 +42,8 @@ One turn, from your voice to its voice:
                                                         (answered from the draft, if nothing came after it)
                                                                │ reply, as it is written
                                                                ▼
- app speaker, 24 kHz ◀── Speech ◀── Pocket on voice.sock ◀── cut into pieces to say
-                     (or the "speak" event: the device's own voice)
+ app ◀── the "speak" event: the device's own voice ◀────────── cut into pieces to say
+       (or with the natural voice on: Speech, 24 kHz ◀── Pocket on voice.sock)
 ```
 
 Who does what:
@@ -59,17 +60,18 @@ Who does what:
                                            └───────────────────────────────┘
                                                            │ POST /tts
                                                            ▼
-                                           voice.sock: Pocket on its own llama-server
+                                           voice.sock: Pocket on its own llama-server,
+                                           while the natural voice is on
   desktop apps (Windows, Linux) have no sound code: Go opens their mic and speaker
-  (internal/desktop/audio.go), with no echo cancelling; until the natural voice is ready they show the
-  reply without speaking it
+  (internal/desktop/audio.go), with no echo cancelling, and speaks in the computer's own voice
+  (internal/desktop/speak.go)
 ```
 
 The apps own the mic, the speaker and the screen. Go owns every decision.
 
 | From the app | |
 |---|---|
-| `hearing` | `wake`: listen for "Hey xenon"; `chat`: the chat on screen, which a wake talks in; `cancelsEcho: true`: the app's mic cancels the echo of xenon's voice; `anyone: true`: answer anyone's voice, not only the owner's. Told again each time the mic opens, which starts the wake word over |
+| `hearing` | `wake`: listen for "Hey xenon"; `chat`: the chat on screen, which a wake talks in; `cancelsEcho: true`: the app's mic cancels the echo of xenon's voice; `anyone: true`: answer anyone's voice, not only the owner's; `natural: true`: speak in the natural voice. Told again each time the mic opens, which starts the wake word over |
 | `teach` | `on: true`: teach xenon the owner's voice, from the start; `on: false` stops |
 | `talk` | The mic button: talk in this chat, or stop |
 | `stop` | The chat's Stop button also hushes xenon |
@@ -79,7 +81,7 @@ The apps own the mic, the speaker and the screen. Go owns every decision.
 
 | To the app | |
 |---|---|
-| `hearing` | `getting_ready` (n%), `ready` or `failed` {why} |
+| `hearing` | `getting_ready` (n%), `ready` or `failed` {why}; also `failed` on a desktop that can't speak in its own voice |
 | `woke` | "Hey xenon" was heard: talk is on in `chat` |
 | `not_owner` | A wake or a turn wasn't the owner's voice, `score` this alike, and was dropped |
 | `taught` | Teaching kept a take: `takes` of `of`; `read`, the sentence to read out next; `why` it couldn't be kept |
@@ -127,7 +129,7 @@ ready, up to 5 s, is heard once it is.
 
 ```
  "talk" on, or hearing{wake:true}
-   ─▶ download what's missing ─▶ open the models ─▶ "ready" ─▶ download Pocket, start it, say "Hi." to it
+   ─▶ download what's missing ─▶ open the models ─▶ "ready" ─▶ with the natural voice on: Pocket (see Natural voice)
       ("getting_ready" n%)        │ fails
                                   ▼
                               "failed" {why}; tried again at the next call
@@ -135,8 +137,7 @@ ready, up to 5 s, is heard once it is.
 
 - **Each model file** is pinned to a commit, a size and a SHA-256 in xenon.jsonc's `voice`, and
   downloaded on first use.
-- **Pocket starts after hearing is ready,** in the background, and is warmed up with "Hi.", so its first
-  reply has no extra delay. Until then the device's own voice speaks.
+- **Pocket starts after hearing is ready,** with the natural voice on ([Natural voice](#natural-voice)).
 - **ONNX Runtime and sherpa-onnx ship with the app,** from `shared/hearing/build.sh`.
 
 | Job | Model | Where it is kept |
@@ -145,10 +146,10 @@ ready, up to 5 s, is heard once it is.
 | Speech to text | Moonshine Base (Tiny under 6 GB) | `<Dir>/voice/csukuangfj2/sherpa-onnx-moonshine-*/` |
 | Wake word | xenon-wake: front end, tcn-l (tcn-m under 6 GB), conformer | `<Dir>/voice/FrozenWolf/xenon-wake/` |
 | Your voice | WeSpeaker ResNet34 | `<Dir>/voice/csukuangfj/speaker-embedding-models/` |
-| Natural voice | Pocket TTS, Q4 plus its voices' mmproj | `<Dir>/voice/FrozenWolf/xenon-voices/` |
+| Natural voice, when on | Pocket TTS, Q4 plus its voices' mmproj | `<Dir>/voice/FrozenWolf/xenon-voices/` |
 
 Files: `download.go` (the pinned files, downloading them), `sherpa.go` (sherpa-onnx's C API, opened at
-run time), `bind/voice.go` (getting ready, starting Pocket).
+run time), `bind/voice.go` (getting ready).
 
 ## The wake word, in two stages
 
@@ -298,10 +299,12 @@ request), `bind/local.go` (the model on this device, while it answers this devic
 ## Speaking
 
 ```
- reply tokens ─▶ NextSpeakable ─▶ Speakable ─▶ natural voice: POST /tts on voice.sock ─▶ 24 kHz pcm pieces ─▶ app speaker
-   (as written)   first: a clause   no code,      streamed, whole samples only                  │
-                  or 8 words;       links or      until Pocket is ready: event "speak",         ▼
-                  then sentences    markdown      the device's own voice                     Played: how much was heard
+ reply tokens ─▶ NextSpeakable ─▶ Speakable ─┬─▶ event "speak": the device's own voice ────────────┐
+   (as written)   first: a clause   no code,  │                                                     ▼
+                  or 8 words;       links or  └─▶ natural voice on and ready: POST /tts ─────────▶ app speaker
+                  then sentences    markdown       on voice.sock, 24 kHz pcm streamed,              │
+                                                   whole samples only                               ▼
+                                                                                   Played: how much was heard
 ```
 
 - **The first words go out early:** while nothing is being spoken, the reply's first clause or first
@@ -310,17 +313,51 @@ request), `bind/local.go` (the model on this device, while it answers this devic
 - **Pocket TTS** runs on its own `llama-server` with one voice, `alba`, one piece after the other; its
   sound streams to the app's speaker as it is made. On Android it runs on the CPU, because not every
   phone's NPU or GPU opens it.
-- **Until Pocket is ready, and if it stops or fails,** the device's own voice speaks (the `speak`
-  event: Android TextToSpeech, AVSpeechSynthesizer). The switch to Pocket waits until you have heard
-  all the device voice said, so it never cuts it off. The iPhone always uses its own voice for now.
+- **The device's own voice speaks** (the `speak` event: Android TextToSpeech, AVSpeechSynthesizer,
+  speech-dispatcher, Windows' speech synthesizer); with the natural voice on, until Pocket is ready, and
+  if it stops or fails. The switch to Pocket waits until you have heard all the device voice said, so it
+  never cuts it off.
 - **`Played` says how much you have heard;** xenon is speaking until you have heard it all.
 - **Hushed** by cutting in, "stop" said out loud, the Stop button, or turning talk off: what is said
   stops at once, and the rest of the reply isn't spoken.
-- **Windows and Linux** have no device voice: Go plays Pocket on their speaker, and until it is ready
-  what `speak` would say counts as heard at once.
+- **Windows and Linux:** Go speaks for their apps: Pocket on their speaker, and `speak` in the
+  computer's own voice ([Natural voice](#natural-voice)).
 
 Files: `spoken.go` (the reply cut into pieces), `reply.go` (speaking the reply in either voice,
 hushing), `speak.go` (Pocket's streamed `/tts`), `internal/desktop/audio.go` (the desktop speaker).
+
+## Natural voice
+
+Replies are spoken in the device's own voice. "Speak in a natural voice", a switch in the Model page's
+Voice section, speaks them in Pocket TTS instead. The app remembers it and sends `natural` in
+`hearing`; Go starts and stops Pocket.
+
+```
+ hearing{natural:true} ─▶ hearing ready? ─▶ download Pocket if missing ─▶ its llama-server on voice.sock
+                            │ not yet:                                    ─▶ say "Hi." ─▶ talk speaks with it
+                            ▼ starts at "ready"
+ meanwhile, or if Pocket fails or ends: the device's own voice ("speak")
+
+ hearing{natural:false} ─▶ the download or start stopped, or llama-server closed, its memory freed
+                        ─▶ talk speaks in the device's own voice again
+```
+
+- **Off by default,** as Pocket costs 106 MB to download and a second `llama-server` in memory.
+- **Starts once hearing is ready,** so a device that never talks never downloads it, and is warmed up
+  with "Hi.", so its first reply has no extra delay. Turned on again, it waits for the `llama-server`
+  before to end, as both listen on `voice.sock`.
+- **The iPhone** shows no switch, and Go never starts Pocket there: it speaks in its own voice for now.
+- **The desktops' own voice:** Go says `speak` through `spd-say --wait` (speech-dispatcher) on Linux and
+  Windows' speech synthesizer (System.Speech, through PowerShell, no window) on Windows, a piece at a
+  time; `Played` counts a piece's characters once it is said. A hush ends the piece being said, and on
+  Linux cancels what speech-dispatcher still says.
+- **No speech program** (`spd-say` not installed): once hearing is ready, with the natural voice off,
+  `hearing` says `failed` with "I can't speak in this computer's own voice"; its pieces count as heard,
+  so talk doesn't wait for them.
+
+Files: `bind/voice.go` (`natural`, starting and stopping Pocket, `cant_speak`), `reply.go` (`SetVoice`),
+`internal/desktop/speak.go` (the desktops' own voice), `speak_other.go`, `speak_windows.go` (its
+program on each system), the apps' Voice sections (the switch).
 
 ## Cutting in
 
@@ -461,7 +498,7 @@ the checker's 198-frame window), with their thresholds in thresholds.json; "Hey 
 spells it (`wakeWord`); `owner.json`'s format; 24 kHz speech (`SpeechRate`, what Pocket makes and the apps play) and
 `voice.sock` (the socket, beside `llama.sock`, in `thinking/local`); a draft's fields (`draft`,
 `deadline_ms`, `admit_tokens`, `slice_ms`) and `GET /props`' `draft`, as `speculative-draft.patch` names
-them. The llama-server's flags, and how
+them; `spd-say` and PowerShell's System.Speech, the desktops' speech programs. The llama-server's flags, and how
 long it may take to load, come from `thinking.local` (`thinking/local/README.md#start`).
 
 ---
@@ -470,7 +507,7 @@ long it may take to load, come from `thinking.local` (`thinking/local/README.md#
 
 | File | Feature | What it does |
 |---|---|---|
-| `bind/voice.go` | all | The door: the calls, the mic queue, getting ready, starting Pocket, the wake word and the chat it talks in, whether the mic cancels echo; teaching, `owner.json` and the owner checks |
+| `bind/voice.go` | all | The door: the calls, the mic queue, getting ready, starting and stopping Pocket, the wake word and the chat it talks in, whether the mic cancels echo; teaching, `owner.json` and the owner checks |
 | `download.go` | Getting ready | The pinned model files, and downloading them |
 | `sherpa.go` | Getting ready | sherpa-onnx's C API, opened at run time: voice detection, speech to text, voiceprints |
 | `ears.go` | Hearing, wake word, only my voice | 30 s of sound; the wake word, voice detection, speech to text and voiceprints, and listening after a wake |
@@ -480,12 +517,13 @@ long it may take to load, come from `thinking.local` (`thinking/local/README.md#
 | `talk.go` | Talk mode, wake word, only my voice, answering early, cutting in | Ask in the chat, or stop it; only the owner's turns; a wake's talk and its 5 s follow-up; each line read ahead, a pause drafted; cut-in; whether hearing listens over xenon's voice |
 | `ahead.go` | Answering early | Read the turn so far into the model on this device; draft the reply |
 | `spoken.go` | Speaking | The reply cut into pieces to speak |
-| `reply.go` | Speaking, cutting in | Speak the reply in the natural voice once it is ready, the device's own voice until then; hush; what was heard of it, and its echo |
+| `reply.go` | Speaking, natural voice, cutting in | Speak the reply in the device's own voice, or the natural voice while it is on and ready; hush; what was heard of it, and its echo |
 | `speak.go` | Speaking | Pocket's streamed `/tts` |
 | `config.go` | all | xenon.jsonc's `voice`: the models, how hearing hears, the wake word, the owner's voice, how soon a reply is spoken, the natural voice, cutting in |
 | `thinking/request.go` | Answering early | The exact request a turn would send the model on this device, made without sending it |
 | `bind/local.go` | Answering early | The model on this device to read into, while it answers this device's chats |
 | `internal/desktop/audio.go` | all, desktop | The desktop mic and speaker (malgo) |
+| `internal/desktop/speak.go`, `speak_other.go`, `speak_windows.go` | Natural voice, desktop | The desktops' own voice: speech-dispatcher, Windows' speech synthesizer |
 | `internal/sound` | all | Reading a recording; the apps' float32 samples, both ways |
 | `internal/libs` | Getting ready | Where an app ships a shared library |
 
@@ -498,7 +536,9 @@ it ends after 5 s of nothing, and a wake phrase over xenon's voice or its echo i
 is tested on made-up voiceprints: how alike they are, teaching kept in `owner.json`, the wake refused
 until taught, and a turn checked on its sound from its wake phrase. Answering early is tested on a
 stand-in llama-server: each line read, the pause drafted as the turn's own request plus its fields, the
-newer words read after the ask; and `thinking`'s `Request` is the body the turn then sends. Tests that
+newer words read after the ask; and `thinking`'s `Request` is the body the turn then sends. The natural
+voice is tested on that stand-in too: the device voice speaks by default and while Pocket gets ready,
+Pocket once it is on, and the device voice again once it is off and its `llama-server` has ended. Tests that
 need the models skip unless `XENON_VOICE` (the models) and `XENON_VOICE_LIBS` (ONNX Runtime,
 sherpa-onnx) are set. With the test sets they also check:
 - **Wake against its reference run, score by score** (`XENON_WAKE`, the models' test clips), with both

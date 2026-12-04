@@ -1,6 +1,7 @@
 package bind
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,6 +44,10 @@ type hearing struct {
 	anyone   bool // the owner check is off
 	teaching bool
 	owner    voice.Owner // how the owner's voice sounds, as taught
+
+	natural    bool               // xenon speaks in the natural voice, not the device's own
+	voiceOff   context.CancelFunc // stops the natural voice; nil while it doesn't run
+	voiceEnded chan struct{}      // closed once the last natural voice has ended
 }
 
 func newHearing(x *Xenon) *hearing {
@@ -81,13 +86,8 @@ func (h *hearing) push(pcm []float32) {
 // voiceCall is the voice call named name, or nil if there's none.
 func voiceCall(name string, h *hearing) func(args string) (string, error) {
 	switch name {
-	case "hearing": // {"wake":true,"chat":"…","cancelsEcho":true,"anyone":false}: the wake word, the chat on screen a wake talks in, whether the app's mic cancels the echo of xenon's voice, and whether anyone's voice is answered; told each time the mic opens
-		return with(func(a struct {
-			Wake, CancelsEcho, Anyone bool
-			Chat                      string
-		}) error {
-			return h.set(a.Wake, a.Chat, a.CancelsEcho, a.Anyone)
-		})
+	case "hearing": // {"wake":true,"chat":"…","cancelsEcho":true,"anyone":false,"natural":false}: the wake word, the chat on screen a wake talks in, whether the app's mic cancels the echo of xenon's voice, whether anyone's voice is answered, and whether xenon speaks in the natural voice; told each time the mic opens
+		return with(h.set)
 	case "teach": // {"on":true} starts over: "Hey xenon" Phrases times, then Sentences read out, each told in "taught"
 		return with(func(a struct{ On bool }) error {
 			h.mu.Lock()
@@ -116,12 +116,20 @@ func voiceCall(name string, h *hearing) func(args string) (string, error) {
 	return nil
 }
 
+// hearingCall is the call "hearing".
+type hearingCall struct {
+	Wake, CancelsEcho, Anyone, Natural bool
+	Chat                               string
+}
+
 // set answers the call "hearing". With the owner check on, the wake word
 // stays off until the owner's voice is taught.
-func (h *hearing) set(wake bool, chat string, cancelsEcho, anyone bool) error {
+func (h *hearing) set(a hearingCall) error {
 	h.mu.Lock()
-	refused := wake && !anyone && !h.owner.Taught()
-	h.wake, h.chat, h.cancelsEcho, h.anyone, h.wakeAgain = wake && !refused, chat, cancelsEcho, anyone, true
+	refused := a.Wake && !a.Anyone && !h.owner.Taught()
+	h.wake, h.chat, h.cancelsEcho, h.anyone, h.wakeAgain = a.Wake && !refused, a.Chat, a.CancelsEcho, a.Anyone, true
+	h.natural = a.Natural
+	h.useVoice()
 	h.mu.Unlock()
 	h.ready()
 	if refused {
@@ -321,8 +329,10 @@ func (h *hearing) teachTake(take []float32, sentence bool) {
 }
 
 // open gets hearing ready in the background, downloading it the first
-// time, then the natural voice. If hearing fails, it says so once, and
-// tries again when a call asks for it.
+// time, then the natural voice if it is on. If hearing fails, it says so
+// once, and tries again when a call asks for it. A desktop that can't speak
+// in its own voice says so once hearing is ready, unless the natural voice
+// speaks instead.
 func (h *hearing) open() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -340,10 +350,12 @@ func (h *hearing) open() {
 			return
 		}
 		h.x.send("hearing", map[string]string{"state": "ready"})
-		// The iPhone speaks in its own voice for now (owner, 2026-11-29).
-		if runtime.GOOS != "ios" {
-			go h.naturalVoice()
+		if mouth, ok := h.x.host.(interface{ Speaks() error }); ok && !h.natural {
+			if err := mouth.Speaks(); err != nil {
+				h.x.send("hearing", failed(&words.Word{Key: "voice.cant_speak", Args: words.Args{"why": err.Error()}}))
+			}
 		}
+		h.useVoice()
 	}()
 }
 
@@ -358,11 +370,34 @@ func (h *hearing) openEars() (*voice.Ears, error) {
 	return voice.OpenEars(h.x.voice, h.x.dir, h.x.libs, lowEnd)
 }
 
-// naturalVoice downloads Pocket TTS, runs it on a llama-server of its own,
-// and has talk speak with it; the device voice speaks until then, and again
-// if it ends.
-func (h *hearing) naturalVoice() {
-	ctx, c := h.x.ctx, h.x.voice.NaturalVoice
+// useVoice starts the natural voice while it is on and hearing is ready,
+// or stops it, which ends its llama-server and frees its memory. A new one
+// waits for the one before to end, as both listen on voice.sock. The iPhone
+// speaks in its own voice for now (owner, 2026-11-29). h.mu is held.
+func (h *hearing) useVoice() {
+	switch wanted := h.natural && h.ears != nil && runtime.GOOS != "ios"; {
+	case wanted && h.voiceOff == nil:
+		ctx, off := context.WithCancel(h.x.ctx)
+		before, ended := h.voiceEnded, make(chan struct{})
+		h.voiceOff, h.voiceEnded = off, ended
+		go func() {
+			defer close(ended)
+			if before != nil {
+				<-before
+			}
+			h.naturalVoice(ctx)
+		}()
+	case !wanted && h.voiceOff != nil:
+		h.voiceOff()
+		h.voiceOff = nil
+	}
+}
+
+// naturalVoice downloads Pocket TTS, runs it on a llama-server of its own
+// until ctx ends, and has talk speak with it; the device voice speaks until
+// then, and again once it ends.
+func (h *hearing) naturalVoice(ctx context.Context) {
+	c := h.x.voice.NaturalVoice
 	parts := c.Model.Parts()
 	if err := voice.Get(ctx, h.x.dir, parts, func(int) {}); err != nil {
 		return

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"testing"
+	"time"
 
 	"github.com/heyxenon/xenon/libxenon/internal/sound"
 )
@@ -22,14 +23,16 @@ func TestPlayerPulls(t *testing.T) {
 	}
 }
 
-// The device voice, which desktops don't have, counts as heard at once, and
-// a hush counts from nothing again.
+// The device voice counts a piece once it is said, or found it can't be,
+// and a hush counts from nothing again.
 func TestToldSpeakAndHush(t *testing.T) {
 	var h Host
 	h.Told("hush", "{}")
 	h.Told("speak", `{"text":"Héllo."}`)
-	if played := h.Played(); played != 6 {
-		t.Fatalf("played %d after speaking 6 characters", played)
+	for end := time.Now().Add(10 * time.Second); h.Played() != 6; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("played %d 10 s after speaking 6 characters", h.Played())
+		}
 	}
 	h.Told("hush", "{}")
 	if played := h.Played(); played != 0 {

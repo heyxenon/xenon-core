@@ -21,6 +21,7 @@ import (
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 	"github.com/heyxenon/xenon/libxenon/thinking/local"
+	"github.com/heyxenon/xenon/libxenon/voice"
 )
 
 // TestMain runs standIn in place of the tests when XENON_STAND_IN is set, so
@@ -36,8 +37,9 @@ func TestMain(m *testing.M) {
 // standIn is a stand-in llama-server. It lists one GPU, which fails to
 // start a model. On the CPU it answers every chat with "hi", streamed when
 // asked to, crashes halfway through answering "Die?", and saves and
-// restores its prompt, refusing a file it didn't write. It writes its
-// process id into dir/pid, and each chat, save and restore into dir/calls.
+// restores its prompt, refusing a file it didn't write. As the natural
+// voice, it says anything as 0.1 s of quiet. It writes its process id into
+// dir/pid, and each chat, save and restore into dir/calls.
 func standIn(dir string, args []string) {
 	flag := func(name string) string {
 		if i := slices.Index(args, name); i >= 0 && i+1 < len(args) {
@@ -49,7 +51,7 @@ func standIn(dir string, args []string) {
 	case slices.Contains(args, "--list-devices"):
 		fmt.Println("Available devices:\n  GPU0: stand-in (0 MiB, 0 MiB free)")
 		return
-	case flag("--device") != "none": // llama-server's own pick, the GPU
+	case flag("--device") != "none" && flag("--tts-voice") == "": // llama-server's own pick, the GPU
 		os.Exit(1)
 	}
 	os.WriteFile(filepath.Join(dir, "pid"), []byte(strconv.Itoa(os.Getpid())), 0o600)
@@ -71,6 +73,9 @@ func standIn(dir string, args []string) {
 		}
 	})
 	mux.HandleFunc("GET /health", func(http.ResponseWriter, *http.Request) {})
+	mux.HandleFunc("POST /tts", func(w http.ResponseWriter, _ *http.Request) {
+		w.Write(make([]byte, 4*voice.SpeechRate/10))
+	})
 	mux.HandleFunc("GET /props", func(w http.ResponseWriter, _ *http.Request) {
 		io.WriteString(w, `{"default_generation_settings":{"n_ctx":4096}}`)
 	})
@@ -91,13 +96,21 @@ func standIn(dir string, args []string) {
 }
 
 // modelApp hears the status word, each turn's end, the reply's text and
-// what talk said of it.
+// what talk said of it, in either voice.
 type modelApp struct {
 	bindtest.Host
 	status chan string // each status word's key, "" when the model answers
 	turns  chan turnEnd
 	reply  chan string
 	spoke  chan string // what talk said in the device voice
+	speech chan int    // bytes of the natural voice's sound
+}
+
+func (a *modelApp) Speech(pcm []byte) {
+	select {
+	case a.speech <- len(pcm):
+	default:
+	}
 }
 
 type turnEnd struct{ State, Error string }
@@ -155,7 +168,7 @@ func onThisDevice(t *testing.T) (*Xenon, *modelApp, string) {
 	os.WriteFile(filepath.Join(dir, "llama.sock"), nil, 0o600)
 	d := device{Dir: dir, Zone: "UTC", Libs: folder, Model: whoAnswers{Model: thinking.Model{Provider: local.Provider, Name: "stand-in:Q4_0"}}}
 	settings, _ := json.Marshal(d)
-	app := &modelApp{status: make(chan string, 100), turns: make(chan turnEnd, 10), reply: make(chan string, 100), spoke: make(chan string, 100)}
+	app := &modelApp{status: make(chan string, 100), turns: make(chan turnEnd, 10), reply: make(chan string, 100), spoke: make(chan string, 100), speech: make(chan int, 100)}
 	x, err := New(string(settings), app)
 	if err != nil {
 		t.Fatal(err)

@@ -69,9 +69,9 @@ func (t *Talk) speak(all bool) {
 	}
 }
 
-// say has a piece of the reply said: in the natural voice once it is
-// ready, and until then in the device's own voice, through the event
-// "speak". t.mu is held.
+// say has a piece of the reply said: in the natural voice while it is set,
+// and otherwise in the device's own voice, through the event "speak". t.mu
+// is held.
 func (t *Talk) say(piece string) {
 	if piece = Speakable(piece); piece == "" {
 		return

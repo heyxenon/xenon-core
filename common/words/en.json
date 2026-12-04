@@ -460,6 +460,7 @@
     "read_1": "Remind me to call home when I leave work this evening.",
     "read_2": "Find the photos from last weekend and show me the best ones.",
     "only_mine": "Answer only my voice",
+    "natural": "Speak in a natural voice",
     "teach_again": "{takes} of {of}. Say it again.",
     "taught": "xenon knows your voice now.",
     "talk": "Talk",
@@ -477,6 +478,7 @@
     "teach_first": "Teach xenon your voice first, so I answer only you.",
     "not_ready": "I couldn't get ready to hear you: {why}",
     "stopped_hearing": "I stopped hearing you: {why}",
+    "cant_speak": "I can't speak in this computer's own voice: {why}",
     "not_kept": "I heard you, but couldn't keep your voice for next time: {why}",
     "cant_play": "I couldn't play that recording: {why}"
   }
