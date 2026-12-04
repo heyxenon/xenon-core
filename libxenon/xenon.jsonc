@@ -91,6 +91,7 @@
       "threads": 2,
       "quietPeak": 0.2, // -14 dBFS: quieter speech is brought up to it
       "padSeconds": 0.25, // quiet added after a line
+      "loopRatio": 2.4, // a line whose text compresses more than this is a loop on noise, and dropped
       "model": {"repo": "csukuangfj2/sherpa-onnx-moonshine-base-en-quantized-2026-02-27", "commit": "8f4d6c58c03d40bcea40043bb7120a878f2bbef6", "files": [
         {"name": "encoder_model.ort", "size": 31326816, "sha256": "7c66495948d0d08ec1af454cd4b5514862ae6511e94712a60e6d83eaec8dc8cf"},
         {"name": "decoder_model_merged.ort", "size": 109424400, "sha256": "d9d7b333af34bc552580576ddcf248a1c6c839e0d3b43b09afb9376ed009899d"},

@@ -59,6 +59,7 @@ type STTConfig struct {
 	Threads     int     `json:"threads"`
 	QuietPeak   float32 `json:"quietPeak"`
 	PadSeconds  float64 `json:"padSeconds"`
+	LoopRatio   float64 `json:"loopRatio"`
 }
 
 // WakeConfig is the wake word, xenon-wake: thresholds.json, the front end

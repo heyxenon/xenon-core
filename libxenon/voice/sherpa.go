@@ -90,6 +90,8 @@ static int speakerVoice(Speaker sp, const float *s, int n, float *out) {
 import "C"
 
 import (
+	"bytes"
+	"compress/zlib"
 	"errors"
 	"unsafe"
 )
@@ -166,7 +168,8 @@ func (v *vad) close()       { C.vadClose(v.p) }
 type stt struct {
 	p     C.Recognizer
 	quiet float32 // STTConfig's QuietPeak
-	pad   int     // and PadSeconds, in samples
+	pad   int     // PadSeconds, in samples
+	loop  float64 // and LoopRatio
 }
 
 func openSTT(encoder, decoder, tokens string, sc STTConfig) (*stt, error) {
@@ -180,11 +183,12 @@ func openSTT(encoder, decoder, tokens string, sc STTConfig) (*stt, error) {
 	c.model_config.num_threads, c.model_config.provider = C.int32_t(sc.Threads), s.of("cpu")
 	c.decoding_method = s.of("greedy_search")
 	if r := C.sttOpen(&c); r != nil {
-		return &stt{r, sc.QuietPeak, int(samples(sc.PadSeconds))}, nil
+		return &stt{r, sc.QuietPeak, int(samples(sc.PadSeconds)), sc.LoopRatio}, nil
 	}
 	return nil, errors.New("speech to text didn't open " + encoder)
 }
 
+// words is what was said in pcm; none if speech to text looped on it.
 func (r *stt) words(pcm []float32) string {
 	if len(pcm) == 0 {
 		return ""
@@ -192,7 +196,22 @@ func (r *stt) words(pcm []float32) string {
 	pcm = r.forSpeech(pcm)
 	w := C.sttWords(r.p, (*C.float)(&pcm[0]), C.int(len(pcm)))
 	defer C.free(unsafe.Pointer(w))
-	return C.GoString(w)
+	if words := C.GoString(w); !looped(words, r.loop) {
+		return words
+	}
+	return ""
+}
+
+// looped says whether words are speech to text looping, as Moonshine does
+// on noise ("the website of the website of …"): text that compresses more
+// than ratio, Whisper's test. sherpa-onnx caps the words only at 15 tokens a
+// second of sound, which leaves room for dozens of loops.
+func looped(words string, ratio float64) bool {
+	var z bytes.Buffer
+	w := zlib.NewWriter(&z)
+	w.Write([]byte(words))
+	w.Close()
+	return float64(len(words)) > ratio*float64(z.Len())
 }
 
 func (r *stt) close() { C.sttClose(r.p) }

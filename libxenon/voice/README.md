@@ -466,6 +466,7 @@ xenon.jsonc's `voice`, read into `Config` (`config.go`).
 | `threads` | 2 | the threads it reads a line with; on the Mac a line takes under a tenth of its length |
 | `quietPeak` | 0.2 | -14 dBFS: speech whose loudest sample is quieter is brought up to it, as Moonshine says the same words over and over on quiet speech |
 | `padSeconds` | 0.25 | quiet added after each line, as sound that stops mid-word sets it repeating too |
+| `loopRatio` | 2.4 | a line whose text compresses more than this, Whisper's test, is Moonshine looping on noise ("the website of the website of …") and is dropped; sherpa-onnx caps a line only at 15 tokens a second, room for dozens of loops, and a line said once compresses under 1.5 |
 
 `wake`, the wake word, xenon-wake on ONNX Runtime:
 
