@@ -91,6 +91,28 @@ func TestNaturalVoiceOption(t *testing.T) {
 	}
 }
 
+// A natural voice that doesn't start tells the app, which speaks in the
+// device voice instead.
+func TestNaturalVoiceFails(t *testing.T) {
+	x, app, _ := onThisDevice(t)
+	os.RemoveAll(x.libs) // no llama-server
+	h := x.hearing
+	h.mu.Lock()
+	h.ears = &voice.Ears{} // hearing is ready
+	h.mu.Unlock()
+	call(t, x, "hearing", `{"anyone":true,"natural":true}`)
+	for {
+		select {
+		case body := <-app.hearing:
+			if strings.Contains(body, "voice.no_natural") {
+				return
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("the app wasn't told the natural voice failed")
+		}
+	}
+}
+
 // says has talk speak a reply in c1, and answers which voice spoke it:
 // "speak", the device voice, or "speech", the natural one.
 func says(t *testing.T, x *Xenon, app *modelApp) string {

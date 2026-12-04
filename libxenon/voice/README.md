@@ -81,7 +81,7 @@ The apps own the mic, the speaker and the screen. Go owns every decision.
 
 | To the app | |
 |---|---|
-| `hearing` | `getting_ready` (n%), `ready` or `failed` {why}; also `failed` on a desktop that can't speak in its own voice |
+| `hearing` | `getting_ready` (n%), `ready` or `failed` {why}, for hearing and then the natural voice; also `failed` on a desktop that can't speak in its own voice |
 | `woke` | "Hey xenon" was heard: talk is on in `chat` |
 | `not_owner` | A wake or a turn wasn't the owner's voice, `score` this alike, and was dropped |
 | `taught` | Teaching kept a take: `takes` of `of`; `read`, the sentence to read out next; `why` it couldn't be kept |
@@ -334,9 +334,9 @@ Voice section, speaks them in Pocket TTS instead. The app remembers it and sends
 
 ```
  hearing{natural:true} ─▶ hearing ready? ─▶ download Pocket if missing ─▶ its llama-server on voice.sock
-                            │ not yet:                                    ─▶ say "Hi." ─▶ talk speaks with it
+                            │ not yet:       ("getting_ready" n%)         ─▶ "ready", say "Hi." ─▶ talk speaks with it
                             ▼ starts at "ready"
- meanwhile, or if Pocket fails or ends: the device's own voice ("speak")
+ meanwhile, or if Pocket fails or ends: the device's own voice ("speak"); fails or ends: "failed" {why}
 
  hearing{natural:false} ─▶ the download or start stopped, or llama-server closed, its memory freed
                         ─▶ talk speaks in the device's own voice again
@@ -346,6 +346,9 @@ Voice section, speaks them in Pocket TTS instead. The app remembers it and sends
 - **Starts once hearing is ready,** so a device that never talks never downloads it, and is warmed up
   with "Hi.", so its first reply has no extra delay. Turned on again, it waits for the `llama-server`
   before to end, as both listen on `voice.sock`.
+- **If Pocket fails** to download or start, or its `llama-server` ends by itself, `hearing` says
+  `failed` with "The natural voice stopped working", and why goes to the log. Turning the switch off
+  and on tries again.
 - **The iPhone** shows no switch, and Go never starts Pocket there: it speaks in its own voice for now.
 - **The desktops' own voice:** Go says `speak` through `spd-say --wait` (speech-dispatcher) on Linux and
   Windows' speech synthesizer (System.Speech, through PowerShell, no window) on Windows, a piece at a
@@ -355,7 +358,7 @@ Voice section, speaks them in Pocket TTS instead. The app remembers it and sends
   `hearing` says `failed` with "I can't speak in this computer's own voice"; its pieces count as heard,
   so talk doesn't wait for them.
 
-Files: `bind/voice.go` (`natural`, starting and stopping Pocket, `cant_speak`), `reply.go` (`SetVoice`),
+Files: `bind/voice.go` (`natural`, starting and stopping Pocket, `cant_speak`, `no_natural`), `reply.go` (`SetVoice`),
 `internal/desktop/speak.go` (the desktops' own voice), `speak_other.go`, `speak_windows.go` (its
 program on each system), the apps' Voice sections (the switch).
 

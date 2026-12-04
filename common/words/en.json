@@ -578,6 +578,7 @@
     "not_ready": "I couldn't get ready to hear you: {why}",
     "stopped_hearing": "I stopped hearing you: {why}",
     "cant_speak": "I can't speak in this computer's own voice: {why}",
+    "no_natural": "The natural voice stopped working, so I speak in the device's own voice.",
     "not_kept": "I heard you, but couldn't keep your voice for next time: {why}",
     "cant_play": "I couldn't play that recording: {why}"
   }
