@@ -524,7 +524,7 @@ func (h *hearing) naturalVoice(ctx context.Context) {
 		if why == nil {
 			why = &words.Word{Key: "voice.no_natural"}
 		}
-		h.tell("hearing", failed(why))
+		h.tell("hearing", map[string]any{"state": "failed", "why": why, "natural": true})
 	}
 }
 
