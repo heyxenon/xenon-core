@@ -563,7 +563,7 @@
     "taught": "xenon knows your voice now.",
     "wake_off": "Wakes to “Hey xenon” when it's on",
     "knows_you": "xenon knows your voice",
-    "not_taught": "Not yet. Until then, xenon answers anyone.",
+    "not_taught": "Not yet. Until then, “Hey xenon” and Talk ask you to teach it first.",
     "natural_about": "Sounds more human. Downloads 106 MB once.",
     "teach_quiet": "Each one starts listening by itself. Somewhere quiet helps.",
     "teach_private": "Your recordings aren't kept. What xenon learns of your voice stays on this device.",
