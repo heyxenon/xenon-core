@@ -19,6 +19,7 @@ the natural voice on a second `llama-server`. Nothing leaves the device.
 | [Speaking](#speaking) | The reply is spoken while it is still being written | `spoken.go`, `reply.go`, `speak.go` |
 | [Natural voice](#natural-voice) | A switch speaks replies in a natural voice; off, the device's own, and its memory is freed | `bind/voice.go`, `reply.go`, `internal/desktop/speak.go` |
 | [Cutting in](#cutting-in) | Talk over it to stop it; it doesn't hear itself | `turn.go`, `talk.go`, `reply.go` |
+| [Talking to another device](#talking-to-another-device) | With the chats answered on another device, it hears you and speaks to you, and your phone only plays | `talkto/`, `bind/voice.go` |
 | [In the background](#in-the-background) | The wake word and talking keep going behind Home or locked, where the device allows | the apps |
 
 ## How it fits together
@@ -430,6 +431,35 @@ ask), `reply.go` (what was heard, the echo), `bind/voice.go` (the `hearing` call
 `internal/desktop/listen_*.go` and `internal/echomic` (the desktops' echo cancelling), Android's
 `Echo.kt` and `cpp/echo.cpp`.
 
+## Talking to another device
+
+When your chats are answered by another of your devices, say your Mac, talking on a phone sends
+your voice to the Mac. The Mac hears you, answers, and speaks; its voice plays on the phone. The
+phone needs no models to hear, and the Mac does everything it does for its own mic: reading ahead, speaking while the
+reply is written, cutting in, the owner check. The apps change nothing: they play what Go hands them.
+
+```
+ phone mic ─ 40 ms frames ─▶ peer link ─▶ the Mac's pipeline, as if from its own mic
+ phone app ◀─ events, natural voice ◀──── (hearing, talk, speaking, hush, not_owner)
+```
+
+- **It starts** with the mic button, or "Hey xenon", which the phone still hears for itself, since the wake word is cheap.
+  A wake sends its phrase and what follows, so the Mac hears the whole breath.
+- **The Mac checks your voice** as taught on the phone, which the phone sends along: it is the phone's mic
+  the voice sounds through.
+- **The reply** comes back as events. The natural voice, if the Mac has it on, streams as sound; otherwise the
+  Mac sends text, and the phone says it in its own voice, as the OS voice can't stream.
+- **Cutting in** works as on one device: the phone's mic cancels the echo, as it plays the voice, and says how much it played;
+  the Mac hushes, stops writing, and tells the model what you missed. The Stop button hushes the Mac too.
+- **If it goes wrong** you get a word: the device can't be reached, is busy with its own person, was lost, or
+  stopped answering. The Mac tells the phone it is still there every `beatSeconds`.
+- **Raw sound crosses:** 64 KB/s up, 96 KB/s back. Fine on a tailnet; 16-bit halves it, and Opus is the step after.
+  Measured in one process with the real models, a 3.9 s ask is heard 0 to 0.1 s later through the link than on the Mac itself;
+  the wire adds the tailnet's latency and a frame.
+
+Files: `talkto/` (`wire.go` what crosses, `caller.go` the phone, `listener.go` the Mac), `bind/voice.go`
+(the phone's talk call and wake, the Mac's guest).
+
 ## In the background
 
 ```
@@ -485,6 +515,15 @@ xenon.jsonc's `voice`, read into `Config` (`config.go`).
 | `echoTailSeconds` | 0.35 | a room's echo of xenon's voice dies down within this after it stops |
 | `draftStartTokens` | 8 | a draft is taken only if llama-server can read it and write this many tokens of the reply within the turn's pause (`turnOverSeconds`): enough to start speaking |
 | `draftSliceSeconds` | 0.1 | a draft reads its prompt in slices this long, so a newer read, or the turn, waits at most this |
+
+`talkTo`, talking to another device:
+
+| Setting | Value | Why |
+|---|---|---|
+| `frameSeconds` | 0.04 | the sound crosses in pieces this long: short enough not to delay hearing, few enough for the link's queue |
+| `beatSeconds` | 2 | the listening device says it is still there this often, as a quiet one can't be told from a lost one |
+| `silentSeconds` | 6 | nothing from it for this long, three beats, is a device lost |
+| `playedSeconds` | 0.1 | how much of its voice was played is told back this often, which it needs to know when you have heard it all |
 
 `vad`, Silero VAD v5 as sherpa-onnx runs it:
 
@@ -562,6 +601,7 @@ long it may take to load, come from `thinking.local` (`thinking/local/README.md#
 | `spoken.go` | Speaking | The reply cut into pieces to speak |
 | `reply.go` | Speaking, natural voice, cutting in | Speak the reply in the device's own voice, or the natural voice while it is on and ready; hush; what was heard of it, and its echo |
 | `speak.go` | Speaking | Pocket's streamed `/tts` |
+| `talkto/` | Talking to another device | The sound to the device that hears, its events and voice back, and telling a lost one |
 | `config.go` | all | xenon.jsonc's `voice`: the models, how hearing hears, the wake word, the owner's voice, how soon a reply is spoken, the natural voice, cutting in |
 | `thinking/request.go` | Answering early | The exact request a turn would send the model on this device, made without sending it |
 | `bind/local.go` | Answering early | The model on this device to read into, while it answers this device's chats |
@@ -599,6 +639,11 @@ sherpa-onnx) are set. With the test sets they also check:
   words). Pocket on a real
 llama-server logs its first sound and speed, never played (`go test -tags real -run TestPocket` with
 `XENON_LLAMA`, the folder llama-server is in).
+
+- **Talking to another device** with two devices over a fake link: the sound arrives whole in frames, a hush and the end
+  cross, a played count from before a hush is dropped, the reply's events and voice reach the phone and not the Mac's own app,
+  and an unreachable, busy or lost device says so. `TestTalkToLatency` logs how soon a recording is heard on the Mac and through
+  a phone (`XENON_SPEECH`).
 
 On devices, speech goes in as files, so tests stay silent: Android's debug `HearFile` receiver; on a Mac or
 iPhone, the link `xenon://hear?talk=true` or `xenon://hear?path=Documents/hello.wav` in Debug and Test builds;
