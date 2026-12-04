@@ -41,3 +41,20 @@ func TestGet(t *testing.T) {
 		t.Fatal("the damaged .part was kept")
 	}
 }
+
+// A download that stops short leaves no .part: the next try writes the
+// file whole, so a cut one only takes the space.
+func TestGetCutShort(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		w.Write([]byte("half"))
+	}))
+	defer server.Close()
+	path := filepath.Join(t.TempDir(), "model.gguf")
+	if err := Get(t.Context(), server.URL, "", path, func(int64) {}); err == nil {
+		t.Fatal("a cut download ended without an error")
+	}
+	if _, err := os.Stat(path + ".part"); err == nil {
+		t.Fatal("the cut .part was kept")
+	}
+}

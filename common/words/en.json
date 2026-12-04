@@ -592,7 +592,7 @@
     "cant_hear": "xenon can't hear you through this microphone.",
     "cant_hear_through": "xenon can't hear you through {mic}.",
     "teach_first": "Teach xenon your voice first, so I answer only you.",
-    "not_ready": "I couldn't get ready to hear you: {why}",
+    "not_ready": "I couldn't get ready to hear you.",
     "stopped_hearing": "I stopped hearing you: {why}",
     "cant_speak": "I can't speak in this computer's own voice: {why}",
     "no_natural": "The natural voice stopped working, so I speak in the device's own voice.",

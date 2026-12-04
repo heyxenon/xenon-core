@@ -1,9 +1,12 @@
 package bind
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -168,5 +171,17 @@ func TestTeaching(t *testing.T) {
 	call(t, x, "hearing", `{"wake":true}`)
 	if body, _ := os.ReadFile(filepath.Join(dir, "owner.json")); string(body) != `{"phrase":[[1,0],[1,0],[1,0]],"sentence":[[0,1],[0,1]]}` {
 		t.Fatalf("owner.json holds %s", body)
+	}
+}
+
+// A hearing failure shows as a word without the error's paths: a full
+// disk as its word, any other as the plain one.
+func TestSaid(t *testing.T) {
+	full := &fs.PathError{Op: "write", Path: "/var/x/model.part", Err: syscall.ENOSPC}
+	if got := said(full, "voice.not_ready"); got.Key != "common.no_space" {
+		t.Errorf("a full disk was told as %v, want common.no_space", got)
+	}
+	if got := said(errors.New("boom at /var/x"), "voice.not_ready"); got.Key != "voice.not_ready" || len(got.Args) != 0 {
+		t.Errorf("another error was told as %v, want the plain voice.not_ready", got)
 	}
 }

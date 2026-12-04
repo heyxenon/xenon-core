@@ -41,14 +41,17 @@ func Open(path string) (*gorm.DB, error) {
 	return db, err
 }
 
-// full tells a full disk as a word the person can read, not SQLite's error
-// with the database's path, which goes to the log.
-func full(db *gorm.DB) {
-	if errors.Is(db.Error, sqlite3.FULL) || errors.Is(db.Error, syscall.ENOSPC) {
-		log.Printf("sqlite: %v", db.Error)
-		db.Error = &words.Word{Key: "common.no_space"}
+// Full tells a full disk as a word the person can read, not the error with
+// the path it wrote, which goes to the log; any other error stays as it is.
+func Full(err error) error {
+	if errors.Is(err, sqlite3.FULL) || errors.Is(err, syscall.ENOSPC) {
+		log.Printf("disk full: %v", err)
+		return &words.Word{Key: "common.no_space"}
 	}
+	return err
 }
+
+func full(db *gorm.DB) { db.Error = Full(db.Error) }
 
 // uri has no host, so a Windows path stays file:C:/… rather than file:/C:/….
 func uri(path string) string {

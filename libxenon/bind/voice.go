@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/heyxenon/xenon/libxenon/internal/sound"
+	"github.com/heyxenon/xenon/libxenon/internal/sqlite"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/thinking/local"
 	"github.com/heyxenon/xenon/libxenon/voice"
@@ -227,7 +228,7 @@ func (h *hearing) useMic() {
 	case wanted && h.micOff == nil:
 		off, cancels, err := mic.Listen(h.x.Hear)
 		if err != nil {
-			h.tell("hearing", failed(err))
+			h.tell("hearing", failed(said(err, "voice.not_ready")))
 			return
 		}
 		h.micOff, h.micCancels = off, cancels
@@ -452,7 +453,7 @@ func (h *hearing) open() {
 		defer h.mu.Unlock()
 		h.opening, h.failed, h.ears = false, err != nil, ears
 		if err != nil {
-			h.tell("hearing", failed(err))
+			h.tell("hearing", failed(said(err, "voice.not_ready")))
 			return
 		}
 		h.tell("hearing", map[string]string{"state": "ready"})
@@ -519,7 +520,11 @@ func (h *hearing) naturalVoice(ctx context.Context) {
 	}
 	if ctx.Err() == nil {
 		log.Printf("voice: the natural voice stopped: %v", err)
-		h.tell("hearing", failed(&words.Word{Key: "voice.no_natural"}))
+		why := noSpace(err)
+		if why == nil {
+			why = &words.Word{Key: "voice.no_natural"}
+		}
+		h.tell("hearing", failed(why))
 	}
 }
 
@@ -534,12 +539,28 @@ func (h *hearing) startVoice(ctx context.Context) (*local.Server, error) {
 	return local.StartVoice(ctx, files, h.x.voice.NaturalVoice.Voice, local.Settings{Folder: h.x.libs, Dir: h.x.dir, Config: h.x.thinking.Local})
 }
 
-// failed is the event "hearing" for err, as a word the app can show.
-func failed(err error) map[string]any {
+// noSpace is the word for a full disk if err is one, else nil.
+func noSpace(err error) *words.Word {
 	var why *words.Word
-	if !errors.As(err, &why) {
-		why = &words.Word{Key: "voice.not_ready", Args: words.Args{"why": err.Error()}}
+	if errors.As(sqlite.Full(err), &why) && why.Key == "common.no_space" {
+		return why
 	}
+	return nil
+}
+
+// said is err as a word the app can show: its own word, a full disk, or the
+// plain word key; the error itself, which can hold paths, goes to the log.
+func said(err error, key string) *words.Word {
+	var why *words.Word
+	if why = noSpace(err); why != nil || errors.As(err, &why) {
+		return why
+	}
+	log.Printf("voice: %s: %v", key, err)
+	return &words.Word{Key: key}
+}
+
+// failed is the event "hearing" for why.
+func failed(why *words.Word) map[string]any {
 	return map[string]any{"state": "failed", "why": why}
 }
 
@@ -619,7 +640,7 @@ func (h *hearing) wokeRemote(device, chat string, ears *voice.Ears, hd voice.Hea
 		chat = rand.Text() // named here, so the event "woke" can name it
 	}
 	if err := h.talkTo(device, chat, true, true); err != nil {
-		h.tell("hearing", failed(err))
+		h.tell("hearing", failed(said(err, "voice.not_ready")))
 		return
 	}
 	h.x.send("woke", map[string]string{"chat": chat})
@@ -628,7 +649,7 @@ func (h *hearing) wokeRemote(device, chat string, ears *voice.Ears, hd voice.Hea
 
 // talkFailed tells the app that its talk with another device ended by itself, and why.
 func (h *hearing) talkFailed(chat string, why error) {
-	h.x.send("hearing", failed(why))
+	h.x.send("hearing", failed(said(why, "voice.not_ready")))
 	h.x.send("talk", map[string]any{"chat": chat, "on": false})
 	h.useMic()
 }
