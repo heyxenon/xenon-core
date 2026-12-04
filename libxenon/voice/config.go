@@ -32,11 +32,22 @@ type Config struct {
 	DraftStartTokens  int     `json:"draftStartTokens"`
 	DraftSliceSeconds float64 `json:"draftSliceSeconds"`
 
+	TalkTo TalkToConfig `json:"talkTo"`
+
 	VAD          VADConfig          `json:"vad"`
 	SpeechToText STTConfig          `json:"speechToText"`
 	Wake         WakeConfig         `json:"wake"`
 	Owner        OwnerConfig        `json:"owner"`
 	NaturalVoice NaturalVoiceConfig `json:"naturalVoice"`
+}
+
+// TalkToConfig is talking to another device: how the sound crosses to it
+// and how each end tells the other is gone.
+type TalkToConfig struct {
+	FrameSeconds  float64 `json:"frameSeconds"`
+	BeatSeconds   float64 `json:"beatSeconds"`
+	SilentSeconds float64 `json:"silentSeconds"`
+	PlayedSeconds float64 `json:"playedSeconds"`
 }
 
 // VADConfig is voice detection: Silero VAD.

@@ -73,6 +73,13 @@
     "echoTailSeconds": 0.35, // xenon's echo may be heard this long after its voice stops
     "draftStartTokens": 8, // a draft is taken only if this much of the reply is written before the turn is asked
     "draftSliceSeconds": 0.1, // a draft reads in slices this long, the most a newer request waits
+    // Talking to another device: the mic's sound goes to it, and its voice comes back.
+    "talkTo": {
+      "frameSeconds": 0.04, // the mic's sound crosses in pieces this long
+      "beatSeconds": 2, // the device that hears says it is still there this often
+      "silentSeconds": 6, // nothing heard from it for this long is a device lost
+      "playedSeconds": 0.1, // how much of its voice was played is told back this often
+    },
     // Silero VAD tells speech from quiet.
     "vad": {
       "threads": 1,

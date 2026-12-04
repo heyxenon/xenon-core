@@ -598,6 +598,10 @@
     "no_natural": "The natural voice stopped working, so I speak in the device's own voice.",
     "not_kept": "I heard you, but couldn't keep your voice for next time: {why}",
     "cant_play": "I couldn't play that recording: {why}",
-    "using_mic": "Using {mic}"
+    "using_mic": "Using {mic}",
+    "peer_unreachable": "I can't reach {device}.",
+    "peer_busy": "{device} is listening to someone else.",
+    "peer_lost": "I lost {device} while we were talking.",
+    "peer_silent": "{device} stopped answering."
   }
 }

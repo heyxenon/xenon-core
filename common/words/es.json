@@ -538,6 +538,10 @@
     "no_natural": "La voz natural dejó de funcionar, así que hablo con la voz del dispositivo.",
     "not_kept": "Te oí, pero no pude guardar tu voz para la próxima vez: {why}",
     "cant_play": "No pude reproducir esa grabación: {why}",
-    "using_mic": "Usando {mic}"
+    "using_mic": "Usando {mic}",
+    "peer_unreachable": "No puedo comunicarme con {device}.",
+    "peer_busy": "{device} está escuchando a otra persona.",
+    "peer_lost": "Perdí la conexión con {device} mientras hablábamos.",
+    "peer_silent": "{device} dejó de responder."
   }
 }
