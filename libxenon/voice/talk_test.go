@@ -128,7 +128,8 @@ func TestTalkStops(t *testing.T) {
 
 // The reply is spoken in the device voice as it is written, without its
 // thoughts or markdown: first sentence by sentence while hearing waits, and
-// a mic that doesn't cancel echo hears again once the person has heard it all.
+// a mic that doesn't cancel echo hears again once the person has heard it
+// all, and the app is told xenon speaks until then.
 func TestTalkSpeaks(t *testing.T) {
 	a := &app{}
 	talk := newTalk(a)
@@ -151,9 +152,13 @@ func TestTalkSpeaks(t *testing.T) {
 	if !talk.Tick(false) {
 		t.Fatal("talk doesn't listen once the reply was heard")
 	}
+	if told := a.told("speaking"); strings.Join(told, " ") != `{"on":true} {"on":false}` {
+		t.Fatalf("told speaking %q, want on, then off once all was heard", told)
+	}
 }
 
-// Hushed, the rest of the reply isn't spoken, and talk listens at once.
+// Hushed, the rest of the reply isn't spoken, and talk listens, and stops
+// speaking, at once.
 func TestTalkHushes(t *testing.T) {
 	a := &app{}
 	talk := newTalk(a)
@@ -165,6 +170,9 @@ func TestTalkHushes(t *testing.T) {
 	talk.Told("turn", []byte(`{"chat":"c1","state":"done"}`))
 	if spoken := a.told("speak"); len(spoken) != 1 || !talk.Tick(false) {
 		t.Fatalf("spoke %q, and listens: %v", spoken, talk.Tick(false))
+	}
+	if told := a.told("speaking"); strings.Join(told, " ") != `{"on":true} {"on":false}` {
+		t.Fatalf("told speaking %q, want on, then off at the hush", told)
 	}
 }
 

@@ -73,7 +73,7 @@ The apps own the mic, the speaker and the screen. Go owns every decision.
 |---|---|
 | `hearing` | `wake`: listen for "Hey xenon"; `chat`: the chat on screen, which a wake talks in; `cancelsEcho: true`: the app's mic cancels the echo of xenon's voice; `anyone: true`: answer anyone's voice, not only the owner's; `natural: true`: speak in the natural voice. Told again each time the mic opens, which starts the wake word over |
 | `teach` | `on: true`: teach xenon the owner's voice, from the start; `on: false` stops. Answers `phrases`, `sentences` and `of` (all of them), for the app's steps |
-| `talk` | The mic button: talk in this chat, or stop |
+| `talk` | The mic button: talk in this chat, or stop; refused, like `wake`, until the owner's voice is taught, unless `anyone` |
 | `stop` | The chat's Stop button also hushes xenon |
 | `hear_file` | Hear a `.wav` or `.f32` as if from the mic, at its pace |
 | `Hear(pcm)` | The mic's sound |
@@ -81,14 +81,16 @@ The apps own the mic, the speaker and the screen. Go owns every decision.
 
 | To the app | |
 |---|---|
-| `hearing` | `getting_ready` (n%), `ready` or `failed` {why}; also `failed` on a desktop that can't speak in its own voice |
+| `hearing` | `getting_ready` (n%), `ready` or `failed` {why}, for hearing and then the natural voice; also `failed` on a desktop that can't speak in its own voice |
 | `woke` | "Hey xenon" was heard: talk is on in `chat` |
 | `not_owner` | A wake or a turn wasn't the owner's voice, `score` this alike, and was dropped |
 | `taught` | Teaching kept a take: `takes` of `of`; `read`, the sentence to read out next; `why` it couldn't be kept |
+| `owner` | Whether the owner's voice is `taught`, and `takes` of `of` kept: after each `hearing` call, a `teach` from the start, and each take |
 | `heard` | The words so far |
 | `talk` | Talk is on or off in a chat |
 | `Speech(pcm)` | The natural voice's sound, 24 kHz, in order with the events |
 | `speak`, `hush` | Speak with the device's own voice; stop speaking |
+| `speaking` | `on`: xenon speaks, in either voice, until the person has heard it all or it is hushed; `off` |
 
 ## Lifecycle
 
@@ -213,10 +215,11 @@ it wakes, and strictly on the whole turn before anything is asked.
 - **Teaching** is the `teach` call; `on: true` starts over. The wake word hears "Hey xenon" three times,
   then you read out two sentences, each a line of at least 2 s; `taught` says `takes` of `of` after each,
   and `read`, the sentence to read next. The takes are kept in `owner.json`, as
-  `{"phrase":[...],"sentence":[...]}`; one that can't be kept says why (`not_kept`).
-- **The wake waits for teaching:** with the check on and nobody taught, `hearing` refuses `wake` with
-  "Teach xenon your voice first", and the apps start teaching right there; once it is done, they turn the
-  wake on again.
+  `{"phrase":[...],"sentence":[...]}`; one that can't be kept says why (`not_kept`). `owner` tells the
+  apps whether it is taught, so they keep no copy of their own.
+- **The wake and talk wait for teaching:** with the check on and nobody taught, `hearing` refuses `wake`,
+  and `talk` refuses `on`, with "Teach xenon your voice first", and the apps start teaching right there;
+  once it is done, they turn the wake on again.
 - **A voiceprint** is WeSpeaker ResNet34's summary of how a voice sounds. **Alike** is the cosine to the
   closest taught print, or to their average (each counted the same however loud or long), whichever is
   closer.
@@ -225,10 +228,10 @@ it wakes, and strictly on the whole turn before anything is asked.
   1.7%); other people pass the wake about 40% of the time (39.6%) and the ask about 2% (2.2%).
 - **Every turn is checked,** whether a wake or the mic button started talk: its sound from the wake
   phrase on, without the lines that were xenon's own voice heard back. One that isn't yours is dropped,
-  and `not_owner` says how alike it was. "Stop" is never checked.
+  and `not_owner` says how alike it was, as does the log, for wakes too. "Stop" is never checked.
 - **The wake checker is laxer with the check on:** 1.5 instead of thresholds.json's 2.25, as the owner
   check turns other voices away.
-- **Nobody taught, or `anyone`,** answers everyone.
+- **`anyone`** answers everyone.
 
 Files: `owner.go` (your voice as taught, teaching it, the two checks), `ears.go` (voiceprints, the
 phrase's sound), `sherpa.go` (WeSpeaker), `talk.go` (the turn's sound, checked before it is asked),
@@ -317,7 +320,8 @@ request), `bind/local.go` (the model on this device, while it answers this devic
   speech-dispatcher, Windows' speech synthesizer); with the natural voice on, until Pocket is ready, and
   if it stops or fails. The switch to Pocket waits until you have heard all the device voice said, so it
   never cuts it off.
-- **`Played` says how much you have heard;** xenon is speaking until you have heard it all.
+- **`Played` says how much you have heard;** xenon is speaking until you have heard it all. `speaking`
+  tells the app when that starts and ends, so it can show it, and that you can cut in.
 - **Hushed** by cutting in, "stop" said out loud, the Stop button, or turning talk off: what is said
   stops at once, and the rest of the reply isn't spoken.
 - **Windows and Linux:** Go speaks for their apps: Pocket on their speaker, and `speak` in the
@@ -334,9 +338,9 @@ Voice section, speaks them in Pocket TTS instead. The app remembers it and sends
 
 ```
  hearing{natural:true} ─▶ hearing ready? ─▶ download Pocket if missing ─▶ its llama-server on voice.sock
-                            │ not yet:                                    ─▶ say "Hi." ─▶ talk speaks with it
+                            │ not yet:       ("getting_ready" n%)         ─▶ "ready", say "Hi." ─▶ talk speaks with it
                             ▼ starts at "ready"
- meanwhile, or if Pocket fails or ends: the device's own voice ("speak")
+ meanwhile, or if Pocket fails or ends: the device's own voice ("speak"); fails or ends: "failed" {why}
 
  hearing{natural:false} ─▶ the download or start stopped, or llama-server closed, its memory freed
                         ─▶ talk speaks in the device's own voice again
@@ -346,6 +350,9 @@ Voice section, speaks them in Pocket TTS instead. The app remembers it and sends
 - **Starts once hearing is ready,** so a device that never talks never downloads it, and is warmed up
   with "Hi.", so its first reply has no extra delay. Turned on again, it waits for the `llama-server`
   before to end, as both listen on `voice.sock`.
+- **If Pocket fails** to download or start, or its `llama-server` ends by itself, `hearing` says
+  `failed` with "The natural voice stopped working", and why goes to the log. Turning the switch off
+  and on tries again.
 - **The iPhone** shows no switch, and Go never starts Pocket there: it speaks in its own voice for now.
 - **The desktops' own voice:** Go says `speak` through `spd-say --wait` (speech-dispatcher) on Linux and
   Windows' speech synthesizer (System.Speech, through PowerShell, no window) on Windows, a piece at a
@@ -355,7 +362,7 @@ Voice section, speaks them in Pocket TTS instead. The app remembers it and sends
   `hearing` says `failed` with "I can't speak in this computer's own voice"; its pieces count as heard,
   so talk doesn't wait for them.
 
-Files: `bind/voice.go` (`natural`, starting and stopping Pocket, `cant_speak`), `reply.go` (`SetVoice`),
+Files: `bind/voice.go` (`natural`, starting and stopping Pocket, `cant_speak`, `no_natural`), `reply.go` (`SetVoice`),
 `internal/desktop/speak.go` (the desktops' own voice), `speak_other.go`, `speak_windows.go` (its
 program on each system), the apps' Voice sections (the switch).
 
@@ -463,6 +470,7 @@ xenon.jsonc's `voice`, read into `Config` (`config.go`).
 | `threads` | 2 | the threads it reads a line with; on the Mac a line takes under a tenth of its length |
 | `quietPeak` | 0.2 | -14 dBFS: speech whose loudest sample is quieter is brought up to it, as Moonshine says the same words over and over on quiet speech |
 | `padSeconds` | 0.25 | quiet added after each line, as sound that stops mid-word sets it repeating too |
+| `loopRatio` | 2.4 | a line whose text compresses more than this, Whisper's test, is Moonshine looping on noise ("the website of the website of …") and is dropped; sherpa-onnx caps a line only at 15 tokens a second, room for dozens of loops, and a line said once compresses under 1.5 |
 
 `wake`, the wake word, xenon-wake on ONNX Runtime:
 

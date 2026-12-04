@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -93,6 +94,7 @@ func voiceCall(name string, h *hearing) func(args string) (string, error) {
 			h.mu.Lock()
 			if h.teaching = a.On; a.On {
 				h.owner = voice.NewOwner(h.x.voice.Owner)
+				h.tellOwner()
 			}
 			h.mu.Unlock()
 			h.ready()
@@ -104,6 +106,12 @@ func voiceCall(name string, h *hearing) func(args string) (string, error) {
 			Chat string
 			On   bool
 		}) error {
+			h.mu.Lock()
+			refused := a.On && !h.anyone && !h.owner.Taught()
+			h.mu.Unlock()
+			if refused {
+				return &words.Word{Key: "voice.teach_first"}
+			}
 			h.talk.Set(a.Chat, a.On)
 			h.mu.Lock()
 			h.fresh = true
@@ -131,6 +139,7 @@ func (h *hearing) set(a hearingCall) error {
 	h.wake, h.chat, h.cancelsEcho, h.anyone, h.wakeAgain = a.Wake && !refused, a.Chat, a.CancelsEcho, a.Anyone, true
 	h.natural = a.Natural
 	h.useVoice()
+	h.tellOwner()
 	h.mu.Unlock()
 	h.ready()
 	if refused {
@@ -268,7 +277,7 @@ func (h *hearing) woke(ears *voice.Ears, hd voice.Heard) {
 	}
 	if checks {
 		if owns, alike := owner.Woke(ears.Voice(hd.Woke)); !owns {
-			h.x.send("not_owner", map[string]float32{"score": alike})
+			h.notOwner("wake", alike)
 			return
 		}
 	}
@@ -299,9 +308,16 @@ func (h *hearing) owns(sound []float32) bool {
 	}
 	owns, alike := owner.Asked(ears.Voice(sound))
 	if !owns {
-		h.x.send("not_owner", map[string]float32{"score": alike})
+		h.notOwner("turn", alike)
 	}
 	return owns
+}
+
+// notOwner tells the app, and the log, that a wake or a turn wasn't the
+// owner's voice, and how alike it was.
+func (h *hearing) notOwner(what string, alike float32) {
+	log.Printf("voice: a %s not in the owner's voice, %.2f alike", what, alike)
+	h.x.send("not_owner", map[string]float32{"score": alike})
 }
 
 // teachTake keeps a take of the owner's voice, a "Hey xenon" or a sentence
@@ -315,6 +331,7 @@ func (h *hearing) teachTake(take []float32, sentence bool) {
 	}
 	o, c := h.owner, h.x.voice.Owner
 	body, err := json.Marshal(o)
+	h.tellOwner()
 	h.mu.Unlock()
 	taught := map[string]any{"takes": len(o.Phrase) + len(o.Sentence), "of": c.Phrases + c.Sentences}
 	if n := o.Reading(); n > 0 {
@@ -327,6 +344,13 @@ func (h *hearing) teachTake(take []float32, sentence bool) {
 		taught["why"] = &words.Word{Key: "voice.not_kept", Args: words.Args{"why": err.Error()}}
 	}
 	h.x.send("taught", taught)
+}
+
+// tellOwner tells the app whether the owner's voice is taught, and how
+// many takes of it are kept. h.mu is held.
+func (h *hearing) tellOwner() {
+	o, c := h.owner, h.x.voice.Owner
+	h.x.send("owner", map[string]any{"taught": o.Taught(), "takes": len(o.Phrase) + len(o.Sentence), "of": c.Phrases + c.Sentences})
 }
 
 // open gets hearing ready in the background, downloading it the first
@@ -362,13 +386,16 @@ func (h *hearing) open() {
 
 func (h *hearing) openEars() (*voice.Ears, error) {
 	lowEnd := h.x.voice.LowEnd()
-	err := voice.Get(h.x.ctx, h.x.dir, h.x.voice.Hearing(lowEnd), func(percent int) {
-		h.x.send("hearing", map[string]any{"state": "getting_ready", "percent": percent})
-	})
-	if err != nil {
+	if err := voice.Get(h.x.ctx, h.x.dir, h.x.voice.Hearing(lowEnd), h.gettingReady); err != nil {
 		return nil, err
 	}
 	return voice.OpenEars(h.x.voice, h.x.dir, h.x.libs, lowEnd)
+}
+
+// gettingReady tells the app how far a download of hearing or the natural
+// voice is.
+func (h *hearing) gettingReady(percent int) {
+	h.x.send("hearing", map[string]any{"state": "getting_ready", "percent": percent})
 }
 
 // useVoice starts the natural voice while it is on and hearing is ready,
@@ -396,23 +423,34 @@ func (h *hearing) useVoice() {
 
 // naturalVoice downloads Pocket TTS, runs it on a llama-server of its own
 // until ctx ends, and has talk speak with it; the device voice speaks until
-// then, and again once it ends.
+// then, and again once it ends. If it doesn't start, or ends by itself, the
+// app is told the device voice speaks instead.
 func (h *hearing) naturalVoice(ctx context.Context) {
-	c := h.x.voice.NaturalVoice
-	parts := c.Model.Parts()
-	if err := voice.Get(ctx, h.x.dir, parts, func(int) {}); err != nil {
-		return
+	server, err := h.startVoice(ctx)
+	if err == nil {
+		h.x.send("hearing", map[string]string{"state": "ready"}) // after a download's progress
+		// A first request costs 70-150 ms more, so it is made now.
+		voice.Say(ctx, server.Client(), "Hi.", func([]byte) {})
+		h.talk.SetVoice(server.Client())
+		<-server.Ended
+		h.talk.SetVoice(nil)
+		err = server.Why()
+	}
+	if ctx.Err() == nil {
+		log.Printf("voice: the natural voice stopped: %v", err)
+		h.x.send("hearing", failed(&words.Word{Key: "voice.no_natural"}))
+	}
+}
+
+// startVoice downloads Pocket TTS, telling the app how far along it is,
+// and starts its llama-server.
+func (h *hearing) startVoice(ctx context.Context) (*local.Server, error) {
+	parts := h.x.voice.NaturalVoice.Model.Parts()
+	if err := voice.Get(ctx, h.x.dir, parts, h.gettingReady); err != nil {
+		return nil, err
 	}
 	files := local.Files{Model: parts[0].Path(h.x.dir), Picture: parts[1].Path(h.x.dir)}
-	server, err := local.StartVoice(ctx, files, c.Voice, local.Settings{Folder: h.x.libs, Dir: h.x.dir, Config: h.x.thinking.Local})
-	if err != nil {
-		return
-	}
-	// A first request costs 70-150 ms more, so it is made now.
-	voice.Say(ctx, server.Client(), "Hi.", func([]byte) {})
-	h.talk.SetVoice(server.Client())
-	<-server.Ended
-	h.talk.SetVoice(nil)
+	return local.StartVoice(ctx, files, h.x.voice.NaturalVoice.Voice, local.Settings{Folder: h.x.libs, Dir: h.x.dir, Config: h.x.thinking.Local})
 }
 
 // failed is the event "hearing" for err, as a word the app can show.

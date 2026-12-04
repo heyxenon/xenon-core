@@ -21,7 +21,7 @@ import (
 type Talk struct {
 	Ask    func(chat, text string) error // asks text in chat, as the composer's send does
 	Stop   func(chat string)             // stops chat's turn, as its Stop button does
-	Tell   func(topic string, v any)     // tells the app "talk", "speak" and "hush"
+	Tell   func(topic string, v any)     // tells the app "talk", "speak", "hush" and "speaking"
 	Speech func(pcm []byte)              // plays the natural voice's sound, in order with "speak" and "hush"
 	Played func() int64                  // what the app played since the last "hush": samples of Speech, characters of "speak"
 	Behind func() bool                   // sound has come that hearing hasn't heard yet
@@ -44,6 +44,7 @@ type Talk struct {
 	missed    string      // what the person didn't hear of what was said, told with their next ask
 	said      []said      // pieces handed to the app since the last "hush"
 	quietFrom time.Time   // when xenon's voice, and its echo, end or ended
+	spoke     bool        // the app was told "speaking" on
 
 	ahead   *Ahead // the model the turn is read into
 	reading bool   // readAhead runs

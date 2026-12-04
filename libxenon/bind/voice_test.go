@@ -18,6 +18,7 @@ func TestTalkAsksAndSpeaks(t *testing.T) {
 	call(t, x, "start_model", "{}")
 	becomes(t, app, "")
 	calls(t, dir, "chat", "save")
+	call(t, x, "hearing", `{"anyone":true}`)
 	call(t, x, "talk", `{"chat":"c1","on":true}`)
 	x.hearing.talk.Heard(voice.Heard{Words: "what's the weather", Done: true})
 	select {
@@ -34,13 +35,14 @@ func TestTalkAsksAndSpeaks(t *testing.T) {
 }
 
 // A recording that isn't there says so; with the owner check on, the wake
-// word waits for the owner's voice to be taught; and the app tells hearing
+// word and talk wait for the owner's voice to be taught; and the app tells hearing
 // whether the wake word is on, the chat on screen, whether its mic cancels
 // echo, and whether anyone's voice is answered.
 func TestHearingCalls(t *testing.T) {
 	x, _, _ := onThisDevice(t)
 	failsWith(t, x, "hear_file", `{"path":"nowhere.wav"}`, "voice.cant_play")
 	failsWith(t, x, "hearing", `{"wake":true}`, "voice.teach_first")
+	failsWith(t, x, "talk", `{"chat":"c1","on":true}`, "voice.teach_first")
 	if x.hearing.natural {
 		t.Fatal("xenon speaks in the natural voice before the app turns it on")
 	}
@@ -64,6 +66,7 @@ func TestNaturalVoiceOption(t *testing.T) {
 	h.mu.Lock()
 	h.ears = &voice.Ears{} // hearing is ready
 	h.mu.Unlock()
+	call(t, x, "hearing", `{"anyone":true}`)
 	call(t, x, "talk", `{"chat":"c1","on":true}`)
 	if said := says(t, x, app); said != "speak" {
 		t.Fatalf("a reply was said with %s by default, want the device voice", said)
@@ -88,6 +91,28 @@ func TestNaturalVoiceOption(t *testing.T) {
 	}
 	if said := says(t, x, app); said != "speak" {
 		t.Fatalf("a reply was said with %s once the natural voice was off, want the device voice", said)
+	}
+}
+
+// A natural voice that doesn't start tells the app, which speaks in the
+// device voice instead.
+func TestNaturalVoiceFails(t *testing.T) {
+	x, app, _ := onThisDevice(t)
+	os.RemoveAll(x.libs) // no llama-server
+	h := x.hearing
+	h.mu.Lock()
+	h.ears = &voice.Ears{} // hearing is ready
+	h.mu.Unlock()
+	call(t, x, "hearing", `{"anyone":true,"natural":true}`)
+	for {
+		select {
+		case body := <-app.hearing:
+			if strings.Contains(body, "voice.no_natural") {
+				return
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("the app wasn't told the natural voice failed")
+		}
 	}
 }
 

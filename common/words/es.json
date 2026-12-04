@@ -534,6 +534,7 @@
     "not_ready": "No pude prepararme para oírte: {why}",
     "stopped_hearing": "Dejé de oírte: {why}",
     "cant_speak": "No puedo hablar con la voz de este ordenador: {why}",
+    "no_natural": "La voz natural dejó de funcionar, así que hablo con la voz del dispositivo.",
     "not_kept": "Te oí, pero no pude guardar tu voz para la próxima vez: {why}",
     "cant_play": "No pude reproducir esa grabación: {why}",
     "using_mic": "Usando {mic}"
