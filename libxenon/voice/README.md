@@ -18,6 +18,7 @@ the natural voice on a second `llama-server`. Nothing leaves the device.
 | [Answering early](#answering-early) | With the model on this device, the reply starts as soon as you stop | `ahead.go`, `talk.go`, `thinking/request.go` |
 | [Speaking](#speaking) | The reply is spoken while it is still being written, in a natural voice | `spoken.go`, `reply.go`, `speak.go` |
 | [Cutting in](#cutting-in) | Talk over it to stop it; it doesn't hear itself | `turn.go`, `talk.go`, `reply.go` |
+| [In the background](#in-the-background) | The wake word and talking keep going behind Home or locked, where the device allows | the apps |
 
 ## How it fits together
 
@@ -349,6 +350,32 @@ hushing), `speak.go` (Pocket's streamed `/tts`), `internal/desktop/audio.go` (th
 
 Files: `turn.go` (own words, cut-in, what was missed), `talk.go` (cut-in, the missed told with the next
 ask), `reply.go` (what was heard, the echo), `bind/voice.go` (the `hearing` call).
+
+## In the background
+
+```
+ Android, behind Home or locked:
+   wake on ─▶ xenon's foreground service takes the mic type ─▶ notice: "Listening for 'Hey xenon'"
+                │ Android refuses it (restarted from the background)      tap: talk   Stop listening
+                ▼
+              notice: "Tap to listen for 'Hey xenon' again" ─▶ xenon in front ─▶ listening again
+
+ iPhone: Home ─▶ the wake word stops; talking goes on.   "Hey Siri, talk to xenon" ─▶ xenon opens talking
+```
+
+| Device | Wake word | Talk |
+|---|---|---|
+| Android | Behind Home and when locked. The mic is held by xenon's foreground service, with the microphone type, and its notice says how xenon listens ("Listening for 'Hey xenon'", "Listening…", "Speaking"): a tap talks, Stop listening stops it all. After a restart Android won't give the mic from the background, so the notice says "Tap to listen for 'Hey xenon' again", and xenon listens once it is in front. | Same service. |
+| iPhone | Only while xenon is open: iOS doesn't let an app start the mic from the background. | Keeps going behind Home (the audio background mode). "Talk to xenon" in Siri, Shortcuts and the Action button opens xenon talking. |
+| Mac | While the switch is on, with App Nap held off while the mic is open. | Yes |
+| Windows, Linux | While the switch is on: Go opens the mic itself, whatever is on screen. | Yes |
+
+Nothing here is in Go: hearing is the same wherever the app is.
+
+Files: `android/app/.../voice/VoiceService.kt` (the mic in the foreground service, the notice),
+`android/shared/.../Running.kt` (the service's types and notice), `MainActivity.kt` (listening again in
+front, the notice's tap), `apple/Phone/TalkIntent.swift` (Siri and Shortcuts), `apple/Shared/Voice/Voice.swift`
+(App Nap, "Talk to xenon").
 
 ---
 
