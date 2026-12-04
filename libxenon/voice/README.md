@@ -85,6 +85,7 @@ The apps own the mic, the speaker and the screen. Go owns every decision.
 | `woke` | "Hey xenon" was heard: talk is on in `chat` |
 | `not_owner` | A wake or a turn wasn't the owner's voice, `score` this alike, and was dropped |
 | `taught` | Teaching kept a take: `takes` of `of`; `read`, the sentence to read out next; `why` it couldn't be kept |
+| `owner` | Whether the owner's voice is `taught`, and `takes` of `of` kept: after each `hearing` call, a `teach` from the start, and each take |
 | `heard` | The words so far |
 | `talk` | Talk is on or off in a chat |
 | `Speech(pcm)` | The natural voice's sound, 24 kHz, in order with the events |
@@ -213,7 +214,8 @@ it wakes, and strictly on the whole turn before anything is asked.
 - **Teaching** is the `teach` call; `on: true` starts over. The wake word hears "Hey xenon" three times,
   then you read out two sentences, each a line of at least 2 s; `taught` says `takes` of `of` after each,
   and `read`, the sentence to read next. The takes are kept in `owner.json`, as
-  `{"phrase":[...],"sentence":[...]}`; one that can't be kept says why (`not_kept`).
+  `{"phrase":[...],"sentence":[...]}`; one that can't be kept says why (`not_kept`). `owner` tells the
+  apps whether it is taught, so they keep no copy of their own.
 - **The wake and talk wait for teaching:** with the check on and nobody taught, `hearing` refuses `wake`,
   and `talk` refuses `on`, with "Teach xenon your voice first", and the apps start teaching right there;
   once it is done, they turn the wake on again.

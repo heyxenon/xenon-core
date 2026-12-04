@@ -94,6 +94,7 @@ func voiceCall(name string, h *hearing) func(args string) (string, error) {
 			h.mu.Lock()
 			if h.teaching = a.On; a.On {
 				h.owner = voice.NewOwner(h.x.voice.Owner)
+				h.tellOwner()
 			}
 			h.mu.Unlock()
 			h.ready()
@@ -137,6 +138,7 @@ func (h *hearing) set(a hearingCall) error {
 	h.wake, h.chat, h.cancelsEcho, h.anyone, h.wakeAgain = a.Wake && !refused, a.Chat, a.CancelsEcho, a.Anyone, true
 	h.natural = a.Natural
 	h.useVoice()
+	h.tellOwner()
 	h.mu.Unlock()
 	h.ready()
 	if refused {
@@ -321,6 +323,7 @@ func (h *hearing) teachTake(take []float32, sentence bool) {
 	}
 	o, c := h.owner, h.x.voice.Owner
 	body, err := json.Marshal(o)
+	h.tellOwner()
 	h.mu.Unlock()
 	taught := map[string]any{"takes": len(o.Phrase) + len(o.Sentence), "of": c.Phrases + c.Sentences}
 	if n := o.Reading(); n > 0 {
@@ -333,6 +336,13 @@ func (h *hearing) teachTake(take []float32, sentence bool) {
 		taught["why"] = &words.Word{Key: "voice.not_kept", Args: words.Args{"why": err.Error()}}
 	}
 	h.x.send("taught", taught)
+}
+
+// tellOwner tells the app whether the owner's voice is taught, and how
+// many takes of it are kept. h.mu is held.
+func (h *hearing) tellOwner() {
+	o, c := h.owner, h.x.voice.Owner
+	h.x.send("owner", map[string]any{"taught": o.Taught(), "takes": len(o.Phrase) + len(o.Sentence), "of": c.Phrases + c.Sentences})
 }
 
 // open gets hearing ready in the background, downloading it the first
