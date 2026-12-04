@@ -179,6 +179,7 @@ func Get(ctx context.Context, url, sum, path string, read func(int64)) error {
 		err = &words.Word{Key: "model.damaged", Args: words.Args{"file": filepath.Base(path)}}
 	}
 	if err != nil {
+		os.Remove(path + ".part") // a retry writes it whole again, so a cut one only takes the space
 		return err
 	}
 	return os.Rename(path+".part", path)
