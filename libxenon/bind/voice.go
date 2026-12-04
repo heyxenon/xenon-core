@@ -39,8 +39,9 @@ type hearing struct {
 	wake        bool   // the wake word is on
 	chat        string // the chat on screen, which a wake talks in; "" starts one
 	playing     bool   // hear_file plays a recording: the mic's sound is not heard
-	cancelsEcho bool   // the app's mic cancels the echo of xenon's voice; Go's own, on desktops, doesn't
+	cancelsEcho bool   // the app's mic cancels the echo of xenon's voice
 	micOff      func() // closes the mic Go opened itself, on desktops
+	micCancels  bool   // and that mic cancels the echo of xenon's voice
 
 	anyone   bool // the owner check is off
 	teaching bool
@@ -161,7 +162,7 @@ func (h *hearing) ready() {
 // the Host opens it for Go: the desktops, whose apps have no sound code.
 func (h *hearing) useMic() {
 	mic, ok := h.x.host.(interface {
-		Listen(hear func(pcm []byte)) (stop func(), err error)
+		Listen(hear func(pcm []byte)) (stop func(), cancelsEcho bool, err error)
 	})
 	if !ok {
 		return
@@ -170,12 +171,12 @@ func (h *hearing) useMic() {
 	defer h.mu.Unlock()
 	switch wanted := h.wake || h.teaching || h.talk.On() != ""; {
 	case wanted && h.micOff == nil:
-		off, err := mic.Listen(h.x.Hear)
+		off, cancels, err := mic.Listen(h.x.Hear)
 		if err != nil {
 			h.x.send("hearing", failed(err))
 			return
 		}
-		h.micOff = off
+		h.micOff, h.micCancels = off, cancels
 	case !wanted && h.micOff != nil:
 		h.micOff()
 		h.micOff = nil
@@ -210,7 +211,7 @@ func (h *hearing) behind() bool { return h.busy.Load() || len(h.frames) > 0 }
 // read out.
 func (h *hearing) hear(pcm []float32) {
 	h.mu.Lock()
-	ears, fresh, wakeAgain, cancelsEcho, anyone := h.ears, h.fresh, h.wakeAgain, h.cancelsEcho, h.anyone
+	ears, fresh, wakeAgain, cancelsEcho, anyone := h.ears, h.fresh, h.wakeAgain, h.cancelsEcho || h.micCancels, h.anyone
 	teach := h.teaching && !h.owner.Taught()
 	reading := teach && h.owner.Reading() > 0
 	wake := h.wake || teach && !reading
