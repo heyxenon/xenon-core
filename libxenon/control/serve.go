@@ -2,7 +2,6 @@ package control
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -10,6 +9,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
@@ -17,35 +17,38 @@ import (
 // a target, e.g. /press/iphone.
 const (
 	pressPath  = "/press/"
-	pairPath   = "/pair/"
-	forgetPath = "/forget/"
+	unlinkPath = "/unlink/"
+	ringPath   = "/ring/"
+	bellPath   = "/bell/"
 )
 
 // Routes adds to routes what the other devices call on this one for control.
 func (b *Buddy) Routes(routes *http.ServeMux) {
 	routes.HandleFunc("GET "+pressPath+"{target}", b.serve)
-	routes.HandleFunc("POST "+pairPath+"{target}", b.pair)
-	routes.HandleFunc("POST "+forgetPath+"{target}", b.forget)
+	routes.HandleFunc("POST "+unlinkPath+"{target}", b.serveUnlink)
+	routes.HandleFunc("POST "+ringPath+"{target}", b.serveRing)
+	routes.HandleFunc("GET "+bellPath+"{target}", b.serveBell)
 }
 
-// pair is the peers' POST /pair/{target}: a device asks this one to become
-// target's buddy, target's Bluetooth name in the body as JSON. It answers
-// once the person accepted on both, or why not in plain words.
-func (b *Buddy) pair(w http.ResponseWriter, r *http.Request) {
-	var name string
-	if err := json.NewDecoder(r.Body).Decode(&name); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+// serveUnlink is the peers' POST /unlink/{target}: another keyboard links
+// to target, so this one lets go of it, unless someone presses through it.
+// A keyboard busy pressing or linking holds b.mu, so it answers at once
+// rather than wait on another keyboard asking the same of it.
+func (b *Buddy) serveUnlink(w http.ResponseWriter, r *http.Request) {
+	if b.node.StateOf(b.node.Name).ControlledBy != "" || !b.mu.TryLock() {
+		http.Error(w, errBusy.Error(), http.StatusConflict)
 		return
 	}
-	if err := b.Pair(r.Context(), r.PathValue("target"), name, ""); err != nil {
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+	defer b.mu.Unlock()
+	if target := r.PathValue("target"); b.node.StateOf(b.node.Name).LinkedTo == target {
+		b.finish(target)
 	}
 }
 
-// forget is the peers' POST /forget/{target}: a device asks this one to stop
-// being target's buddy.
-func (b *Buddy) forget(w http.ResponseWriter, r *http.Request) {
-	if err := b.Forget(r.Context(), r.PathValue("target"), ""); err != nil {
+// serveRing is the peers' POST /ring/{target}: a device asks this one to ring
+// the doorbell it serves for target.
+func (b *Buddy) serveRing(w http.ResponseWriter, r *http.Request) {
+	if err := b.Ring(r.Context(), r.PathValue("target"), ""); err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 	}
 }
@@ -56,7 +59,8 @@ func (b *Buddy) forget(w http.ResponseWriter, r *http.Request) {
 func (b *Buddy) serve(w http.ResponseWriter, r *http.Request) {
 	target, controller := r.PathValue("target"), network.Caller(r)
 	if target != b.node.Name && !slices.Contains(b.node.StateOf(b.node.Name).BuddyFor, target) {
-		http.Error(w, "This device isn't paired with "+target+".", http.StatusNotFound)
+		notPaired := &words.Word{Key: "bluetooth.not_paired", Args: words.Args{"device": target}}
+		http.Error(w, notPaired.Error(), http.StatusNotFound)
 		return
 	}
 	// Opened before answering, so a buddy that can't reach target or a device

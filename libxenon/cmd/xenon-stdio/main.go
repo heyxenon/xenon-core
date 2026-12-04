@@ -14,28 +14,30 @@
 // https://learn.microsoft.com/dotnet/standard/native-interop/abi-support#golang
 //
 // The app writes one JSON object per line to stdin: the settings first,
-// then requests, each with an id that its reply carries, and frames of this
-// device's screen, which get no reply:
+// then requests, each with an id that its reply carries, frames of this
+// device's screen, which get no reply, and the end of each Bluetooth op Go
+// asked for, with that op's id and why it failed, if it did:
 //
 //	{"id":1,"func":"start"}
 //	{"id":2,"func":"call","name":"models","args":"{}"}
 //	{"id":3,"func":"setPresses","on":true}
 //	{"func":"shareFrame","data":"<base64>","micros":1234}
+//	{"id":7,"func":"radioDone","error":"…"}
 //
 // It reads one JSON object per line from stdout, in any order: the reply to
 // the settings (id 0), a reply to each request, events, inputs to press on
-// this device, in the order they come, and frames of the screens this device
-// watches:
+// this device, in the order they come, frames of the screens this device
+// watches, and Bluetooth ops for the app to do, a control.Op as JSON each:
 //
 //	{"id":2,"body":"[…]"}
 //	{"id":2,"error":"…"}
 //	{"topic":"peers","body":"[…]"}
 //	{"press":"{\"text\":\"hi\"}"}
 //	{"frame":"s26","data":"<base64>"}
+//	{"radio":"{\"do\":\"link\",…}","id":7}
 //
 // Frames are H.264 in Annex B, base64 in data, as package bind's ShareFrame
-// and Host.Frame take them. A desktop is never another device's Bluetooth
-// keyboard, so Radio refuses.
+// and Host.Frame take them.
 //
 // Closing stdin stops xenon and ends the process.
 package main
@@ -56,12 +58,13 @@ import (
 
 type request struct {
 	ID     int64  `json:"id"`
-	Func   string `json:"func"`   // "start", "call", "setPresses" or "shareFrame"
+	Func   string `json:"func"`   // "start", "call", "setPresses", "shareFrame" or "radioDone"
 	Name   string `json:"name"`   // the call's name
 	Args   string `json:"args"`   // the call's JSON
 	On     bool   `json:"on"`     // setPresses's
 	Data   []byte `json:"data"`   // shareFrame's frame
 	Micros int64  `json:"micros"` // when shareFrame's frame was captured
+	Error  string `json:"error"`  // why radioDone's op failed, or ""
 }
 
 type reply struct {
@@ -84,10 +87,18 @@ type frame struct {
 	Data   []byte `json:"data"`
 }
 
+type radio struct {
+	Op string `json:"radio"`
+	ID int64  `json:"id"`
+}
+
+// errAppGone fails the Bluetooth ops the app can no longer answer.
+var errAppGone = errors.New("xenon's app has stopped")
+
 func main() {
 	// stdout carries only messages for the app; fmt.Print and the like
 	// go to stderr.
-	a := &app{out: json.NewEncoder(os.Stdout)}
+	a := &app{out: json.NewEncoder(os.Stdout), radios: map[int64]chan error{}}
 	os.Stdout = os.Stderr
 
 	in := json.NewDecoder(os.Stdin)
@@ -116,10 +127,15 @@ func main() {
 			x.ShareFrame(r.Data, r.Micros) // here, so frames reach Go in order
 			continue
 		}
+		if r.Func == "radioDone" {
+			a.radioDone(r.ID, r.Error)
+			continue
+		}
 		// Each request runs on its own: Start can take minutes, and calls
 		// mustn't queue behind it.
 		running.Go(func() { a.run(x, r) })
 	}
+	a.endRadios() // Stop lets go of Bluetooth, which the app now can't answer
 	x.Stop()
 	running.Wait() // a Start that Stop ended still replies
 }
@@ -140,6 +156,10 @@ type app struct {
 	desktop.Host
 	mu  sync.Mutex
 	out *json.Encoder
+
+	radioMu   sync.Mutex
+	radios    map[int64]chan error // the ops the app is doing, by id; nil once it can't answer
+	lastRadio int64
 }
 
 func (a *app) Event(topic, body string) {
@@ -147,8 +167,46 @@ func (a *app) Event(topic, body string) {
 	a.send(event{topic, body})
 }
 
-func (a *app) Radio(string) error {
-	return errors.New("This device can't be a Bluetooth keyboard.")
+// Radio has the app's Bluetooth do op and waits until the app says it's done.
+func (a *app) Radio(op string) error {
+	done := make(chan error, 1)
+	a.radioMu.Lock()
+	if a.radios == nil {
+		a.radioMu.Unlock()
+		return errAppGone
+	}
+	a.lastRadio++
+	id := a.lastRadio
+	a.radios[id] = done
+	a.radioMu.Unlock()
+	a.send(radio{op, id})
+	return <-done
+}
+
+// radioDone ends the op with id, which failed when why isn't "".
+func (a *app) radioDone(id int64, why string) {
+	a.radioMu.Lock()
+	done := a.radios[id]
+	delete(a.radios, id)
+	a.radioMu.Unlock()
+	if done == nil {
+		return
+	}
+	var err error
+	if why != "" {
+		err = errors.New(why)
+	}
+	done <- err
+}
+
+// endRadios fails the ops still waiting and every later one.
+func (a *app) endRadios() {
+	a.radioMu.Lock()
+	defer a.radioMu.Unlock()
+	for _, done := range a.radios {
+		done <- errAppGone
+	}
+	a.radios = nil
 }
 
 // Press hands input to the app and returns before it is pressed.

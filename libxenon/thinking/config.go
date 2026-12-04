@@ -1,12 +1,14 @@
 package thinking
 
 import (
+	"context"
 	"time"
 
 	"charm.land/catwalk/v3/pkg/catwalk"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/adk/v2/session"
 
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/thinking/local"
 )
 
@@ -24,8 +26,8 @@ type Config struct {
 	StandardWindow  int     `json:"standardWindow"`  // and one up to this window, only StandardTools
 	// LocalModels are the models xenon offers to run on the device, from a
 	// small phone up to a computer with a graphics card.
-	LocalModels []catwalk.Model `json:"localModels"`
-	Local       local.Config    `json:"local"` // how llama-server runs them
+	LocalModels []LocalModel `json:"localModels"`
+	Local       local.Config `json:"local"` // how llama-server runs them
 
 	Chats          session.Service    `json:"-"` // where the chats are kept
 	Zone           *time.Location     `json:"-"` // Go's local zone is UTC on mobile
@@ -34,6 +36,11 @@ type Config struct {
 	Tools          mcp.Transport      `json:"-"` // reaches the tools the model can call
 	EssentialTools []string           `json:"-"`
 	StandardTools  []string           `json:"-"` // EssentialTools and the standard ones
+
+	// Guard refuses a tool call that a chat whose latest message is said
+	// may not make, such as one a plugin started, or answers it in the
+	// tool's place; nil lets every call through.
+	Guard func(ctx context.Context, said, tool string, args map[string]any) (map[string]any, error) `json:"-"`
 }
 
 // toolsFor names the tools a model with this context window gets, or nil for
@@ -46,6 +53,14 @@ func (c Config) toolsFor(window int) []string {
 		return c.StandardTools
 	}
 	return nil
+}
+
+// LocalModel is a model xenon offers to run on the device, with what the
+// Model page says of it.
+type LocalModel struct {
+	catwalk.Model
+	Size  int64      `json:"size"`  // the bytes it downloads
+	About words.Word `json:"about"` // the word for what it's good for
 }
 
 // Model is a catwalk provider and model, e.g. anthropic and claude-opus-5-5,

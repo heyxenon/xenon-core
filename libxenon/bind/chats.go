@@ -38,7 +38,8 @@ func chatCall(ctx context.Context, name string, c *chats.Chats) func(args string
 // The chats are the network's, so the device keeps none of them: the peers
 // online take what it has first. Unless anyway is set, leave fails while
 // messages are being answered here, when no other device is online, or
-// when one couldn't take them.
+// when one couldn't take them. Once signed out, the device ends as a
+// removed one does: the app hears "removed" and joins again.
 func (x *Xenon) leave(node *network.Node, args string) error {
 	var in struct{ Anyway bool }
 	if err := json.Unmarshal([]byte(args), &in); err != nil {
@@ -47,10 +48,7 @@ func (x *Xenon) leave(node *network.Node, args string) error {
 	ctx, cancel := context.WithTimeout(x.ctx, time.Minute)
 	defer cancel()
 	signOut := func() error { return node.SignOut(ctx) }
-	if err := x.chats.Leave(ctx, in.Anyway, signOut); err != nil {
-		return err
-	}
-	return x.forget(node)
+	return x.chats.Leave(ctx, in.Anyway, signOut)
 }
 
 // deviceName is this device's name on the network, or "" until it has

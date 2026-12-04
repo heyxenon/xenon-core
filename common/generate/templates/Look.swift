@@ -58,6 +58,8 @@ enum Look {
             let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             return NSColor(shade(isDark ? dark : light))
         })
+        #elseif os(watchOS)
+        shade(dark) // a watch is always dark
         #else
         Color(uiColor: UIColor { traits in
             UIColor(shade(traits.userInterfaceStyle == .dark ? dark : light))

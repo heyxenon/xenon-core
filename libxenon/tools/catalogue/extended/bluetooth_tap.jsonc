@@ -1,6 +1,6 @@
 // Runs in Go, in bluetooth.go.
 {
-  "description": "Tap a place on a device paired by Bluetooth, 0 to 1000 across and down; seconds holds it for a long press.",
+  "description": "Tap a place on a device paired by Bluetooth, 0 to 1000 across and down, as its picture shows it; seconds holds it for a long press. Its screen is shown here first, on an iPhone by its keyboard, and a picture of it comes back after the tap; screen says why when none can. On an iPhone, open an app by pressing home with bluetooth_key, then tapping the app's icon.",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -12,5 +12,5 @@
     "required": ["device", "x", "y"],
     "additionalProperties": false,
   },
-  "platforms": ["android", "macos"],
+  "platforms": ["android", "ios", "macos", "windows", "linux"],
 }

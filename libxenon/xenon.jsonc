@@ -6,6 +6,9 @@
     "controlUrl": "https://heyxenon.store", // the Headscale server
     "joinSeconds": 60, // joining fails after this long
     "peerPort": 8790, // where devices reach each other's xenon
+    "joinUrl": "https://heyxenon.store/add-device", // the join service, for a device waiting to be added
+    "memberUrl": "http://xenon-join:8791", // the join service inside the network, for adding or removing a device
+    "relayUrl": "https://heyxenon.store/relay", // the watch's connections, as watchOS opens no sockets
   },
 
   // The agent that answers (thinking/README.md).
@@ -19,13 +22,14 @@
     "silenceSeconds": 180, // a running turn may hear nothing for this long
     "essentialWindow": 8192, // a window this small gets only the essential tools
     "standardWindow": 32768, // and one up to this, only the standard tools
-    // The models offered to run on the device: a GGUF on Hugging Face, and its name.
+    // The models offered to run on the device: a GGUF on Hugging Face, its name,
+    // the bytes it downloads, and the word for what it's good for.
     "localModels": [
-      {"id": "unsloth/Qwen3.5-0.8B-GGUF:Q4_0", "name": "Qwen3.5 0.8B"},
-      {"id": "Qwen/Qwen3-VL-2B-Instruct-GGUF:Q4_K_M", "name": "Qwen3-VL 2B"},
-      {"id": "unsloth/Qwen3.5-4B-GGUF:Q4_0", "name": "Qwen3.5 4B"},
-      {"id": "Qwen/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M", "name": "Qwen3-VL 8B"},
-      {"id": "prithivMLmods/inclusionAI-UI-Venus-2-9B-GGUF:Q4_0", "name": "UI-Venus 9B"},
+      {"id": "unsloth/Qwen3.5-0.8B-GGUF:Q4_0", "name": "Qwen3.5 0.8B", "size": 712141920, "about": {"word": "model.about_qwen35_08b"}},
+      {"id": "Qwen/Qwen3-VL-2B-Instruct-GGUF:Q4_K_M", "name": "Qwen3-VL 2B", "size": 1926804800, "about": {"word": "model.about_qwen3vl_2b"}},
+      {"id": "unsloth/Qwen3.5-4B-GGUF:Q4_0", "name": "Qwen3.5 4B", "size": 3255645024, "about": {"word": "model.about_qwen35_4b"}},
+      {"id": "Qwen/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M", "name": "Qwen3-VL 8B", "size": 6186814624, "about": {"word": "model.about_qwen3vl_8b"}},
+      {"id": "prithivMLmods/inclusionAI-UI-Venus-2-9B-GGUF:Q4_0", "name": "UI-Venus 9B", "size": 6235061280, "about": {"word": "model.about_ui_venus_9b"}},
     ],
     // How llama-server runs them (thinking/local/README.md#flags).
     "local": {

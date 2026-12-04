@@ -37,6 +37,18 @@ func TestQuant(t *testing.T) {
 	}
 }
 
+func TestFolder(t *testing.T) {
+	want := filepath.Join("d", "localmodels", "unsloth", "Qwen3.5-0.8B-GGUF", "Q4_0")
+	if got := Folder("d", "unsloth/Qwen3.5-0.8B-GGUF:Q4_0"); got != want {
+		t.Errorf("Folder of a good name = %q, want %q", got, want)
+	}
+	for _, name := range []string{"x:..", "unsloth:", ":Q4_0", "a/b:../../c", "../a:Q4_0", "a:b/c", "no-quant"} {
+		if got := Folder("d", name); got != "" {
+			t.Errorf("Folder(%q) = %q, want it refused", name, got)
+		}
+	}
+}
+
 // TestMain runs standIn in place of the tests when XENON_STAND_IN is set, so
 // a test can run this binary as llama-server.
 func TestMain(m *testing.M) {
