@@ -2,6 +2,7 @@ package bind
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/thinking/local"
 	"github.com/heyxenon/xenon/libxenon/voice"
+	"github.com/heyxenon/xenon/libxenon/voice/talkto"
 )
 
 // hearing is the Go end of the mic: the app hands it the sound, and it
@@ -27,6 +29,8 @@ type hearing struct {
 	frames chan []float32
 	busy   atomic.Bool // hearing sound now
 	talk   *voice.Talk
+	caller *talkto.Caller               // talks to the device that answers the chats, while the person talks to it
+	guest  atomic.Pointer[talkto.Guest] // the device talking to this one, if any
 
 	pending []float32 // sound that came while hearing got ready
 
@@ -47,6 +51,8 @@ type hearing struct {
 	teaching bool
 	owner    voice.Owner // how the owner's voice sounds, as taught
 
+	guestOwner voice.Owner // how the guest's owner sounds, as its mic hears it
+
 	natural    bool               // xenon speaks in the natural voice, not the device's own
 	voiceOff   context.CancelFunc // stops the natural voice; nil while it doesn't run
 	voiceEnded chan struct{}      // closed once the last natural voice has ended
@@ -54,12 +60,49 @@ type hearing struct {
 
 func newHearing(x *Xenon) *hearing {
 	h := &hearing{x: x, frames: make(chan []float32, x.voice.MicQueue), owner: voice.NewOwner(x.voice.Owner)}
-	h.talk = &voice.Talk{Ask: h.ask, Stop: h.stop, Tell: x.send, Speech: x.host.Speech, Played: x.host.Played, Behind: h.behind, Owns: h.owns, Ahead: x.ahead, Config: x.voice}
+	h.talk = &voice.Talk{Ask: h.ask, Stop: h.stop, Tell: h.tell, Speech: h.speech, Played: h.played, Behind: h.behind, Owns: h.owns, Ahead: x.ahead, Config: x.voice}
 	if body, err := os.ReadFile(h.ownerFile()); err == nil {
 		json.Unmarshal(body, &h.owner)
 	}
+	h.caller = &talkto.Caller{Config: x.voice.TalkTo, Event: x.host.Event, Speech: x.host.Speech, Played: x.host.Played, Failed: h.talkFailed}
 	go h.run()
 	return h
+}
+
+// join lets this device talk to another that answers its chats, and hear
+// one that talks to it, over link. Call it before the link is served.
+func (h *hearing) join(link talkto.Link) {
+	h.caller.Link = link
+	h.caller.Join()
+	(&talkto.Listener{Link: link, Host: h, Config: h.x.voice.TalkTo}).Join()
+}
+
+// tell tells the app what happened, or the device whose sound this device
+// is hearing.
+func (h *hearing) tell(topic string, v any) {
+	if g := h.guest.Load(); g != nil {
+		g.Tell(topic, v)
+		return
+	}
+	h.x.send(topic, v)
+}
+
+// speech plays the natural voice here, or on the device it speaks to.
+func (h *hearing) speech(pcm []byte) {
+	if g := h.guest.Load(); g != nil {
+		g.Speech(pcm)
+		return
+	}
+	h.x.host.Speech(pcm)
+}
+
+// played is how much of xenon's voice the person has heard, here or on the
+// device they talk from.
+func (h *hearing) played() int64 {
+	if g := h.guest.Load(); g != nil {
+		return g.Played()
+	}
+	return h.x.host.Played()
 }
 
 // ownerFile keeps the owner's voice, as taught.
@@ -73,7 +116,7 @@ func (x *Xenon) Hear(pcm []byte) {
 	x.hearing.mu.Lock()
 	playing := x.hearing.playing
 	x.hearing.mu.Unlock()
-	if !playing {
+	if !playing && x.hearing.guest.Load() == nil {
 		x.hearing.push(sound.Floats(pcm))
 	}
 }
@@ -113,12 +156,23 @@ func voiceCall(name string, h *hearing) func(args string) (string, error) {
 			if refused {
 				return &words.Word{Key: "voice.teach_first"}
 			}
-			h.talk.Set(a.Chat, a.On)
+			if a.On && h.guest.Load() != nil {
+				return &words.Word{Key: "voice.peer_busy", Args: words.Args{"device": h.x.deviceName()}}
+			}
+			var err error
+			if device := h.remoteDevice(); device != "" {
+				if a.Chat == "" {
+					a.Chat = rand.Text() // named here, as the talk's events and its end name it
+				}
+				err = h.talkTo(device, a.Chat, a.On, false)
+			} else {
+				h.talk.Set(a.Chat, a.On)
+			}
 			h.mu.Lock()
 			h.fresh = true
 			h.mu.Unlock()
 			h.ready()
-			return nil
+			return err
 		})
 	case "hear_file": // {"path":"…"}: a .wav or .f32 heard as if from the mic, at its pace
 		return with(func(a struct{ Path string }) error { return h.playFile(a.Path) })
@@ -169,11 +223,11 @@ func (h *hearing) useMic() {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	switch wanted := h.wake || h.teaching || h.talk.On() != ""; {
+	switch wanted := h.guest.Load() == nil && (h.wake || h.teaching || h.talk.On() != "" || h.caller.On()); {
 	case wanted && h.micOff == nil:
 		off, cancels, err := mic.Listen(h.x.Hear)
 		if err != nil {
-			h.x.send("hearing", failed(err))
+			h.tell("hearing", failed(err))
 			return
 		}
 		h.micOff, h.micCancels = off, cancels
@@ -211,14 +265,23 @@ func (h *hearing) behind() bool { return h.busy.Load() || len(h.frames) > 0 }
 // read out.
 func (h *hearing) hear(pcm []float32) {
 	h.mu.Lock()
-	ears, fresh, wakeAgain, cancelsEcho, anyone := h.ears, h.fresh, h.wakeAgain, h.cancelsEcho || h.micCancels, h.anyone
-	teach := h.teaching && !h.owner.Taught()
+	ears, fresh, wakeAgain, cancelsEcho := h.ears, h.fresh, h.wakeAgain, h.cancelsEcho || h.micCancels
+	anyone, _ := h.whose()
+	guest := h.guest.Load()
+	if guest != nil {
+		cancelsEcho = guest.CancelsEcho
+	}
+	teach := guest == nil && h.teaching && !h.owner.Taught()
 	reading := teach && h.owner.Reading() > 0
-	wake := h.wake || teach && !reading
+	wake := guest == nil && (h.wake || teach && !reading)
 	h.fresh, h.wakeAgain = false, false
 	h.mu.Unlock()
 	listen := h.talk.Tick(cancelsEcho) || reading
 	defer h.useMic() // a wake's talk may have ended
+	if h.caller.On() {
+		h.caller.Send(pcm)
+		return
+	}
 	if !wake && !listen {
 		h.pending = nil
 		return
@@ -244,7 +307,7 @@ func (h *hearing) hear(pcm []float32) {
 	}
 	heard, err := ears.Hear(pcm, listen, wake)
 	if err != nil {
-		h.x.send("hearing", failed(&words.Word{Key: "voice.stopped_hearing", Args: words.Args{"why": err.Error()}}))
+		h.tell("hearing", failed(&words.Word{Key: "voice.stopped_hearing", Args: words.Args{"why": err.Error()}}))
 		return
 	}
 	readOut := int(h.x.voice.Owner.ReadOutSeconds * voice.Rate)
@@ -282,6 +345,10 @@ func (h *hearing) woke(ears *voice.Ears, hd voice.Heard) {
 			return
 		}
 	}
+	if device := h.remoteDevice(); device != "" {
+		h.wokeRemote(device, chat, ears, hd)
+		return
+	}
 	h.x.send("woke", map[string]string{"chat": h.talk.Woke(chat, hd.Woke)})
 	for _, after := range ears.AfterWake() {
 		h.heard(after)
@@ -290,19 +357,32 @@ func (h *hearing) woke(ears *voice.Ears, hd voice.Heard) {
 
 // heard tells the app and talk the words heard.
 func (h *hearing) heard(hd voice.Heard) {
-	h.x.send("heard", map[string]any{"words": hd.Words, "done": hd.Done})
+	h.tell("heard", map[string]any{"words": hd.Words, "done": hd.Done})
 	h.talk.Heard(hd)
 }
 
 // checks says whether turns are checked for the owner's voice: the check
 // is on and the owner taught. h.mu is held.
-func (h *hearing) checks() bool { return !h.anyone && h.owner.Taught() }
+func (h *hearing) checks() bool {
+	anyone, owner := h.whose()
+	return !anyone && owner.Taught()
+}
+
+// whose is the owner check in force: the guest's while one talks to this
+// device, else this device's. h.mu is held.
+func (h *hearing) whose() (anyone bool, owner voice.Owner) {
+	if g := h.guest.Load(); g != nil {
+		return g.Anyone, h.guestOwner
+	}
+	return h.anyone, h.owner
+}
 
 // owns says whether a turn's sound, from its wake phrase, is the owner's
 // voice, telling the app "not_owner" when it isn't.
 func (h *hearing) owns(sound []float32) bool {
 	h.mu.Lock()
-	ears, checks, owner := h.ears, h.checks(), h.owner
+	_, owner := h.whose()
+	ears, checks := h.ears, h.checks()
 	h.mu.Unlock()
 	if !checks || ears == nil {
 		return true
@@ -318,7 +398,7 @@ func (h *hearing) owns(sound []float32) bool {
 // owner's voice, and how alike it was.
 func (h *hearing) notOwner(what string, alike float32) {
 	log.Printf("voice: a %s not in the owner's voice, %.2f alike", what, alike)
-	h.x.send("not_owner", map[string]float32{"score": alike})
+	h.tell("not_owner", map[string]float32{"score": alike})
 }
 
 // teachTake keeps a take of the owner's voice, a "Hey xenon" or a sentence
@@ -372,13 +452,13 @@ func (h *hearing) open() {
 		defer h.mu.Unlock()
 		h.opening, h.failed, h.ears = false, err != nil, ears
 		if err != nil {
-			h.x.send("hearing", failed(err))
+			h.tell("hearing", failed(err))
 			return
 		}
-		h.x.send("hearing", map[string]string{"state": "ready"})
+		h.tell("hearing", map[string]string{"state": "ready"})
 		if mouth, ok := h.x.host.(interface{ Speaks() error }); ok && !h.natural {
 			if err := mouth.Speaks(); err != nil {
-				h.x.send("hearing", failed(&words.Word{Key: "voice.cant_speak", Args: words.Args{"why": err.Error()}}))
+				h.tell("hearing", failed(&words.Word{Key: "voice.cant_speak", Args: words.Args{"why": err.Error()}}))
 			}
 		}
 		h.useVoice()
@@ -396,7 +476,7 @@ func (h *hearing) openEars() (*voice.Ears, error) {
 // gettingReady tells the app how far a download of hearing or the natural
 // voice is.
 func (h *hearing) gettingReady(percent int) {
-	h.x.send("hearing", map[string]any{"state": "getting_ready", "percent": percent})
+	h.tell("hearing", map[string]any{"state": "getting_ready", "percent": percent})
 }
 
 // useVoice starts the natural voice while it is on and hearing is ready,
@@ -429,7 +509,7 @@ func (h *hearing) useVoice() {
 func (h *hearing) naturalVoice(ctx context.Context) {
 	server, err := h.startVoice(ctx)
 	if err == nil {
-		h.x.send("hearing", map[string]string{"state": "ready"}) // after a download's progress
+		h.tell("hearing", map[string]string{"state": "ready"}) // after a download's progress
 		// A first request costs 70-150 ms more, so it is made now.
 		voice.Say(ctx, server.Client(), "Hi.", func([]byte) {})
 		h.talk.SetVoice(server.Client())
@@ -439,7 +519,7 @@ func (h *hearing) naturalVoice(ctx context.Context) {
 	}
 	if ctx.Err() == nil {
 		log.Printf("voice: the natural voice stopped: %v", err)
-		h.x.send("hearing", failed(&words.Word{Key: "voice.no_natural"}))
+		h.tell("hearing", failed(&words.Word{Key: "voice.no_natural"}))
 	}
 }
 
@@ -507,4 +587,88 @@ func (x *Xenon) tell(topic string, v any) {
 	body, _ := json.Marshal(v)
 	x.host.Event(topic, string(body))
 	x.hearing.talk.Told(topic, body)
+}
+
+// remoteDevice is the device that answers the chats this one would, which
+// hears the person instead of this one, or "" when this device does.
+func (h *hearing) remoteDevice() string {
+	if h.caller.Link == nil || h.x.thinksHere() {
+		return ""
+	}
+	return h.x.answererName()
+}
+
+// talkTo starts a talk with device, which hears the person's sound and
+// answers, or ends it. A wake's talk starts with the sound of the wake phrase.
+func (h *hearing) talkTo(device, chat string, on, byWake bool) error {
+	if !on {
+		h.caller.Close()
+		return nil
+	}
+	h.mu.Lock()
+	anyone, cancelsEcho := h.anyone, h.cancelsEcho || h.micCancels
+	owner, _ := json.Marshal(h.owner)
+	h.mu.Unlock()
+	return h.caller.Open(device, talkto.Open{Chat: chat, Wake: byWake, Anyone: anyone, CancelsEcho: cancelsEcho, Owner: owner})
+}
+
+// wokeRemote takes "Hey xenon" as the start of a talk with device: it
+// hears the wake phrase, and what was said after it.
+func (h *hearing) wokeRemote(device, chat string, ears *voice.Ears, hd voice.Heard) {
+	if chat == "" {
+		chat = rand.Text() // named here, so the event "woke" can name it
+	}
+	if err := h.talkTo(device, chat, true, true); err != nil {
+		h.tell("hearing", failed(err))
+		return
+	}
+	h.x.send("woke", map[string]string{"chat": chat})
+	h.caller.Send(ears.Since(hd.Ago))
+}
+
+// talkFailed tells the app that its talk with another device ended by itself, and why.
+func (h *hearing) talkFailed(chat string, why error) {
+	h.x.send("hearing", failed(why))
+	h.x.send("talk", map[string]any{"chat": chat, "on": false})
+	h.useMic()
+}
+
+// Admit starts hearing a guest as if its sound came from this device's
+// mic, unless this device is busy with its own person.
+func (h *hearing) Admit(g *talkto.Guest) error {
+	if h.guest.Load() != nil || h.talk.On() != "" {
+		busy := &words.Word{Key: "voice.peer_busy", Args: words.Args{"device": h.x.deviceName()}}
+		g.Tell("hearing", failed(busy))
+		g.Tell("talk", map[string]any{"chat": g.Chat, "on": false}) // ends the caller's talk
+		return busy
+	}
+	owner := voice.NewOwner(h.x.voice.Owner)
+	json.Unmarshal(g.Owner, &owner)
+	h.mu.Lock()
+	h.guestOwner, h.fresh = owner, true
+	h.mu.Unlock()
+	h.guest.Store(g)
+	if g.Wake {
+		h.talk.Woke(g.Chat, nil)
+	} else {
+		h.talk.Set(g.Chat, true)
+	}
+	h.ready()
+	return nil
+}
+
+// Hear takes the guest's sound as if it came from the mic.
+func (h *hearing) Hear(pcm []float32) { h.push(pcm) }
+
+// Hush stops what xenon says, as the person's Stop button does.
+func (h *hearing) Hush() { h.talk.Hush() }
+
+// End ends the talk with the guest.
+func (h *hearing) End() {
+	h.talk.Set("", false)
+	h.guest.Store(nil)
+	h.mu.Lock()
+	h.guestOwner, h.fresh = voice.Owner{}, true
+	h.mu.Unlock()
+	h.useMic()
 }

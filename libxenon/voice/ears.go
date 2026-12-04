@@ -167,6 +167,11 @@ func (e *Ears) AfterWake() []Heard {
 	return e.listen(e.since(e.wokeAt, e.at))
 }
 
+// Since is the sound of the last ago, for a wake phrase and what came after it.
+func (e *Ears) Since(ago time.Duration) []float32 {
+	return slices.Clone(e.since(e.at-int64(ago)*Rate/int64(time.Second), e.at))
+}
+
 // listen has voice detection hear pcm, the last sound kept, and speech to
 // text read each line it finishes, and every partSeconds the line still
 // being said.

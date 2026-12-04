@@ -103,10 +103,13 @@ type modelApp struct {
 	status  chan string // each status word's key, "" when the model answers
 	turns   chan turnEnd
 	reply   chan string
-	spoke   chan string // what talk said in the device voice
-	speech  chan int    // bytes of the natural voice's sound
-	hearing chan string // each "hearing" event
+	spoke   chan string    // what talk said in the device voice
+	speech  chan int       // bytes of the natural voice's sound
+	hearing chan string    // each "hearing" event
+	heard   chan time.Time // when each finished line was heard
 }
+
+func (a *modelApp) heardAt() <-chan time.Time { return a.heard }
 
 func (a *modelApp) Speech(pcm []byte) {
 	select {
@@ -128,6 +131,13 @@ func (a *modelApp) Event(topic, body string) {
 		json.Unmarshal([]byte(body), &t)
 		if t.State != "running" {
 			a.turns <- t
+		}
+	case "heard":
+		if strings.Contains(body, `"done":true`) {
+			select {
+			case a.heard <- time.Now():
+			default:
+			}
 		}
 	case "hearing":
 		select {
@@ -175,7 +185,7 @@ func onThisDevice(t *testing.T) (*Xenon, *modelApp, string) {
 	os.WriteFile(filepath.Join(dir, "llama.sock"), nil, 0o600)
 	d := device{Dir: dir, Zone: "UTC", Libs: folder, Model: whoAnswers{Model: thinking.Model{Provider: local.Provider, Name: "stand-in:Q4_0"}}}
 	settings, _ := json.Marshal(d)
-	app := &modelApp{status: make(chan string, 100), turns: make(chan turnEnd, 10), reply: make(chan string, 100), spoke: make(chan string, 100), speech: make(chan int, 100), hearing: make(chan string, 100)}
+	app := &modelApp{status: make(chan string, 100), turns: make(chan turnEnd, 10), reply: make(chan string, 100), spoke: make(chan string, 100), speech: make(chan int, 100), hearing: make(chan string, 100), heard: make(chan time.Time, 100)}
 	x, err := New(string(settings), app)
 	if err != nil {
 		t.Fatal(err)

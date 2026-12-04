@@ -309,6 +309,7 @@ func (x *Xenon) Start() error {
 	x.tools.Routes(routes)
 	x.plugins.Routes(routes)
 	x.chats.Join(x.ctx, node)
+	x.hearing.join(node)
 	node.Handle(pluginsKind, x.pluginsChangedElsewhere)
 	if err := node.Serve(routes); err != nil {
 		node.Close()
@@ -444,6 +445,7 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	}
 	if name == "stop" {
 		x.hearing.talk.Hush()
+		x.hearing.caller.Hush()
 	}
 	if do := chatCall(x.ctx, name, x.chats); do != nil {
 		return do(args)
