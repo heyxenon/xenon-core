@@ -22,7 +22,8 @@
       {"id": "Qwen/Qwen3-VL-2B-Instruct-GGUF:Q4_K_M", "name": "Qwen3-VL 2B", "size": 1926804800, "about": {"word": "model.about_qwen3vl_2b"}},
       {"id": "unsloth/Qwen3.5-4B-GGUF:Q4_0", "name": "Qwen3.5 4B", "size": 3255645024, "about": {"word": "model.about_qwen35_4b"}},
       {"id": "Qwen/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M", "name": "Qwen3-VL 8B", "size": 6186814624, "about": {"word": "model.about_qwen3vl_8b"}},
-      {"id": "prithivMLmods/inclusionAI-UI-Venus-2-9B-GGUF:Q4_0", "name": "UI-Venus 9B", "size": 6235061280, "about": {"word": "model.about_ui_venus_9b"}}
+      {"id": "prithivMLmods/inclusionAI-UI-Venus-2-9B-GGUF:Q4_0", "name": "UI-Venus 9B", "size": 6235061280, "about": {"word": "model.about_ui_venus_9b"}},
+      {"id": "unsloth/Qwen4-35B-A3B-GGUF:UD-IQ2_XXS", "name": "Qwen4 35B-A3B", "size": 24296065568, "about": {"word": "model.about_qwen4_35b"}}
     ]
   },
   "accounts": [
