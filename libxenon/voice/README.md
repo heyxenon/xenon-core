@@ -63,8 +63,8 @@ Who does what:
                                            voice.sock: Pocket on its own llama-server,
                                            while the natural voice is on
   desktop apps (Windows, Linux) have no sound code: Go opens their mic and speaker
-  (internal/desktop/audio.go), with no echo cancelling, and speaks in the computer's own voice
-  (internal/desktop/speak.go)
+  (internal/desktop/audio.go), the mic through Windows' echo cancelling, and speaks in the
+  computer's own voice (internal/desktop/speak.go)
 ```
 
 The apps own the mic, the speaker and the screen. Go owns every decision.
@@ -378,15 +378,50 @@ program on each system), the apps' Voice sections (the switch).
 - **What you missed:** `Played` says how much was actually heard. The unheard rest of what was said,
   from the word being said, and of the reply still being written goes with your next ask, so the model
   knows what you missed.
-- **Echo cancelling:** the app says whether its mic cancels echo (`hearing`). One that does hears you
-  over xenon's voice. One that doesn't pauses hearing while the device's own voice, or its echo, may be
-  heard; over the natural voice, own words are enough. Android opens the mic through the call echo
-  canceller while talking and plays xenon's voice as a call, so the canceller hears it; Apple turns on
-  voice processing and plays both voices through the same audio engine. The desktops' mic, Go's own,
-  doesn't cancel echo.
+- **Echo cancelling:** the app says whether its mic cancels echo (`hearing`); on desktops Go's own mic
+  says it. One that does hears you over xenon's voice. One that doesn't pauses hearing while the
+  device's own voice, or its echo, may be heard; over the natural voice, own words are enough.
+
+```
+                 what xenon plays (the far end)           what the mic hears
+ Android   call: device voice + natural voice ───▶ phone's call canceller ─┐
+           natural voice, as written to the speaker ──▶ WebRTC AEC3 (Echo) ─┴─▶ Go
+ Apple     both voices, one audio engine ─────────▶ voice processing ────────▶ Go
+ Windows   all the default speaker plays ─────────▶ Voice Capture DSP ───────▶ Go
+ Linux     nothing: deaf while the device voice speaks, own words over the natural voice
+```
+
+- **Android** opens the mic through the call echo canceller while talking and plays both voices as a
+  call, so the canceller hears them. On top, WebRTC's own canceller (AEC3, with its high-pass filter
+  and moderate noise suppression) is told the natural voice's sound as it goes to the speaker, as
+  phones' call cancellers range from missing to weak. The device voice's sound reaches the app well
+  before it plays, by more than AEC3 follows, so it has the phone's canceller alone, and where the
+  phone has none, hearing pauses for it.
+  One change from WebRTC's defaults: until AEC3 has learned how loud xenon's voice comes back, it takes
+  3% of it to, not all; with all, it wipes out the person cutting in wherever little comes back, as
+  behind the phone's canceller or with a headset. Measured on files, the asks of `XENON_CLIPS` mixed
+  3 s into a 13 s reply's echo through a made-up room, word error rate over the whole mix (2.8% for
+  the asks alone):
+
+  | Echo against the ask | No canceller | AEC3 as it comes | AEC3 as xenon sets it |
+  |---|---|---|---|
+  | 5 dB louder | 199% | 68% | 67% |
+  | as loud | 169% | 54% | 58% |
+  | 10 dB quieter | 127% | 21% | 20% |
+  | 20 dB quieter | 85% | 9.4% | 10.5% |
+  | 30 dB quieter | 46% | 7.7% | 7.7% |
+  | 40 dB quieter | 4.4% | 13% | 8.8% |
+  | 60 dB quieter | 4.4% | 40% | 9.4% |
+- **Apple** turns on voice processing and plays both voices through the same audio engine.
+- **Windows:** Go hears through the Voice Capture DSP, the system's canceller for calls, which takes
+  out all the default speaker plays: both voices, as PowerShell's speech plays there too.
+- **Linux** stays half duplex for the device voice: PipeWire and PulseAudio cancel echo only in a
+  module the person loads, which changes the sound devices for every app; Go logs it as the mic opens.
 
 Files: `turn.go` (own words, cut-in, what was missed), `talk.go` (cut-in, the missed told with the next
-ask), `reply.go` (what was heard, the echo), `bind/voice.go` (the `hearing` call).
+ask), `reply.go` (what was heard, the echo), `bind/voice.go` (the `hearing` call),
+`internal/desktop/listen_*.go` and `internal/echomic` (the desktops' echo cancelling), Android's
+`Echo.kt` and `cpp/echo.cpp`.
 
 ## In the background
 
@@ -523,6 +558,8 @@ long it may take to load, come from `thinking.local` (`thinking/local/README.md#
 | `thinking/request.go` | Answering early | The exact request a turn would send the model on this device, made without sending it |
 | `bind/local.go` | Answering early | The model on this device to read into, while it answers this device's chats |
 | `internal/desktop/audio.go` | all, desktop | The desktop mic and speaker (malgo) |
+| `internal/desktop/listen_windows.go`, `listen_other.go` | Cutting in, desktop | The mic through the system's echo cancelling, where there is one for xenon |
+| `internal/echomic` | Cutting in, Windows | The mic through Windows' Voice Capture DSP, from Go over COM |
 | `internal/desktop/speak.go`, `speak_other.go`, `speak_windows.go` | Natural voice, desktop | The desktops' own voice: speech-dispatcher, Windows' speech synthesizer |
 | `internal/sound` | all | Reading a recording; the apps' float32 samples, both ways |
 | `internal/libs` | Getting ready | Where an app ships a shared library |
@@ -531,7 +568,8 @@ long it may take to load, come from `thinking.local` (`thinking/local/README.md#
 
 No sound is played: speakers are fakes and mics are files. Cutting in is tested on words and a fake
 speaker's `Played`: xenon's own words heard back, the person's two words, what they missed, and when a
-mic without echo cancelling listens. A wake's talk is tested the same way: its words lose "Hey xenon",
+mic without echo cancelling listens. On Windows, `internal/echomic` checks the Voice Capture DSP opens
+on the default mic and speaker and hands over its sound as fast as it is heard. A wake's talk is tested the same way: its words lose "Hey xenon",
 it ends after 5 s of nothing, and a wake phrase over xenon's voice or its echo is dropped. Only my voice
 is tested on made-up voiceprints: how alike they are, teaching kept in `owner.json`, the wake refused
 until taught, and a turn checked on its sound from its wake phrase. Answering early is tested on a
