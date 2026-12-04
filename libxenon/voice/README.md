@@ -73,7 +73,7 @@ The apps own the mic, the speaker and the screen. Go owns every decision.
 |---|---|
 | `hearing` | `wake`: listen for "Hey xenon"; `chat`: the chat on screen, which a wake talks in; `cancelsEcho: true`: the app's mic cancels the echo of xenon's voice; `anyone: true`: answer anyone's voice, not only the owner's; `natural: true`: speak in the natural voice. Told again each time the mic opens, which starts the wake word over |
 | `teach` | `on: true`: teach xenon the owner's voice, from the start; `on: false` stops |
-| `talk` | The mic button: talk in this chat, or stop |
+| `talk` | The mic button: talk in this chat, or stop; refused, like `wake`, until the owner's voice is taught, unless `anyone` |
 | `stop` | The chat's Stop button also hushes xenon |
 | `hear_file` | Hear a `.wav` or `.f32` as if from the mic, at its pace |
 | `Hear(pcm)` | The mic's sound |
@@ -214,9 +214,9 @@ it wakes, and strictly on the whole turn before anything is asked.
   then you read out two sentences, each a line of at least 2 s; `taught` says `takes` of `of` after each,
   and `read`, the sentence to read next. The takes are kept in `owner.json`, as
   `{"phrase":[...],"sentence":[...]}`; one that can't be kept says why (`not_kept`).
-- **The wake waits for teaching:** with the check on and nobody taught, `hearing` refuses `wake` with
-  "Teach xenon your voice first", and the apps start teaching right there; once it is done, they turn the
-  wake on again.
+- **The wake and talk wait for teaching:** with the check on and nobody taught, `hearing` refuses `wake`,
+  and `talk` refuses `on`, with "Teach xenon your voice first", and the apps start teaching right there;
+  once it is done, they turn the wake on again.
 - **A voiceprint** is WeSpeaker ResNet34's summary of how a voice sounds. **Alike** is the cosine to the
   closest taught print, or to their average (each counted the same however loud or long), whichever is
   closer.
@@ -228,7 +228,7 @@ it wakes, and strictly on the whole turn before anything is asked.
   and `not_owner` says how alike it was. "Stop" is never checked.
 - **The wake checker is laxer with the check on:** 1.5 instead of thresholds.json's 2.25, as the owner
   check turns other voices away.
-- **Nobody taught, or `anyone`,** answers everyone.
+- **`anyone`** answers everyone.
 
 Files: `owner.go` (your voice as taught, teaching it, the two checks), `ears.go` (voiceprints, the
 phrase's sound), `sherpa.go` (WeSpeaker), `talk.go` (the turn's sound, checked before it is asked),

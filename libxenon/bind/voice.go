@@ -104,6 +104,12 @@ func voiceCall(name string, h *hearing) func(args string) (string, error) {
 			Chat string
 			On   bool
 		}) error {
+			h.mu.Lock()
+			refused := a.On && !h.anyone && !h.owner.Taught()
+			h.mu.Unlock()
+			if refused {
+				return &words.Word{Key: "voice.teach_first"}
+			}
 			h.talk.Set(a.Chat, a.On)
 			h.mu.Lock()
 			h.fresh = true
