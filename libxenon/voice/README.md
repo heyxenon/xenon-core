@@ -72,7 +72,7 @@ The apps own the mic, the speaker and the screen. Go owns every decision.
 | From the app | |
 |---|---|
 | `hearing` | `wake`: listen for "Hey xenon"; `chat`: the chat on screen, which a wake talks in; `cancelsEcho: true`: the app's mic cancels the echo of xenon's voice; `anyone: true`: answer anyone's voice, not only the owner's; `natural: true`: speak in the natural voice. Told again each time the mic opens, which starts the wake word over |
-| `teach` | `on: true`: teach xenon the owner's voice, from the start; `on: false` stops |
+| `teach` | `on: true`: teach xenon the owner's voice, from the start, answering `of`, the takes it needs; `on: false` stops |
 | `talk` | The mic button: talk in this chat, or stop |
 | `stop` | The chat's Stop button also hushes xenon |
 | `hear_file` | Hear a `.wav` or `.f32` as if from the mic, at its pace |
