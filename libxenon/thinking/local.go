@@ -1,6 +1,7 @@
 package thinking
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -24,9 +25,11 @@ func Local(c Config, s *local.Server) (*Agent, error) {
 // localAgent answers with the llama-server client reaches, whose model
 // holds window tokens.
 func localAgent(c Config, client *http.Client, window int) (*Agent, error) {
+	captures := *client // through which Request keeps a turn's body instead of sending it
+	captures.Transport = capture{cmp.Or(client.Transport, http.DefaultTransport)}
 	llm, err := openaimodel.NewModel(context.Background(), c.Model.Name, &openaimodel.ClientConfig{
 		// Any key: llama-server asks for none, and an empty one would send OPENAI_API_KEY from the environment.
-		APIKey: "none", BaseURL: "http://llama/v1", HTTPClient: client, API: openaimodel.APIChatCompletions,
+		APIKey: "none", BaseURL: "http://llama/v1", HTTPClient: &captures, API: openaimodel.APIChatCompletions,
 	})
 	if err != nil {
 		return nil, err

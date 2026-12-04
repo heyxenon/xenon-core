@@ -84,10 +84,11 @@ func waitFor(t *testing.T, what string, done func() bool) {
 
 // waits are the settings these tests count on: a turn is over after a
 // second, or 8 s for an open line, a wake's talk after 5 s of nothing, a
-// reply's first words are spoken early, and two words cut in unless 70% of
-// them are xenon's from the last 4 s.
+// reply's first words are spoken early, two words cut in unless 70% of
+// them are xenon's from the last 4 s, and a draft starts 8 tokens in slices
+// of 0.1 s.
 var waits = Config{TurnOverSeconds: 1, LineOpenSeconds: 8, BehindSeconds: 0.1, FollowUpSeconds: 5, EarlyClauseLetters: 12, EarlyWords: 8,
-	CutInWords: 2, OwnWordsPercent: 70, OwnWordsSeconds: 4}
+	CutInWords: 2, OwnWordsPercent: 70, OwnWordsSeconds: 4, DraftStartTokens: 8, DraftSliceSeconds: 0.1}
 
 func newTalk(a *app) *Talk {
 	return &Talk{Ask: a.ask, Stop: a.stop, Tell: a.tell, Speech: a.Speech, Played: a.Played, Config: waits}

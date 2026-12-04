@@ -4,7 +4,8 @@ import "time"
 
 // Config is xenon.jsonc's "voice": the models hearing downloads, how it
 // hears, the wake word, the owner's voice, how soon a reply is spoken, the
-// natural voice, and how the person cuts in (README.md#settings).
+// natural voice, how the person cuts in, and drafts of the reply
+// (README.md#settings).
 type Config struct {
 	LowEndGB          int     `json:"lowEndGB"`
 	MicQueue          int     `json:"micQueue"`
@@ -27,6 +28,9 @@ type Config struct {
 	OwnWordsPercent int     `json:"ownWordsPercent"`
 	OwnWordsSeconds float64 `json:"ownWordsSeconds"`
 	EchoTailSeconds float64 `json:"echoTailSeconds"`
+
+	DraftStartTokens  int     `json:"draftStartTokens"`
+	DraftSliceSeconds float64 `json:"draftSliceSeconds"`
 
 	VAD          VADConfig          `json:"vad"`
 	SpeechToText STTConfig          `json:"speechToText"`

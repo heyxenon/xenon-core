@@ -14,9 +14,10 @@ import (
 // the chat as typing does, and speaks the reply as it is written (reply.go):
 // in the natural voice once it is ready, and the device's own voice until
 // then. The mic button or "Hey xenon" starts it; a wake's talk ends once
-// nothing has happened for a while. Only the owner's turns are asked. The
-// person cuts in by talking over it, and their next ask is told what they
-// missed.
+// nothing has happened for a while. Only the owner's turns are asked. With
+// the model on this device, the person's words are read into it as they
+// talk (ahead.go). The person cuts in by talking over it, and their next ask
+// is told what they missed.
 type Talk struct {
 	Ask    func(chat, text string) error // asks text in chat, as the composer's send does
 	Stop   func(chat string)             // stops chat's turn, as its Stop button does
@@ -25,6 +26,7 @@ type Talk struct {
 	Played func() int64                  // what the app played since the last "hush": samples of Speech, characters of "speak"
 	Behind func() bool                   // sound has come that hearing hasn't heard yet
 	Owns   func(sound []float32) bool    // a turn's sound, from its wake phrase, is the owner's voice; nil: anyone's is
+	Ahead  func() *Ahead                 // the model on this device, while it answers this device's chats, or nil
 	Config Config
 
 	mu        sync.Mutex
@@ -42,6 +44,13 @@ type Talk struct {
 	missed    string      // what the person didn't hear of what was said, told with their next ask
 	said      []said      // pieces handed to the app since the last "hush"
 	quietFrom time.Time   // when xenon's voice, and its echo, end or ended
+
+	ahead   *Ahead // the model the turn is read into
+	reading bool   // readAhead runs
+	want    string // the turn so far, as it would be asked, to read next
+	read    string // what the model has read
+	pause   bool   // the person paused after want: draft it once it is read
+	drafted string // what was drafted last
 
 	voice  *http.Client       // the natural voice it speaks in; nil: the device voice
 	next   *http.Client       // the natural voice, once ready, until the device voice is heard out
@@ -86,6 +95,7 @@ func (t *Talk) off() {
 	t.Tell("talk", map[string]any{"chat": t.chat, "on": false})
 	t.chat, t.turn, t.sound, t.byWake, t.strip = "", Turn{}, nil, false, false
 	t.writing, t.reply, t.cutOff, t.missed = false, "", false, ""
+	t.want, t.read, t.drafted = "", "", ""
 	if t.over != nil {
 		t.over.Stop()
 	}
@@ -147,9 +157,13 @@ func (t *Talk) Tick(cancelsEcho bool) (listen bool) {
 var wakeWord = regexp.MustCompile(`(?i)^\W*(hey\W+)?(xenon|zenon|non)\b\W*`)
 
 // Heard takes a line speech to text heard, Done once it is finished. Words
-// that cut in stop xenon, and the turn is asked once the person has
-// finished.
+// that cut in stop xenon, each finished line is read ahead, and the turn is
+// asked once the person has finished.
 func (t *Talk) Heard(h Heard) {
+	var ahead *Ahead
+	if t.Ahead != nil {
+		ahead = t.Ahead() // before t.mu: it takes the model's locks
+	}
 	t.mu.Lock()
 	if t.chat == "" {
 		t.mu.Unlock()
@@ -172,8 +186,46 @@ func (t *Talk) Heard(h Heard) {
 	if cut {
 		t.hush(true)
 	}
+	if ahead != t.ahead {
+		t.ahead, t.read, t.drafted = ahead, "", "" // another model, which has read nothing
+	}
+	if said := t.turn.Said(); h.Done && said != "" && ahead != nil {
+		t.want, t.pause = t.prompt(said), !speaking
+		if !t.reading {
+			t.reading = true
+			go t.readAhead()
+		}
+	}
 	t.mu.Unlock()
 	t.end()
+}
+
+// readAhead has the model read the turn so far, one read at a time, the
+// newest words next, and drafts the reply once the words of a pause are
+// read. Each is only a head start, so one that fails is let go.
+func (t *Talk) readAhead() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for t.ahead != nil && t.want != "" {
+		a, chat, want := t.ahead, t.chat, t.want
+		if want != t.read {
+			t.mu.Unlock()
+			a.Read(context.Background(), chat, want)
+			t.mu.Lock()
+			if t.ahead == a { // not another model meanwhile, which has read nothing
+				t.read = want
+			}
+			continue
+		}
+		if !t.pause || t.drafted == want {
+			break
+		}
+		t.drafted = want
+		t.mu.Unlock()
+		a.Draft(context.Background(), chat, want)
+		t.mu.Lock()
+	}
+	t.reading = false
 }
 
 // end asks the turn if the person has finished, or waits for them; not
@@ -201,6 +253,8 @@ func (t *Talk) end() {
 	stops := Stops(ask)
 	if ask != "" && !stops {
 		ask = t.prompt(ask)
+		t.missed, t.cutOff, t.reply = "", false, ""
+		t.want, t.read, t.drafted = "", "", ""
 	}
 	t.mu.Unlock()
 	switch {
@@ -226,6 +280,5 @@ func (t *Talk) prompt(ask string) string {
 	if t.cutOff {
 		missed += " " + Speakable(t.reply)
 	}
-	t.missed, t.cutOff, t.reply = "", false, ""
 	return Missed(missed, ask)
 }

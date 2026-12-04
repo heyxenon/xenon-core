@@ -2,7 +2,8 @@
 
 Talk to xenon out loud, on the device. You say "Hey xenon", or tap the mic, and talk; xenon asks your
 words in the chat as if you had typed them and speaks the reply as it is written, in a natural voice once it is ready and
-the device's own voice until then. It answers only your voice. Talk over it and it stops to listen. Hearing runs on sherpa-onnx,
+the device's own voice until then. It answers only your voice. With the model on this device, it reads your
+words in while you talk, so the answer starts sooner. Talk over it and it stops to listen. Hearing runs on sherpa-onnx,
 the natural voice on a second `llama-server`. Nothing leaves the device.
 
 ## What it does
@@ -14,6 +15,7 @@ the natural voice on a second `llama-server`. Nothing leaves the device.
 | [Only my voice](#only-my-voice) | It answers you, not someone else in the room | `owner.go`, `talk.go`, `bind/voice.go` |
 | [Hearing your turn](#hearing-your-turn) | Your words show as you say them; it knows when you're done | `ears.go`, `turn.go` |
 | [Talk mode](#talk-mode) | Your turn is asked in the chat, as if you had typed it; after a wake it waits 5 s for a follow-up | `talk.go` |
+| [Answering early](#answering-early) | With the model on this device, the reply starts as soon as you stop | `ahead.go`, `talk.go`, `thinking/request.go` |
 | [Speaking](#speaking) | The reply is spoken while it is still being written, in a natural voice | `spoken.go`, `reply.go`, `speak.go` |
 | [Cutting in](#cutting-in) | Talk over it to stop it; it doesn't hear itself | `turn.go`, `talk.go`, `reply.go` |
 
@@ -27,13 +29,15 @@ One turn, from your voice to its voice:
    ▼
  ears ─┬─▶ wake word ─▶ owner check, lenient ─────────────▶ talk starts
        │                                                        │
-       └─▶ voice detection ─▶ speech to text ─▶ heard lines ─▶ turn
+       └─▶ voice detection ─▶ speech to text ─▶ heard lines ─▶ turn ─▶ each line read, a pause drafted,
+                                    │                           │       into the model on this device
                                     │                           │ 1 s after your last words
                                     ▼                           ▼
                             "heard" to the app          owner check, strict
                                                                │
                                                                ▼
                                                         asked in the chat, as typing does
+                                                        (answered from the draft, if nothing came after it)
                                                                │ reply, as it is written
                                                                ▼
  app speaker, 24 kHz ◀── Speech ◀── Pocket on voice.sock ◀── cut into pieces to say
@@ -50,7 +54,8 @@ Who does what:
  │ device voice             │ ◀─────────── │         text, voiceprints      │
  │ mic button, heard line,  │   Speech     │ turn    when your turn is over │
  │ Voice section            │   events     │ talk    ask, speak, cut-in     │◀─▶ chats, as typing does
- └──────────────────────────┘              └───────────────────────────────┘
+ └──────────────────────────┘              │ ahead   read while you talk    │──▶ llama.sock: the model on this device
+                                           └───────────────────────────────┘
                                                            │ POST /tts
                                                            ▼
                                            voice.sock: Pocket on its own llama-server
@@ -94,6 +99,7 @@ The apps own the mic, the speaker and the screen. Go owns every decision.
     │                       ▲                                       │
     │                       │                                       ▼
     │                       │                          your turn, heard line by line
+    │                       │                           (each line read ahead, with the model here)
     │                       │                                       │ 1 s after your last words
     │                       │                                       ▼
     │                       │                          asked in the chat, if it's your voice
@@ -253,6 +259,41 @@ new chat that the event `talk` names. Tap the mic button again to stop.
 
 Files: `talk.go`.
 
+## Answering early
+
+With the model on this device, talk reads your words into its `llama-server` while you talk, so the
+answer starts sooner. A model on another device or in the cloud just gets the ask.
+
+```
+ you:        "what's on my"   "calendar tomorrow"   (pause)                       +1 s: turn over
+                   │                  │                │                               │
+ each line:    Read(line 1)      Read(lines 1-2)       │                               │
+               the turn's prompt, cut after your words, read into llama-server's cache
+                                                       ▼                               │
+ at a pause:                                   Draft(lines 1-2) ── reply written ahead │
+                                                       │                               ▼
+ the turn:                                             └── same request? answered from the draft at once
+                                                           anything newer said? the draft is dropped
+```
+
+- **Read** turns the exact request the turn would send (`thinking.Agent.Request`) into its prompt
+  (`/apply-template`), cuts it after your words and reads it with `n_predict 0`. When the turn comes,
+  llama-server has only its last few tokens left to read.
+- **Draft** sends that same request at a pause, its fields added at its end, with `draft: true`, the
+  turn's pause as `deadline_ms`, `draftStartTokens` as `admit_tokens` and `draftSliceSeconds` as
+  `slice_ms`. llama-server refuses it, with 503, if it couldn't start the reply before the turn is
+  asked. If the turn's request is the draft's byte for byte, it is answered from the draft's record.
+- **Drafts need our `speculative-draft.patch`,** which `shared/llama/build.sh` applies to every
+  llama-server it builds; talk drafts only when `GET /props` has `"draft"`. Reading needs no patch.
+- **`Request` is a dry run:** the turn runs on a copy of the chat kept in memory, and its request to
+  the model is kept instead of sent. A turn that would compact the chat first asks for something else,
+  and its draft is simply not answered from.
+- **Only a head start:** one read at a time, the newest words next; a read or draft that fails is let
+  go, and the turn is asked as always.
+
+Files: `ahead.go` (reading and drafting), `talk.go` (when), `thinking/request.go` (the turn's exact
+request), `bind/local.go` (the model on this device, while it answers this device's chats).
+
 ## Speaking
 
 ```
@@ -336,6 +377,8 @@ xenon.jsonc's `voice`, read into `Config` (`config.go`).
 | `ownWordsPercent` | 70 | speech to text hears xenon's echo with some words wrong, so most of a line's words, not all, make it xenon's own |
 | `ownWordsSeconds` | 4 | its echo comes back well within this; words older than this, said back, are the person's |
 | `echoTailSeconds` | 0.35 | a room's echo of xenon's voice dies down within this after it stops |
+| `draftStartTokens` | 8 | a draft is taken only if llama-server can read it and write this many tokens of the reply within the turn's pause (`turnOverSeconds`): enough to start speaking |
+| `draftSliceSeconds` | 0.1 | a draft reads its prompt in slices this long, so a newer read, or the turn, waits at most this |
 
 `vad`, Silero VAD v5 as sherpa-onnx runs it:
 
@@ -389,7 +432,9 @@ xenon.jsonc's `voice`, read into `Config` (`config.go`).
 Kept in Go, as contracts: the wake models' shapes (`wake.go`: 20 ms steps, two frames of 40 bands each,
 the checker's 198-frame window), with their thresholds in thresholds.json; "Hey xenon" as speech to text
 spells it (`wakeWord`); `owner.json`'s format; 24 kHz speech (`SpeechRate`, what Pocket makes and the apps play) and
-`voice.sock` (the socket, beside `llama.sock`, in `thinking/local`). The llama-server's flags, and how
+`voice.sock` (the socket, beside `llama.sock`, in `thinking/local`); a draft's fields (`draft`,
+`deadline_ms`, `admit_tokens`, `slice_ms`) and `GET /props`' `draft`, as `speculative-draft.patch` names
+them. The llama-server's flags, and how
 long it may take to load, come from `thinking.local` (`thinking/local/README.md#start`).
 
 ---
@@ -405,11 +450,14 @@ long it may take to load, come from `thinking.local` (`thinking/local/README.md#
 | `owner.go` | Only my voice | Your voice as taught, teaching it, and the wake and ask checks |
 | `wake.go` | Wake word | The two stages |
 | `turn.go` | Hearing, cutting in | When the turn is over; stop words; own words, cut-in, what was missed |
-| `talk.go` | Talk mode, wake word, only my voice, cutting in | Ask in the chat, or stop it; only the owner's turns; a wake's talk and its 5 s follow-up; cut-in; whether hearing listens over xenon's voice |
+| `talk.go` | Talk mode, wake word, only my voice, answering early, cutting in | Ask in the chat, or stop it; only the owner's turns; a wake's talk and its 5 s follow-up; each line read ahead, a pause drafted; cut-in; whether hearing listens over xenon's voice |
+| `ahead.go` | Answering early | Read the turn so far into the model on this device; draft the reply |
 | `spoken.go` | Speaking | The reply cut into pieces to speak |
 | `reply.go` | Speaking, cutting in | Speak the reply in the natural voice once it is ready, the device's own voice until then; hush; what was heard of it, and its echo |
 | `speak.go` | Speaking | Pocket's streamed `/tts` |
 | `config.go` | all | xenon.jsonc's `voice`: the models, how hearing hears, the wake word, the owner's voice, how soon a reply is spoken, the natural voice, cutting in |
+| `thinking/request.go` | Answering early | The exact request a turn would send the model on this device, made without sending it |
+| `bind/local.go` | Answering early | The model on this device to read into, while it answers this device's chats |
 | `internal/desktop/audio.go` | all, desktop | The desktop mic and speaker (malgo) |
 | `internal/sound` | all | Reading a recording; the apps' float32 samples, both ways |
 | `internal/libs` | Getting ready | Where an app ships a shared library |
@@ -421,7 +469,9 @@ speaker's `Played`: xenon's own words heard back, the person's two words, what t
 mic without echo cancelling listens. A wake's talk is tested the same way: its words lose "Hey xenon",
 it ends after 5 s of nothing, and a wake phrase over xenon's voice or its echo is dropped. Only my voice
 is tested on made-up voiceprints: how alike they are, teaching kept in `owner.json`, the wake refused
-until taught, and a turn checked on its sound from its wake phrase. Tests that
+until taught, and a turn checked on its sound from its wake phrase. Answering early is tested on a
+stand-in llama-server: each line read, the pause drafted as the turn's own request plus its fields, the
+newer words read after the ask; and `thinking`'s `Request` is the body the turn then sends. Tests that
 need the models skip unless `XENON_VOICE` (the models) and `XENON_VOICE_LIBS` (ONNX Runtime,
 sherpa-onnx) are set. With the test sets they also check:
 - **Wake against its reference run, score by score** (`XENON_WAKE`, the models' test clips), with both

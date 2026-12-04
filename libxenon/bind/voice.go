@@ -47,7 +47,7 @@ type hearing struct {
 
 func newHearing(x *Xenon) *hearing {
 	h := &hearing{x: x, frames: make(chan []float32, x.voice.MicQueue), owner: voice.NewOwner(x.voice.Owner)}
-	h.talk = &voice.Talk{Ask: h.ask, Stop: h.stop, Tell: x.send, Speech: x.host.Speech, Played: x.host.Played, Behind: h.behind, Owns: h.owns, Config: x.voice}
+	h.talk = &voice.Talk{Ask: h.ask, Stop: h.stop, Tell: x.send, Speech: x.host.Speech, Played: x.host.Played, Behind: h.behind, Owns: h.owns, Ahead: x.ahead, Config: x.voice}
 	if body, err := os.ReadFile(h.ownerFile()); err == nil {
 		json.Unmarshal(body, &h.owner)
 	}

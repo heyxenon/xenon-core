@@ -67,6 +67,8 @@
     "ownWordsPercent": 70, // a line heard with this much of xenon's words is its own echo
     "ownWordsSeconds": 4, // xenon's words count as its own this long after it said them
     "echoTailSeconds": 0.35, // xenon's echo may be heard this long after its voice stops
+    "draftStartTokens": 8, // a draft is taken only if this much of the reply is written before the turn is asked
+    "draftSliceSeconds": 0.1, // a draft reads in slices this long, the most a newer request waits
     // Silero VAD tells speech from quiet.
     "vad": {
       "threads": 1,
