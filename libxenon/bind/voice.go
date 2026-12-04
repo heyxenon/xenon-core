@@ -88,7 +88,7 @@ func voiceCall(name string, h *hearing) func(args string) (string, error) {
 	switch name {
 	case "hearing": // {"wake":true,"chat":"…","cancelsEcho":true,"anyone":false,"natural":false}: the wake word, the chat on screen a wake talks in, whether the app's mic cancels the echo of xenon's voice, whether anyone's voice is answered, and whether xenon speaks in the natural voice; told each time the mic opens
 		return with(h.set)
-	case "teach": // {"on":true} starts over: "Hey xenon" Phrases times, then Sentences read out, each told in "taught"; answers {"of":…}, the takes it needs
+	case "teach": // {"on":true} starts over: "Hey xenon" Phrases times, then Sentences read out, each told in "taught"; answers how many of each, and of all, for the app's steps
 		return answering(func(a struct{ On bool }) (map[string]int, error) {
 			h.mu.Lock()
 			if h.teaching = a.On; a.On {
@@ -97,7 +97,7 @@ func voiceCall(name string, h *hearing) func(args string) (string, error) {
 			h.mu.Unlock()
 			h.ready()
 			c := h.x.voice.Owner
-			return map[string]int{"of": c.Phrases + c.Sentences}, nil
+			return map[string]int{"phrases": c.Phrases, "sentences": c.Sentences, "of": c.Phrases + c.Sentences}, nil
 		})
 	case "talk": // {"chat":"…","on":true}, the mic button; chat "" starts one, which the event "talk" names
 		return with(func(a struct {

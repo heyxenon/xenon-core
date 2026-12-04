@@ -595,6 +595,7 @@
     "stopped_hearing": "I stopped hearing you: {why}",
     "cant_speak": "I can't speak in this computer's own voice: {why}",
     "not_kept": "I heard you, but couldn't keep your voice for next time: {why}",
-    "cant_play": "I couldn't play that recording: {why}"
+    "cant_play": "I couldn't play that recording: {why}",
+    "using_mic": "Using {mic}"
   }
 }

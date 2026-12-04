@@ -535,6 +535,7 @@
     "stopped_hearing": "Dejé de oírte: {why}",
     "cant_speak": "No puedo hablar con la voz de este ordenador: {why}",
     "not_kept": "Te oí, pero no pude guardar tu voz para la próxima vez: {why}",
-    "cant_play": "No pude reproducir esa grabación: {why}"
+    "cant_play": "No pude reproducir esa grabación: {why}",
+    "using_mic": "Usando {mic}"
   }
 }
