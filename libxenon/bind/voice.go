@@ -276,7 +276,7 @@ func (h *hearing) woke(ears *voice.Ears, hd voice.Heard) {
 	}
 	if checks {
 		if owns, alike := owner.Woke(ears.Voice(hd.Woke)); !owns {
-			h.x.send("not_owner", map[string]float32{"score": alike})
+			h.notOwner("wake", alike)
 			return
 		}
 	}
@@ -307,9 +307,16 @@ func (h *hearing) owns(sound []float32) bool {
 	}
 	owns, alike := owner.Asked(ears.Voice(sound))
 	if !owns {
-		h.x.send("not_owner", map[string]float32{"score": alike})
+		h.notOwner("turn", alike)
 	}
 	return owns
+}
+
+// notOwner tells the app, and the log, that a wake or a turn wasn't the
+// owner's voice, and how alike it was.
+func (h *hearing) notOwner(what string, alike float32) {
+	log.Printf("voice: a %s not in the owner's voice, %.2f alike", what, alike)
+	h.x.send("not_owner", map[string]float32{"score": alike})
 }
 
 // teachTake keeps a take of the owner's voice, a "Hey xenon" or a sentence

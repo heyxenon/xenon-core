@@ -228,7 +228,7 @@ it wakes, and strictly on the whole turn before anything is asked.
   1.7%); other people pass the wake about 40% of the time (39.6%) and the ask about 2% (2.2%).
 - **Every turn is checked,** whether a wake or the mic button started talk: its sound from the wake
   phrase on, without the lines that were xenon's own voice heard back. One that isn't yours is dropped,
-  and `not_owner` says how alike it was. "Stop" is never checked.
+  and `not_owner` says how alike it was, as does the log, for wakes too. "Stop" is never checked.
 - **The wake checker is laxer with the check on:** 1.5 instead of thresholds.json's 2.25, as the owner
   check turns other voices away.
 - **`anyone`** answers everyone.
