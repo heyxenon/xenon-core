@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"encoding/json"
+	"log"
 	"slices"
 	"sync"
 
@@ -98,8 +99,20 @@ func (p *player) pull(out []byte) {
 }
 
 // Listen opens the default mic and hands hear its sound as it comes: 16 kHz
-// mono float32 little-endian, 100 ms at a time. stop closes it.
-func (Host) Listen(hear func(pcm []byte)) (stop func(), err error) {
+// mono float32 little-endian, 100 ms at a time. It hears through the
+// system's echo cancelling where there is one for xenon (listen_*.go), and
+// says so; stop closes it.
+func (Host) Listen(hear func(pcm []byte)) (stop func(), cancelsEcho bool, err error) {
+	if stop, err = listenEchoFree(hear); err == nil {
+		return stop, true, nil
+	}
+	log.Printf("voice: %v, so xenon stops hearing while its device voice speaks", err)
+	stop, err = listen(hear)
+	return stop, false, err
+}
+
+// listen opens the default mic as it is.
+func listen(hear func(pcm []byte)) (stop func(), err error) {
 	ctx, err := malgo.InitContext(nil, malgo.ContextConfig{}, nil)
 	if err != nil {
 		return nil, err
