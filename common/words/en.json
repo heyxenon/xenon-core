@@ -31,7 +31,8 @@
     "why": "Why?",
     "remove": "Remove",
     "start": "Start",
-    "send": "Send"
+    "send": "Send",
+    "no_space": "This device is out of space. Free some up, then try again."
   },
   "join": {
     "about_computer": "Ask, and xenon does it on your computer.",

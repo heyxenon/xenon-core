@@ -28,7 +28,8 @@
         "try_again": "Reintentar",
         "turn_on": "Activar",
         "start": "Iniciar",
-        "send": "Enviar"
+        "send": "Enviar",
+        "no_space": "Este dispositivo se quedó sin espacio. Libera algo y vuelve a intentarlo."
     },
     "join": {
         "about_computer": "Pide lo que quieras que se haga. xenon lo hace en tu computadora, como lo harías tú.",
