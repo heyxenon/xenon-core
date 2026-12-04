@@ -519,6 +519,19 @@
     "stopped_hearing": "Dejé de oírte: {why}",
     "cant_speak": "No puedo hablar con la voz de este ordenador: {why}",
     "not_kept": "Te oí, pero no pude guardar tu voz para la próxima vez: {why}",
-    "cant_play": "No pude reproducir esa grabación: {why}"
+    "cant_play": "No pude reproducir esa grabación: {why}",
+    "wake_phrase": "Hey xenon",
+    "teach_quiet": "Cada una empieza a escuchar sola. Ayuda estar en un sitio tranquilo.",
+    "using_mic": "Usando {mic}",
+    "teach_step": "{take} de {of}",
+    "teach_good": "Esa está bien",
+    "teach_try": "Pruébalo ahora: di “Hey xenon”.",
+    "teach_not_you": "xenon oyó “Hey xenon”, pero aún no tu voz.",
+    "teach_over": "Enseñársela otra vez",
+    "teach_privately": "xenon aprende cómo suenas, así que normalmente otras personas no pueden activarlo. Tus grabaciones se borran; lo que aprendió se queda en este dispositivo.",
+    "natural_about": "Más cálida y humana. Se descarga la primera vez; hasta entonces, oyes la voz de siempre.",
+    "cut_in": "Habla cuando quieras para interrumpir",
+    "not_you": "Eso no sonaba como tú, así que no respondí.",
+    "type_instead": "Escribir en su lugar"
   }
 }

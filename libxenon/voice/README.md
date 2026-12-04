@@ -55,7 +55,7 @@ Who does what:
  │ speaker 24 kHz           │   Played     │         detection, speech to   │
  │ device voice             │ ◀─────────── │         text, voiceprints      │
  │ mic button, heard line,  │   Speech     │ turn    when your turn is over │
- │ Voice section            │   events     │ talk    ask, speak, cut-in     │◀─▶ chats, as typing does
+ │ Voice section, teaching  │   events     │ talk    ask, speak, cut-in     │◀─▶ chats, as typing does
  └──────────────────────────┘              │ ahead   read while you talk    │──▶ llama.sock: the model on this device
                                            └───────────────────────────────┘
                                                            │ POST /tts
@@ -72,7 +72,7 @@ The apps own the mic, the speaker and the screen. Go owns every decision.
 | From the app | |
 |---|---|
 | `hearing` | `wake`: listen for "Hey xenon"; `chat`: the chat on screen, which a wake talks in; `cancelsEcho: true`: the app's mic cancels the echo of xenon's voice; `anyone: true`: answer anyone's voice, not only the owner's; `natural: true`: speak in the natural voice. Told again each time the mic opens, which starts the wake word over |
-| `teach` | `on: true`: teach xenon the owner's voice, from the start; `on: false` stops |
+| `teach` | `on: true`: teach xenon the owner's voice, from the start; `on: false` stops. Answers `phrases` and `sentences`, the takes to come, for the app's steps |
 | `talk` | The mic button: talk in this chat, or stop |
 | `stop` | The chat's Stop button also hushes xenon |
 | `hear_file` | Hear a `.wav` or `.f32` as if from the mic, at its pace |

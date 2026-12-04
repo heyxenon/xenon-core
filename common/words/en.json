@@ -579,6 +579,19 @@
     "stopped_hearing": "I stopped hearing you: {why}",
     "cant_speak": "I can't speak in this computer's own voice: {why}",
     "not_kept": "I heard you, but couldn't keep your voice for next time: {why}",
-    "cant_play": "I couldn't play that recording: {why}"
+    "cant_play": "I couldn't play that recording: {why}",
+    "wake_phrase": "Hey xenon",
+    "teach_quiet": "Each one starts listening by itself. Somewhere quiet helps.",
+    "using_mic": "Using {mic}",
+    "teach_step": "{take} of {of}",
+    "teach_good": "That one's good",
+    "teach_try": "Try it now: say “Hey xenon”.",
+    "teach_not_you": "xenon heard “Hey xenon”, but not your voice yet.",
+    "teach_over": "Teach it again",
+    "teach_privately": "xenon learns how you sound, so other people usually can't wake it. Your recordings are deleted; what it learned stays on this device.",
+    "natural_about": "Warmer and more human. It downloads the first time; until then, you hear the usual voice.",
+    "cut_in": "Talk any time to cut in",
+    "not_you": "That didn't sound like you, so I didn't answer.",
+    "type_instead": "Type instead"
   }
 }
