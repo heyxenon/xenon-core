@@ -311,7 +311,12 @@ func (c Config) guard(ctx agent.Context, t tool.Tool, args map[string]any) (map[
 	if c.Guard == nil {
 		return nil, nil
 	}
-	return c.Guard(ctx, latestSaid(ctx.Session()), t.Name(), args)
+	// A tool's context has no session, so read the chat from the store.
+	got, err := c.Chats.Get(ctx, &session.GetRequest{AppName: AppName, UserID: UserID, SessionID: ctx.SessionID()})
+	if err != nil {
+		return nil, err
+	}
+	return c.Guard(ctx, latestSaid(got.Session), t.Name(), args)
 }
 
 // latestSaid is the text of the messages the chat got last.
