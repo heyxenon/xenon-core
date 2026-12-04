@@ -77,6 +77,7 @@ func (t *Talk) say(piece string) {
 		return
 	}
 	t.turn.Spoke(piece, time.Now())
+	defer t.speaking() // tells the app it speaks
 	if t.voiceNow() == nil {
 		t.said = append(t.said, said{text: piece, size: int64(utf8.RuneCountInString(piece))})
 		t.Tell("speak", map[string]string{"text": piece})
@@ -149,20 +150,26 @@ func (t *Talk) sayQueue() {
 	for _, piece := range rest {
 		t.say(piece)
 	}
+	t.speaking() // hushed, it tells the app it stopped
 }
 
 // speaking says whether the person is still hearing what xenon said, or
-// will, and keeps when its voice, and its echo, end. t.mu is held.
+// will, keeps when its voice, and its echo, end, and tells the app
+// "speaking" as that changes. t.mu is held.
 func (t *Talk) speaking() bool {
 	var made int64
 	for _, s := range t.said {
 		made += s.size
 	}
-	if t.saying || len(t.queue) > 0 || t.Played() < made {
+	on := t.saying || len(t.queue) > 0 || t.Played() < made
+	if on {
 		t.quietFrom = time.Now().Add(seconds(t.Config.EchoTailSeconds))
-		return true
 	}
-	return false
+	if on != t.spoke {
+		t.spoke = on
+		t.Tell("speaking", map[string]bool{"on": on})
+	}
+	return on
 }
 
 // echoing says whether xenon's voice, or its echo, may be heard now. t.mu
@@ -192,6 +199,7 @@ func (t *Talk) hush(cut bool) {
 	}
 	t.ctx, t.hushed = nil, nil
 	t.Tell("hush", map[string]string{})
+	t.speaking()
 }
 
 // unheard is what the person hasn't heard of what xenon said since the last

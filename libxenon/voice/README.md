@@ -90,6 +90,7 @@ The apps own the mic, the speaker and the screen. Go owns every decision.
 | `talk` | Talk is on or off in a chat |
 | `Speech(pcm)` | The natural voice's sound, 24 kHz, in order with the events |
 | `speak`, `hush` | Speak with the device's own voice; stop speaking |
+| `speaking` | `on`: xenon speaks, in either voice, until the person has heard it all or it is hushed; `off` |
 
 ## Lifecycle
 
@@ -319,7 +320,8 @@ request), `bind/local.go` (the model on this device, while it answers this devic
   speech-dispatcher, Windows' speech synthesizer); with the natural voice on, until Pocket is ready, and
   if it stops or fails. The switch to Pocket waits until you have heard all the device voice said, so it
   never cuts it off.
-- **`Played` says how much you have heard;** xenon is speaking until you have heard it all.
+- **`Played` says how much you have heard;** xenon is speaking until you have heard it all. `speaking`
+  tells the app when that starts and ends, so it can show it, and that you can cut in.
 - **Hushed** by cutting in, "stop" said out loud, the Stop button, or turning talk off: what is said
   stops at once, and the rest of the reply isn't spoken.
 - **Windows and Linux:** Go speaks for their apps: Pocket on their speaker, and `speak` in the
