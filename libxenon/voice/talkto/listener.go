@@ -59,11 +59,12 @@ func (l *Listener) Join() {
 		}
 	})
 	l.Link.Handle(kindPlayed, l.played)
-	l.Link.OnLink(nil, func(device string) {
+	gone := func(device string) {
 		if l.from(device) {
 			l.end()
 		}
-	})
+	}
+	l.Link.OnLink(gone, gone) // a link that opens anew replaces the old without closing it: the caller started over
 }
 
 // Tell sends the caller's app an event.
