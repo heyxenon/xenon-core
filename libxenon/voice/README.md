@@ -458,6 +458,8 @@ reply is written, cutting in, the owner check. The apps change nothing: they pla
   the wire adds the tailnet's latency and a frame.
 - **The Wear OS watch** talks only this way: its mic button sends your voice to the device picked in its Devices, and
   it plays what comes back. It has no models, so it can't learn your voice, and that device answers anyone through it.
+- **The Apple Watch** does the same from its Rust core (`apple/WatchCore/src/talk.rs` speaks this wire), and its mic
+  cancels the echo of what it plays, so a spoken "Stop" works there too.
 
 Files: `talkto/` (`wire.go` what crosses, `caller.go` the phone, `listener.go` the Mac), `bind/voice.go`
 (the phone's talk call and wake, the Mac's guest).
@@ -649,4 +651,5 @@ llama-server logs its first sound and speed, never played (`go test -tags real -
 
 On devices, speech goes in as files, so tests stay silent: Android's debug `HearFile` receiver; on a Mac or
 iPhone, the link `xenon://hear?talk=true` or `xenon://hear?path=Documents/hello.wav` in Debug and Test builds;
+on the Apple Watch, `talk-on`, `talk-off` or a WAV put in the app's Documents in a Debug build;
 on Windows and Linux, `Xenon.Desktop talk on` and `Xenon.Desktop hear <full path>` in a Debug build.
