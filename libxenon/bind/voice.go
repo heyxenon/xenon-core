@@ -359,6 +359,9 @@ func (h *hearing) woke(ears *voice.Ears, hd voice.Heard) {
 // heard tells the app and talk the words heard.
 func (h *hearing) heard(hd voice.Heard) {
 	h.tell("heard", map[string]any{"words": hd.Words, "done": hd.Done})
+	if g := h.guest.Load(); g != nil && hd.Done {
+		log.Printf("voice: heard a turn from %s", g.Device)
+	}
 	h.talk.Heard(hd)
 }
 
@@ -630,6 +633,7 @@ func (h *hearing) talkTo(device, chat string, on, byWake bool) error {
 	anyone, cancelsEcho := h.anyone, h.cancelsEcho || h.micCancels
 	owner, _ := json.Marshal(h.owner)
 	h.mu.Unlock()
+	log.Printf("voice: streams the mic to %s", device)
 	return h.caller.Open(device, talkto.Open{Chat: chat, Wake: byWake, Anyone: anyone, CancelsEcho: cancelsEcho, Owner: owner})
 }
 
