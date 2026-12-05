@@ -216,15 +216,20 @@ func (h *hearing) ready() {
 // useMic opens the mic while wake, teach or talk is on, or closes it, where
 // the Host opens it for Go: the desktops, whose apps have no sound code.
 func (h *hearing) useMic() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.setMic(h.guest.Load() == nil && (h.wake || h.teaching || h.talk.On() != "" || h.caller.On()))
+}
+
+// setMic opens or closes the mic where the Host opens it for Go. h.mu is held.
+func (h *hearing) setMic(wanted bool) {
 	mic, ok := h.x.host.(interface {
 		Listen(hear func(pcm []byte)) (stop func(), cancelsEcho bool, err error)
 	})
 	if !ok {
 		return
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	switch wanted := h.guest.Load() == nil && (h.wake || h.teaching || h.talk.On() != "" || h.caller.On()); {
+	switch {
 	case wanted && h.micOff == nil:
 		off, cancels, err := mic.Listen(h.x.Hear)
 		if err != nil {
@@ -630,6 +635,7 @@ func (h *hearing) talkTo(device, chat string, on, byWake bool) error {
 		return nil
 	}
 	h.mu.Lock()
+	h.setMic(true) // before the talk opens, which says whether the mic cancels the echo
 	anyone, cancelsEcho := h.anyone, h.cancelsEcho || h.micCancels
 	owner, _ := json.Marshal(h.owner)
 	h.mu.Unlock()
