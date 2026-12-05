@@ -3,6 +3,7 @@ package local
 import (
 	"os/exec"
 	"sync"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -23,12 +24,14 @@ var job = sync.OnceValues(func() (windows.Handle, error) {
 	return j, nil
 })
 
-// startChild starts llama-server in job, so Windows ends it with xenon.
+// startChild starts llama-server in job, so Windows ends it with xenon, and
+// without a console window of its own.
 func startChild(cmd *exec.Cmd) error {
 	j, err := job()
 	if err != nil {
 		return err
 	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
