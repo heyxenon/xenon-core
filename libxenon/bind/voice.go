@@ -65,7 +65,7 @@ func newHearing(x *Xenon) *hearing {
 	if body, err := os.ReadFile(h.ownerFile()); err == nil {
 		json.Unmarshal(body, &h.owner)
 	}
-	h.caller = &talkto.Caller{Config: x.voice.TalkTo, Event: x.host.Event, Speech: x.host.Speech, Played: x.host.Played, Failed: h.talkFailed}
+	h.caller = &talkto.Caller{Config: x.voice.TalkTo, Event: x.host.Event, Speech: x.host.Speech, Played: x.host.Played, Failed: h.talkFailed, Label: x.label}
 	go h.run()
 	return h
 }
@@ -158,7 +158,7 @@ func voiceCall(name string, h *hearing) func(args string) (string, error) {
 				return &words.Word{Key: "voice.teach_first"}
 			}
 			if a.On && h.guest.Load() != nil {
-				return &words.Word{Key: "voice.peer_busy", Args: words.Args{"device": h.x.deviceName()}}
+				return &words.Word{Key: "voice.peer_busy", Args: words.Args{"device": h.x.label(h.x.deviceName())}}
 			}
 			var err error
 			if device := h.remoteDevice(); device != "" {
@@ -651,6 +651,14 @@ func (h *hearing) wokeRemote(device, chat string, ears *voice.Ears, hd voice.Hea
 	h.caller.Send(ears.Since(hd.Ago))
 }
 
+// label is how the person knows device: its label, else its name.
+func (x *Xenon) label(device string) string {
+	if node, err := x.node(); err == nil {
+		return node.Label(device)
+	}
+	return device
+}
+
 // talkFailed tells the app that its talk with another device ended by itself, and why.
 func (h *hearing) talkFailed(chat string, why error) {
 	h.x.send("hearing", failed(said(why, "voice.not_ready")))
@@ -662,7 +670,7 @@ func (h *hearing) talkFailed(chat string, why error) {
 // mic, unless this device is busy with its own person.
 func (h *hearing) Admit(g *talkto.Guest) error {
 	if h.guest.Load() != nil || h.talk.On() != "" {
-		busy := &words.Word{Key: "voice.peer_busy", Args: words.Args{"device": h.x.deviceName()}}
+		busy := &words.Word{Key: "voice.peer_busy", Args: words.Args{"device": h.x.label(h.x.deviceName())}}
 		g.Tell("hearing", failed(busy))
 		g.Tell("talk", map[string]any{"chat": g.Chat, "on": false}) // ends the caller's talk
 		return busy

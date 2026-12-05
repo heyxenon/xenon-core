@@ -20,6 +20,7 @@ type Caller struct {
 	Speech func(pcm []byte)             // plays the natural voice, as Host.Speech does
 	Played func() int64                 // what the app played, as Host.Played does
 	Failed func(chat string, why error) // the talk ended by itself
+	Label  func(device string) string   // how the person knows device
 
 	mu      sync.Mutex
 	device  string // "" while off
@@ -47,7 +48,7 @@ func (c *Caller) On() bool {
 // Open starts a talk in o.Chat with device, which must be linked.
 func (c *Caller) Open(device string, o Open) error {
 	if !slices.Contains(c.Link.Linked(), device) {
-		return &words.Word{Key: "voice.peer_unreachable", Args: words.Args{"device": device}}
+		return &words.Word{Key: "voice.peer_unreachable", Args: words.Args{"device": c.Label(device)}}
 	}
 	c.Close()
 	c.mu.Lock()
@@ -115,7 +116,7 @@ func (c *Caller) fail(key string) {
 	device, chat := c.device, c.chat
 	c.mu.Unlock()
 	if c.hangUp() != "" {
-		c.Failed(chat, &words.Word{Key: key, Args: words.Args{"device": device}})
+		c.Failed(chat, &words.Word{Key: key, Args: words.Args{"device": c.Label(device)}})
 	}
 }
 

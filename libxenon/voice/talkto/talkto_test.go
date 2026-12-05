@@ -51,7 +51,7 @@ type pair struct {
 func newPair(t *testing.T, listens bool) *pair {
 	phoneEnd, macEnd := nettest.NewLoop(t, "phone", "mac")
 	p := &pair{mac: &recorder{ended: make(chan struct{})}, link: phoneEnd, events: make(chan string, 100), failed: make(chan error, 1)}
-	p.phone = &Caller{Link: phoneEnd, Config: config, Played: func() int64 { return 0 }, Speech: func([]byte) {},
+	p.phone = &Caller{Link: phoneEnd, Config: config, Label: func(d string) string { return d }, Played: func() int64 { return 0 }, Speech: func([]byte) {},
 		Event:  func(topic, body string) { p.events <- topic },
 		Failed: func(_ string, why error) { p.failed <- why }}
 	p.phone.Join()
