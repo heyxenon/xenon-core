@@ -456,6 +456,8 @@ reply is written, cutting in, the owner check. The apps change nothing: they pla
 - **Raw sound crosses:** 64 KB/s up, 96 KB/s back. Fine on a tailnet; 16-bit halves it, and Opus is the step after.
   Measured in one process with the real models, a 3.9 s ask is heard 0 to 0.1 s later through the link than on the Mac itself;
   the wire adds the tailnet's latency and a frame.
+- **The Wear OS watch** talks only this way: its mic button sends your voice to the device picked in its Devices, and
+  it plays what comes back. It has no models, so it can't learn your voice, and that device answers anyone through it.
 
 Files: `talkto/` (`wire.go` what crosses, `caller.go` the phone, `listener.go` the Mac), `bind/voice.go`
 (the phone's talk call and wake, the Mac's guest).

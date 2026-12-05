@@ -336,6 +336,7 @@
         "title": "Elige un modelo",
         "unknown": "xenon no conoce el modelo {model}.",
         "who_answers": "Quién responde",
+        "answers": "Responde {device}",
         "closed_for_memory": "El sistema cerró el modelo para liberar memoria. Si vuelve a pasar, elige un modelo más pequeño.",
         "crashed": "El modelo falló.",
         "ended": "El modelo se cerró solo.",
