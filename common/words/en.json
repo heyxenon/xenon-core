@@ -372,7 +372,9 @@
     "needs_notices": "xenon needs your notifications",
     "needs_reminders": "xenon needs your reminders",
     "tap": "Tap to allow.",
+    "your_activity": "your physical activity",
     "your_files": "your files",
+    "your_heart_rate": "your heart rate",
     "your_notifications": "your notifications"
   },
   "model": {

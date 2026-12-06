@@ -319,7 +319,9 @@
         "full_screen_alerts": "alertas a pantalla completa",
         "screen_control": "control de la pantalla",
         "tap": "Toca para permitir.",
+        "your_activity": "tu actividad física",
         "your_files": "tus archivos",
+        "your_heart_rate": "tu ritmo cardíaco",
         "your_notifications": "tus notificaciones"
     },
     "model": {
