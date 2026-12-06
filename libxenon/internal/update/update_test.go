@@ -66,6 +66,9 @@ func TestASignedNewerBuildIsDownloadedOnce(t *testing.T) {
 		t.Fatalf("downloaded %q", got)
 	}
 	hits := s.hits
+	if r.SHA256 != sha(s.build) {
+		t.Fatalf("ready without the file's hash: %+v", r)
+	}
 	if again, _ := Check(context.Background(), s.config(pub), folder, Ask{Platform: "android", Build: 6, Now: true}); again != r || s.hits != hits {
 		t.Fatalf("the ready build was fetched again: %+v", again)
 	}
@@ -103,7 +106,7 @@ func TestADownloadThatDoesNotMatchTheListIsThrownAway(t *testing.T) {
 	}
 }
 
-func TestTheListIsFetchedOnceADayOffAMeteredNetwork(t *testing.T) {
+func TestTheListIsFetchedOnceADayAndNeverUnaskedOnAMeteredNetwork(t *testing.T) {
 	pub, priv, _ := ed25519.GenerateKey(nil)
 	s := serve(t, []byte("xenon"))
 	s.publish(t, sha(s.build), priv)
@@ -119,7 +122,6 @@ func TestTheListIsFetchedOnceADayOffAMeteredNetwork(t *testing.T) {
 	if s.hits != 0 {
 		t.Fatal("fetched on a metered network")
 	}
-	check(Ask{Metered: true, Charging: true})
 	check(Ask{})
 	if s.hits != 1 {
 		t.Fatalf("fetched %d times in a day", s.hits)
@@ -142,4 +144,3 @@ func sign(releases map[string]Release, key ed25519.PrivateKey) ([]byte, error) {
 	// Compact, so the body keeps the exact bytes the signature covers.
 	return json.Marshal(Manifest{Body: body, Sig: ed25519.Sign(key, body)})
 }
-

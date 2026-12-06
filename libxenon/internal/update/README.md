@@ -1,10 +1,10 @@
 # update
 
-Fetches a newer xenon for the apps that install their own updates: Android from outside Google Play, and Linux. Once a day, and when the person presses Check for updates, it reads a signed list of releases, downloads the build for this device, checks its size and SHA-256 against the list, and answers the call `update` with the file. The app installs it its own way.
+Fetches a newer xenon for the apps that install their own updates: Android from outside Google Play, Linux and Windows. Once a day, and when the person presses Check for updates, it reads a signed list of releases, downloads the build for this device, checks its size and SHA-256 against the list, and answers the call `update` with the file and its SHA-256. The app installs it its own way; on Windows, Velopack applies only that checked file.
 
-It waits for a network that costs nothing, or for the device to charge, unless the person asked.
+On a metered network it doesn't look on its own, even while charging; only the person's Check for updates does. One check runs at a time; another answers that xenon is already downloading.
 
-The Mac updates through Sparkle, which checks its own signed appcast with the same key. Windows updates through Velopack, and takes a build only when its SHA-256 matches the `windows-x64` entry of this list, which the call `update.release` answers. iPhone, Apple Watch and the Play build update from their stores.
+The Mac updates through Sparkle, which checks its own signed appcast with the same key. iPhone, Apple Watch and the Play build update from their stores.
 
 ## The list
 
@@ -15,7 +15,7 @@ The Mac updates through Sparkle, which checks its own signed appcast with the sa
  "sig": "…"}
 ```
 
-`sig` is the ed25519 signature of the exact bytes of `body`. A platform is `android`, `windows-x64`, `linux-x86_64` or `linux-arm64` (the .deb), or `linux-x86_64-appimage` or `linux-arm64-appimage`. An app only takes a build higher than its own; outside Android the build is the release commit's time in minutes, `$(( $(git log -1 --format=%ct) / 60 ))`.
+`sig` is the ed25519 signature of the exact bytes of `body`. A platform is `android`, `windows` (Velopack's full package), `linux-x86_64` or `linux-arm64` (the .deb), or `linux-x86_64-appimage` or `linux-arm64-appimage`. An app only takes a build higher than its own; outside Android the build is the release commit's time in minutes, `$(( $(git log -1 --format=%ct) / 60 ))`.
 
 ## Signing a release
 

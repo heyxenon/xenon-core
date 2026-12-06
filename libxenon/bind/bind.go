@@ -410,13 +410,9 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return x.stopModel()
 	case "model_ended": // iPhone: {"why":"…"}, once the app's llama-server ended
 		return x.modelEnded(args)
-	case "update": // {"platform":"android","build":7,"metered":false,"charging":true,"now":false}
+	case "update": // {"platform":"android","build":7,"metered":false,"now":false}
 		return answering(func(a update.Ask) (update.Ready, error) {
 			return update.Check(x.ctx, x.update, filepath.Join(x.dir, "update"), a)
-		})(args)
-	case "update.release": // {"platform":"windows-x64"}, answering the signed list's entry for it
-		return answering(func(a struct{ Platform string }) (update.Release, error) {
-			return update.Newest(x.ctx, x.update, a.Platform)
 		})(args)
 	case "accounts":
 		return x.accountList()

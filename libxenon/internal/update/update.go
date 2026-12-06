@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -45,36 +46,55 @@ type Manifest struct {
 }
 
 // Ready is a downloaded and checked build, or nothing when File is "".
+// SHA256 lets an installer that runs as root check the file once more.
 type Ready struct {
 	Version string `json:"version,omitempty"`
 	Build   int64  `json:"build,omitempty"`
 	File    string `json:"file,omitempty"`
+	SHA256  string `json:"sha256,omitempty"`
 }
 
 // Ask is what the app knows: which list entry it installs, its own build,
-// and the state of the network and battery.
+// and whether the network costs the person.
 type Ask struct {
-	Platform string `json:"platform"` // e.g. "android" or "linux-amd64-deb"
+	Platform string `json:"platform"` // e.g. "android" or "linux-x86_64"
 	Build    int64  `json:"build"`
 	Metered  bool   `json:"metered"`
-	Charging bool   `json:"charging"`
 	Now      bool   `json:"now"` // the person asked, so neither the day nor the network holds it back
 }
 
 // Every is how often the list is fetched without being asked.
 const Every = 24 * time.Hour
 
+// listWait bounds fetching the list, which is small; a download may take long.
+const listWait = 30 * time.Second
+
 var (
 	client  = &http.Client{Timeout: time.Hour}
-	running sync.Mutex // a daily check and a click must not write the same file
+	running sync.Mutex // one check at a time, so two never write the same file
+
+	unreachable = &words.Word{Key: "general.update_unreachable"}
+	busy        = &words.Word{Key: "general.update_busy"}
+	failed      = &words.Word{Key: "general.update_failed"}
 )
 
 // Check returns the build waiting in folder, or fetches the list and
 // downloads a newer build than a.Build. It returns an empty Ready when there
-// is none, or when it isn't time to look yet.
+// is none, or when it isn't time to look yet. Its errors are words.
 func Check(ctx context.Context, c Config, folder string, a Ask) (Ready, error) {
-	running.Lock()
+	if !running.TryLock() {
+		return Ready{}, busy
+	}
 	defer running.Unlock()
+	r, err := check(ctx, c, folder, a)
+	var word *words.Word
+	if err != nil && !errors.As(err, &word) {
+		return Ready{}, failed // the folder couldn't be written, such as a full disk
+	}
+	return r, err
+}
+
+func check(ctx context.Context, c Config, folder string, a Ask) (Ready, error) {
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return Ready{}, err
 	}
@@ -88,7 +108,9 @@ func Check(ctx context.Context, c Config, folder string, a Ask) (Ready, error) {
 	if err := os.WriteFile(checked, nil, 0o644); err != nil {
 		return Ready{}, err
 	}
-	rel, err := Newest(ctx, c, a.Platform)
+	listCtx, cancel := context.WithTimeout(ctx, listWait)
+	rel, err := newest(listCtx, c, a.Platform)
+	cancel()
 	if err != nil || rel.Build <= a.Build {
 		return Ready{}, err
 	}
@@ -96,7 +118,7 @@ func Check(ctx context.Context, c Config, folder string, a Ask) (Ready, error) {
 	if err := download(ctx, rel, file); err != nil {
 		return Ready{}, err
 	}
-	r := Ready{Version: rel.Version, Build: rel.Build, File: file}
+	r := Ready{Version: rel.Version, Build: rel.Build, File: file, SHA256: strings.ToLower(rel.SHA256)}
 	saved, _ := json.Marshal(r)
 	return r, os.WriteFile(filepath.Join(folder, "ready.json"), saved, 0o644)
 }
@@ -118,18 +140,18 @@ func waiting(folder string, build int64) (Ready, bool) {
 }
 
 // due says a day has passed since the last look, on a network that doesn't
-// cost the person, or while charging.
+// cost the person.
 func due(checked string, a Ask) bool {
-	if a.Metered && !a.Charging {
+	if a.Metered {
 		return false
 	}
 	seen, err := os.Stat(checked)
 	return err != nil || time.Since(seen.ModTime()) >= Every
 }
 
-// Verify reads a signed list and returns its releases, or an error when key
+// verify reads a signed list and returns its releases, or an error when key
 // didn't sign it.
-func Verify(raw []byte, key ed25519.PublicKey) (map[string]Release, error) {
+func verify(raw []byte, key ed25519.PublicKey) (map[string]Release, error) {
 	var m Manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return nil, &words.Word{Key: "general.update_unsigned"}
@@ -141,9 +163,8 @@ func Verify(raw []byte, key ed25519.PublicKey) (map[string]Release, error) {
 	return all, json.Unmarshal(m.Body, &all)
 }
 
-// Newest is platform's entry in the signed list, for an app whose own
-// updater downloads the build and needs only the hash to check it against.
-func Newest(ctx context.Context, c Config, platform string) (Release, error) {
+// newest is platform's entry in the signed list.
+func newest(ctx context.Context, c Config, platform string) (Release, error) {
 	resp, err := get(ctx, c.ManifestURL)
 	if err != nil {
 		return Release{}, err
@@ -153,7 +174,7 @@ func Newest(ctx context.Context, c Config, platform string) (Release, error) {
 	if err != nil {
 		return Release{}, unreachable
 	}
-	all, err := Verify(raw, c.PublicKey)
+	all, err := verify(raw, c.PublicKey)
 	return all[platform], err
 }
 
@@ -185,8 +206,6 @@ func download(ctx context.Context, rel Release, file string) error {
 	}
 	return os.Rename(part, file)
 }
-
-var unreachable = &words.Word{Key: "general.update_unreachable"}
 
 func get(ctx context.Context, url string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
