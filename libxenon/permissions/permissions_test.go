@@ -125,3 +125,9 @@ func TestLacking(t *testing.T) {
 		t.Fatal("read needs from a plain error")
 	}
 }
+
+func TestRefusalCarriesTheHint(t *testing.T) {
+	if err := refusal(keptOff, "screen control"); !strings.Contains(err.Error(), "Allow restricted settings") {
+		t.Fatalf("got %v", err)
+	}
+}

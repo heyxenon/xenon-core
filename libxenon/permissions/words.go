@@ -9,6 +9,16 @@ const (
 	nobodyAnswered = "Nobody answered when xenon asked for %s on this device. Tell the person in one sentence that the task needs it. This is not a refusal."
 )
 
+// hints tell the model more about an access the person may find hard to allow.
+var hints = map[string]string{
+	// Android's accessibility service, which Android blocks on a sideloaded build.
+	"screen control": "To allow it, the person turns on xenon in the phone's Accessibility settings. On a sideloaded build, Settings can block this. Then the person opens xenon's App info, taps the menu, and taps Allow restricted settings.",
+}
+
 func refusal(words, access string) error {
-	return fmt.Errorf(words, access)
+	said := fmt.Sprintf(words, access)
+	if hint := hints[access]; hint != "" {
+		said += " " + hint
+	}
+	return fmt.Errorf("%s", said)
 }
