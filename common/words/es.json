@@ -314,7 +314,14 @@
         "needs_location": "xenon necesita tu ubicación",
         "needs_notices": "xenon necesita tus notificaciones",
         "needs_reminders": "xenon necesita tus recordatorios",
-        "tap": "Toca para permitir."
+        "do_not_disturb": "acceso a No molestar",
+        "full_screen_alerts": "alertas a pantalla completa",
+        "screen_control": "control de la pantalla",
+        "tap": "Toca para permitir.",
+        "your_activity": "tu actividad física",
+        "your_files": "tus archivos",
+        "your_heart_rate": "tu ritmo cardíaco",
+        "your_notifications": "tus notificaciones"
     },
     "model": {
         "choose_provider": "Elige un proveedor",
@@ -473,7 +480,9 @@
     "tools": {
         "add_event_ask": "{minutes, plural, one {¿Agregar “{title}” al calendario a las {time}, por # minuto?} other {¿Agregar “{title}” al calendario a las {time}, por # minutos?}}",
         "add_reminder_ask": "¿Agregar el recordatorio “{title}” a las {time}?",
-        "run_shortcut_ask": "¿Ejecutar el atajo “{name}”?"
+        "run_shortcut_ask": "¿Ejecutar el atajo “{name}”?",
+        "screen_locked": "La pantalla está bloqueada. Pide a la persona que la desbloquee.",
+        "turn_on_accessibility": "Activa xenon en los ajustes de Accesibilidad de este teléfono."
     },
     "watch": {
         "add_title": "Agregar este reloj",
