@@ -19,7 +19,7 @@ import (
 // which may run on this device.
 type source struct {
 	ID       string `json:"id"`       // e.g. "account:chatgpt", "cloud:anthropic", "local:unsloth/Qwen3.5-0.8B-GGUF:Q4_0"
-	Kind     string `json:"kind"`     // "account", "cloud" or "local"
+	Kind     string `json:"kind"`     // "account", "cloud", "endpoint" or "local"
 	Provider string `json:"provider"` // as the call "model" takes it
 	Name     string `json:"name"`     // what the page shows, e.g. "Anthropic"
 	Email    string `json:"email,omitempty"`
@@ -36,11 +36,12 @@ type source struct {
 
 // have is what this device has to answer with.
 type have struct {
-	accounts   []providers.Status // the accounts signed in
-	keyed      []catwalk.Provider // the cloud providers with a saved key
-	local      []catwalk.Model    // the models xenon offers to run here
-	downloaded []catwalk.Model    // those of them downloaded here
-	last       map[string]string  // the model each account or provider used last, by provider
+	accounts   []providers.Status  // the accounts signed in
+	keyed      []catwalk.Provider  // the cloud providers with a saved key
+	endpoints  []thinking.Endpoint // the person's own servers
+	local      []catwalk.Model     // the models xenon offers to run here
+	downloaded []catwalk.Model     // those of them downloaded here
+	last       map[string]string   // the model each account or provider used last, by provider
 }
 
 // using is the model this device answers with, or the one it couldn't.
@@ -60,6 +61,9 @@ func sourcesOf(h have, use using) []source {
 	}
 	for _, p := range h.keyed {
 		list = append(list, source{ID: "cloud:" + string(p.ID), Kind: "cloud", Provider: string(p.ID), Name: p.Name, Model: h.last[string(p.ID)]})
+	}
+	for _, e := range h.endpoints {
+		list = append(list, source{ID: e.Provider(), Kind: "endpoint", Provider: e.Provider(), Name: e.Name, Model: e.Model})
 	}
 	for _, m := range h.downloaded {
 		list = append(list, source{ID: "local:" + m.ID, Kind: "local", Provider: local.Provider, Name: m.Name, Model: m.ID})
@@ -136,6 +140,7 @@ func (x *Xenon) have() have {
 			h.keyed = append(h.keyed, p)
 		}
 	}
+	h.endpoints = x.endpoints()
 	for _, m := range x.thinking.LocalModels {
 		h.local = append(h.local, m.Model)
 		if _, err := os.Stat(local.Folder(x.dir, m.ID)); err == nil {
@@ -191,6 +196,8 @@ func (x *Xenon) removeSource(args string) (string, error) {
 		}
 	case "cloud":
 		err = x.host.SetSecret(keyName(s.Provider), "")
+	case "endpoint":
+		err = errors.Join(x.forgetEndpoint(s.Provider), x.host.SetSecret(keyName(s.Provider), ""))
 	case "local":
 		folder := local.Folder(x.dir, s.Model) // a listed model not in use is downloaded, so its folder is found
 		err = errors.Join(os.RemoveAll(folder), os.RemoveAll(folder+".part"))

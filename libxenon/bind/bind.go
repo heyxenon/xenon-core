@@ -216,7 +216,7 @@ func (x *Xenon) agentConfig(m thinking.Model) (thinking.Config, error) {
 		return thinking.Config{}, err
 	}
 	c := x.thinking
-	c.Chats, c.Zone, c.Model, c.Accounts = x.chats.Service(), zone, m, x.thinkingAccounts()
+	c.Chats, c.Zone, c.Model, c.Accounts, c.Endpoints = x.chats.Service(), zone, m, x.thinkingAccounts(), x.endpointsByProvider()
 	c.Tools = ownTools{x}
 	c.Guard = x.plugins.Guard
 	c.EssentialTools = tools.Names(tools.Essential)
@@ -400,6 +400,12 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return x.setWhoAnswers(args)
 	case "sources":
 		return x.sources()
+	case "endpoint.presets":
+		return reply(x.thinking.EndpointPresets, nil)
+	case "endpoint.models": // {"url","protocol","key"}; the models the server lists, or none
+		return x.endpointModels(args)
+	case "endpoint.add":
+		return x.addEndpoint(args)
 	case "source.remove":
 		return x.removeSource(args)
 	case "start_model":
