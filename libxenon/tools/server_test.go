@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -102,18 +103,18 @@ func TestPlainArguments(t *testing.T) {
 // An app tool that lacks an access runs again once the person allows it,
 // and fails with the refusal when they don't.
 func TestAppToolNeeds(t *testing.T) {
-	runs := 0
+	var runs atomic.Int32
 	answer := func(context.Context, string, map[string]any) (map[string]any, error) {
-		runs++
-		if runs == 1 {
+		if runs.Add(1) == 1 {
 			return nil, errors.New(`{"needs":["your calendar"]}`)
 		}
 		return map[string]any{"events": 0.0}, nil
 	}
-	allowed := true
+	var allowed atomic.Bool
+	allowed.Store(true)
 	asking := permissions.New(permissions.App{
 		Granted: func(context.Context, []string) (map[string]bool, error) {
-			return map[string]bool{"your calendar": allowed}, nil
+			return map[string]bool{"your calendar": allowed.Load()}, nil
 		},
 		Show: func(permissions.Card) {},
 	})
@@ -126,14 +127,15 @@ func TestAppToolNeeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "device_state"})
-	if err != nil || res.IsError || runs != 2 {
-		t.Fatalf("got %+v, %v after %d runs", res, err, runs)
+	if err != nil || res.IsError || runs.Load() != 2 {
+		t.Fatalf("got %+v, %v after %d runs", res, err, runs.Load())
 	}
 
-	runs, allowed = 0, false
+	runs.Store(0)
+	allowed.Store(false)
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
-	if _, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "device_state"}); err == nil || runs != 1 {
-		t.Fatalf("went ahead: %v after %d runs", err, runs)
+	if _, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "device_state"}); err == nil || runs.Load() != 1 {
+		t.Fatalf("went ahead: %v after %d runs", err, runs.Load())
 	}
 }
