@@ -57,5 +57,9 @@
         "where": {"visibility": "list"}
       }
     }
-  ]
+  ],
+  "usage": {
+    "url": "https://www.google-analytics.com/mp/collect",
+    "measurementId": "G-6TBCVNFGMY"
+  }
 }
