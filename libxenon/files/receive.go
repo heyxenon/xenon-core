@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -24,6 +25,15 @@ const piece = 2 << 20
 
 // partPrefix hides from list_files a file still arriving, or one a sender dropped midway.
 const partPrefix = ".receiving-"
+
+// partLife is how long a part waits for its next piece before it goes, as
+// one a sender dropped midway; mostParts and mostPartsSize bound the parts
+// kept at once, so senders can't fill the disk.
+const (
+	partLife      = time.Hour
+	mostParts     = 16
+	mostPartsSize = 4 * largestFile
+)
 
 // ReceiveTool is how a device takes a file another device sends, a piece at
 // a time. It isn't in the catalogue, so no model is offered it.
@@ -70,6 +80,10 @@ func (f Folder) Receive(_ context.Context, _ *mcp.CallToolRequest, in receiveArg
 // add writes data to the end of part, or to a new part when part is "", and
 // returns the part's name. A part that would grow over largestFile is gone.
 func (f Folder) add(part string, data []byte) (string, error) {
+	count, size := f.sweep()
+	if part == "" && count >= mostParts || size+int64(len(data)) > mostPartsSize {
+		return "", errors.New("Too many files are arriving here at once. Try again later.")
+	}
 	file, err := f.openPart(part)
 	if err != nil {
 		return "", err
@@ -86,6 +100,25 @@ func (f Folder) add(part string, data []byte) (string, error) {
 		return "", err
 	}
 	return filepath.Base(file.Name()), nil
+}
+
+// sweep removes the parts older than partLife, and counts the rest and
+// their size.
+func (f Folder) sweep() (count int, size int64) {
+	entries, _ := os.ReadDir(f.Dir)
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil || !strings.HasPrefix(e.Name(), partPrefix) {
+			continue
+		}
+		if time.Since(info.ModTime()) > partLife {
+			os.Remove(filepath.Join(f.Dir, e.Name()))
+			continue
+		}
+		count++
+		size += info.Size()
+	}
+	return count, size
 }
 
 // openPart opens a part to add to, only one this device is receiving, or

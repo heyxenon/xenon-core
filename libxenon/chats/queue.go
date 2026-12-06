@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -148,7 +149,7 @@ func (c *Chats) Unqueue(ctx context.Context, chat, message string) error {
 	if peer == "" {
 		return err
 	}
-	return c.joined().Call(ctx, peer, "DELETE", "/chats/"+chat+"/queue/"+message, nil, nil)
+	return c.joined().Call(ctx, peer, "DELETE", "/chats/"+url.PathEscape(chat)+"/queue/"+url.PathEscape(message), nil, nil)
 }
 
 var errNotWaiting error = &words.Word{Key: "chat.not_waiting"}
