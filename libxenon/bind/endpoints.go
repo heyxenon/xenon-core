@@ -68,14 +68,7 @@ func (x *Xenon) keyOf(f endpointForm) (string, error) {
 // endpointModels answers with the models the server in the form lists,
 // which is none for a server that doesn't list them.
 func (x *Xenon) endpointModels(args string) (string, error) {
-	var f endpointForm
-	if err := json.Unmarshal([]byte(args), &f); err != nil {
-		return "", err
-	}
-	if err := checkEndpoint(&f); err != nil {
-		return "", err
-	}
-	key, err := x.keyOf(f)
+	f, key, err := x.readForm(args)
 	if err != nil {
 		return "", err
 	}
@@ -83,18 +76,23 @@ func (x *Xenon) endpointModels(args string) (string, error) {
 	return reply(append([]string{}, models...), err)
 }
 
+// readForm reads the form and finds the key it goes with.
+func (x *Xenon) readForm(args string) (f endpointForm, key string, err error) {
+	if err = json.Unmarshal([]byte(args), &f); err != nil {
+		return
+	}
+	if err = checkEndpoint(&f); err != nil {
+		return
+	}
+	key, err = x.keyOf(f)
+	return
+}
+
 // addEndpoint checks the server in the form, then keeps it and its key. It
 // answers with the provider and model to answer with. When the server lists
 // its models, the model must be one; with none listed, it is as typed.
 func (x *Xenon) addEndpoint(args string) (string, error) {
-	var f endpointForm
-	if err := json.Unmarshal([]byte(args), &f); err != nil {
-		return "", err
-	}
-	if err := checkEndpoint(&f); err != nil {
-		return "", err
-	}
-	key, err := x.keyOf(f)
+	f, key, err := x.readForm(args)
 	if err != nil {
 		return "", err
 	}
