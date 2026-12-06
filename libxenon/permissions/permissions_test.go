@@ -19,7 +19,7 @@ type app struct {
 
 func newAsking(allowed map[string]bool) (*Asking, *app) {
 	fake := &app{allowed: allowed, cards: make(chan Card, 10)}
-	a := &Asking{
+	a := New(App{
 		Granted: func(_ context.Context, accesses []string) (map[string]bool, error) {
 			fake.mu.Lock()
 			defer fake.mu.Unlock()
@@ -36,7 +36,7 @@ func newAsking(allowed map[string]bool) (*Asking, *app) {
 				fake.cards <- c
 			}
 		},
-	}
+	})
 	return a, fake
 }
 
@@ -105,10 +105,10 @@ func TestNotNowHoldsThenAsksAgain(t *testing.T) {
 func TestChangedHearsWhatsLacking(t *testing.T) {
 	a, fake := newAsking(map[string]bool{"your calendar": true, "the screen": false})
 	var heard [][]string
-	a.Changed = func(lacking []string) { heard = append(heard, lacking) }
+	a.app.Changed = func(lacking []string) { heard = append(heard, lacking) }
 	a.Need(t.Context(), []string{"your calendar"})
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+	defer cancel()
 	a.Need(ctx, []string{"the screen"})
 	fake.allow("the screen")
 	a.Need(t.Context(), []string{"the screen"})
@@ -129,5 +129,46 @@ func TestLacking(t *testing.T) {
 func TestRefusalCarriesTheHint(t *testing.T) {
 	if err := refusal(keptOff, "screen control"); !strings.Contains(err.Error(), "Allow restricted settings") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// A tool waiting for another's card gives up when its own call ends.
+func TestCancelledWhileAnotherAsks(t *testing.T) {
+	a, fake := newAsking(map[string]bool{"the screen": false})
+	go a.Need(t.Context(), []string{"the screen"})
+	<-fake.cards
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if err := a.Need(ctx, []string{"the screen"}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// An app that can't answer never counts as allowing.
+func TestGrantedErrorIsNotAllowed(t *testing.T) {
+	a := New(App{
+		Granted: func(context.Context, []string) (map[string]bool, error) { return nil, errors.New("no app") },
+		Show:    func(Card) { t.Error("asked without knowing") },
+	})
+	if err := a.Need(t.Context(), []string{"the screen"}); err == nil {
+		t.Fatal("went ahead")
+	}
+}
+
+func TestRetry(t *testing.T) {
+	a, fake := newAsking(map[string]bool{"your files": true})
+	runs := 0
+	lacks := func() error {
+		runs++
+		return errors.New(`{"needs":["your files"]}`)
+	}
+	if err := a.Retry(t.Context(), lacks); err == nil || !strings.Contains(err.Error(), "still lacks your files") || runs != 2 {
+		t.Fatalf("got %v after %d runs", err, runs)
+	}
+	if len(fake.cards) > 0 {
+		t.Fatal("asked for what was allowed")
+	}
+	if err := a.Retry(t.Context(), func() error { return nil }); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -102,11 +102,8 @@ type Device struct {
 	Skills   string                                        // keeps <app>/<skill>/SKILL.md, what xenon learned about apps
 	Plugins  *plugins.Plugins                              // the programs xenon wrote to run on a schedule
 
-	// Allow asks the app's gate for an access, e.g. "files".
-	Allow func(ctx context.Context, access string) error
-	// Need asks the person for the accesses an app's tool lacks, e.g. "your
-	// calendar", and returns nil once they're allowed.
-	Need func(ctx context.Context, accesses []string) error
+	// Permissions asks the person for what a tool lacks, such as "files".
+	Permissions *permissions.Asking
 	// Ask asks the person question, which yes answers, such as Remove.
 	Ask func(ctx context.Context, question, yes *words.Word) (bool, error)
 
@@ -124,7 +121,7 @@ func Server(d Device) (*Tools, error) {
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "xenon"}, nil)
 	s.AddReceivingMiddleware(plainArguments, unlisted, logged)
-	folder := files.Folder{Dir: d.Files, Allow: d.Allow, Open: d.open}
+	folder := files.Folder{Dir: d.Files, Allow: d.allow, Open: d.open}
 	mcp.AddTool(s, files.ReceiveTool, folder.Receive)
 	goTools := d.goTools(folder)
 	for _, e := range catalogue {
@@ -179,13 +176,11 @@ func add[In, Out any](h mcp.ToolHandlerFor[In, Out]) func(*mcp.Server, *mcp.Tool
 // {"type": "image/jpeg", "data": "<base64>"}, which goes back as an image,
 // with the rest of the result as text.
 func (d Device) appToolResult(ctx context.Context, name string, args map[string]any) (*mcp.CallToolResult, any, error) {
-	got, err := d.runAppTool(ctx, name, args)
-	if needs := permissions.Lacking(err); needs != nil {
-		if err := d.Need(ctx, needs); err != nil {
-			return nil, nil, err
-		}
+	var got map[string]any
+	err := d.Permissions.Retry(ctx, func() (err error) {
 		got, err = d.runAppTool(ctx, name, args)
-	}
+		return err
+	})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -206,6 +201,10 @@ func (d Device) appToolResult(ctx context.Context, name string, args map[string]
 	}
 	delete(got, "picture")
 	return withPicture(got, &mcp.ImageContent{MIMEType: picture.Type, Data: picture.Data})
+}
+
+func (d Device) allow(ctx context.Context, access string) error {
+	return d.Permissions.Need(ctx, []string{access})
 }
 
 // runAppTool runs one of the app's tools once, within its wait.

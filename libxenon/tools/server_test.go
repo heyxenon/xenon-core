@@ -6,10 +6,12 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/permissions"
 )
 
 // bluetoothTools run wherever a model may drive a paired device, pressing
@@ -98,7 +100,7 @@ func TestPlainArguments(t *testing.T) {
 }
 
 // An app tool that lacks an access runs again once the person allows it,
-// and fails with Need's words when they don't.
+// and fails with the refusal when they don't.
 func TestAppToolNeeds(t *testing.T) {
 	runs := 0
 	answer := func(context.Context, string, map[string]any) (map[string]any, error) {
@@ -108,16 +110,14 @@ func TestAppToolNeeds(t *testing.T) {
 		}
 		return map[string]any{"events": 0.0}, nil
 	}
-	var asked []string
-	allow := true
-	need := func(_ context.Context, accesses []string) error {
-		asked = append(asked, accesses...)
-		if !allow {
-			return errors.New("The person chose Not now.")
-		}
-		return nil
-	}
-	s, err := Server(Device{Platform: network.Android, AppTools: []string{"device_state"}, RunOnApp: answer, Need: need})
+	allowed := true
+	asking := permissions.New(permissions.App{
+		Granted: func(context.Context, []string) (map[string]bool, error) {
+			return map[string]bool{"your calendar": allowed}, nil
+		},
+		Show: func(permissions.Card) {},
+	})
+	s, err := Server(Device{Platform: network.Android, AppTools: []string{"device_state"}, RunOnApp: answer, Permissions: asking})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,13 +126,14 @@ func TestAppToolNeeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "device_state"})
-	if err != nil || res.IsError || runs != 2 || !slices.Equal(asked, []string{"your calendar"}) {
-		t.Fatalf("got %+v, %v after %d runs, asking for %v", res, err, runs, asked)
+	if err != nil || res.IsError || runs != 2 {
+		t.Fatalf("got %+v, %v after %d runs", res, err, runs)
 	}
 
-	runs, allow = 0, false
-	res, err = session.CallTool(t.Context(), &mcp.CallToolParams{Name: "device_state"})
-	if err != nil || !res.IsError || runs != 1 || res.Content[0].(*mcp.TextContent).Text != "The person chose Not now." {
-		t.Fatalf("got %+v, %v after %d runs", res, err, runs)
+	runs, allowed = 0, false
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "device_state"}); err == nil || runs != 1 {
+		t.Fatalf("went ahead: %v after %d runs", err, runs)
 	}
 }

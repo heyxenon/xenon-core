@@ -21,7 +21,7 @@ import (
 // Folder is a device's xenon folder, where the files sent to it arrive.
 type Folder struct {
 	Dir string
-	// Allow asks the app's gate for an access, here "files".
+	// Allow asks the person for an access, here "files", unless the app allows it.
 	Allow func(ctx context.Context, access string) error
 	// Open connects to a device's tools, this one's too.
 	Open func(ctx context.Context, device string) (*mcp.ClientSession, error)

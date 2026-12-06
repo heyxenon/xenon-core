@@ -152,9 +152,9 @@ func New(settings string, host Host) (*Xenon, error) {
 		Files:    x.files,
 		Skills:   filepath.Join(d.Dir, "skills"),
 		Plugins:  x.plugins,
-		Allow:    x.allow,
-		Need:     x.asking.Need,
-		Ask:      x.ask,
+
+		Permissions: x.asking,
+		Ask:         x.ask,
 		Screens: tools.Screens{
 			StopShowing: x.stopShowing,
 			Watch:       x.watchScreen,
