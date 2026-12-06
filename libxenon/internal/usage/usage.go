@@ -181,7 +181,11 @@ func (u *Usage) read() kept {
 
 // save keeps the file; the caller holds the lock, or is Open.
 func (u *Usage) save() {
-	data, _ := json.Marshal(u.kept)
+	data, err := json.Marshal(u.kept)
+	if err != nil {
+		log.Printf("usage: keeping what was counted: %v", err)
+		return
+	}
 	if err := os.WriteFile(u.opts.File, data, 0o600); err != nil {
 		log.Printf("usage: keeping what was counted: %v", err)
 	}

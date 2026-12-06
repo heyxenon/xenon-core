@@ -75,3 +75,11 @@ func TestCountryOf(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenWhileOffCountsNothing(t *testing.T) {
+	secret = "s"
+	u := Open(Options{Config: Config{MeasurementID: "G-1"}, Device: Device{Version: "1"}, File: filepath.Join(t.TempDir(), "usage.json")})
+	if u.Sharing() || u.kept.Version != "" {
+		t.Errorf("opened while off: sharing=%v version=%q", u.Sharing(), u.kept.Version)
+	}
+}

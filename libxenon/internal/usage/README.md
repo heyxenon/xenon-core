@@ -1,10 +1,10 @@
 # usage
 
-Anonymous usage sharing. It is **off** until the person turns on "Share anonymous usage" (calls `usage` and `usage.share`). While it is off, nothing is sent and no event is built.
+Anonymous usage sharing. It is **off** until the person turns on "Share anonymous usage" (calls `usage` and `usage.share`). While it is off, nothing new is sent and no event is built; a count already on its way when it is turned off may still arrive.
 
 ## What is sent
 
-Each event goes to the address in `xenon.json` (`usage`), with:
+Each event goes straight to Google Analytics (the address in `xenon.json`, `usage`). Google Analytics receives your IP address and a rough location. Each event carries:
 
 - a random id made on the install, which ties one install's counts together and is not linked to a person, account or device name;
 - the app's platform (such as `android`), device kind (such as `phone`), app version and language tag (such as `en-IN`), and the country in that tag;
@@ -12,7 +12,7 @@ Each event goes to the address in `xenon.json` (`usage`), with:
 
 | Event | When | Counts |
 |---|---|---|
-| `first_opened` | the first start with sharing on | how the app was installed (store or sideload) |
+| `first_opened` | the first start with sharing on | how the app was installed (`store`, `sideload` or `direct`) |
 | `update_installed` | a start with a newer version | |
 | `opened` | each start | |
 | `device_joined` | a device joins the network | its kind and platform, and the network counts below |
