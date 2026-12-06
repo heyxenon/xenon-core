@@ -73,7 +73,8 @@ type Xenon struct {
 	dir      string          // the device's folder, where local models are kept
 	libs     string          // where the app ships llama-server, if it does
 	local    localModel      // the model this device runs, if it runs one
-	usage        *usage.Usage    // counts how xenon is used, while the person shares
+
+	usage        *usage.Usage // counts how xenon is used, while the person shares
 	usageDevices usageDevices
 
 	joinWithCode bool // the device has no browser to sign in with
