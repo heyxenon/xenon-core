@@ -17,6 +17,10 @@
     "silenceSeconds": 180,
     "essentialWindow": 8192,
     "standardWindow": 32768,
+    "endpointPresets": [
+      {"name": "Ollama", "url": "http://localhost:11434/v1", "protocol": "openai"},
+      {"name": "LM Studio", "url": "http://localhost:1234/v1", "protocol": "openai"}
+    ],
     "localModels": [
       {"id": "unsloth/Qwen3.5-0.8B-GGUF:Q4_0", "name": "Qwen3.5 0.8B", "size": 712141920, "about": {"word": "model.about_qwen35_08b"}},
       {"id": "Qwen/Qwen3-VL-2B-Instruct-GGUF:Q4_K_M", "name": "Qwen3-VL 2B", "size": 1926804800, "about": {"word": "model.about_qwen3vl_2b"}},
@@ -57,5 +61,9 @@
         "where": {"visibility": "list"}
       }
     }
-  ]
+  ],
+  "usage": {
+    "url": "https://www.google-analytics.com/mp/collect",
+    "measurementId": "G-6TBCVNFGMY"
+  }
 }

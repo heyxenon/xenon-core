@@ -305,7 +305,6 @@
         "why_threw": "Su código lanzó: {why}"
     },
     "access": {
-        "accessibility_off": "xenon no puede leer la pantalla hasta que la accesibilidad del escritorio esté activada: en GNOME, Configuración > Accesibilidad, o ejecuta gsettings set org.gnome.desktop.interface toolkit-accessibility true. Luego haz clic en Continuar en xenon en esta computadora.",
         "allow_screen_and_input": "xenon necesita ver la pantalla y controlar el mouse y el teclado. Permítelo cuando el escritorio lo pida y luego haz clic en Continuar en xenon en esta computadora.",
         "channel": "Permisos",
         "needs": "xenon necesita acceso",
@@ -315,7 +314,14 @@
         "needs_location": "xenon necesita tu ubicación",
         "needs_notices": "xenon necesita tus notificaciones",
         "needs_reminders": "xenon necesita tus recordatorios",
-        "tap": "Toca para permitir."
+        "do_not_disturb": "acceso a No molestar",
+        "full_screen_alerts": "alertas a pantalla completa",
+        "screen_control": "control de la pantalla",
+        "tap": "Toca para permitir.",
+        "your_activity": "tu actividad física",
+        "your_files": "tus archivos",
+        "your_heart_rate": "tu ritmo cardíaco",
+        "your_notifications": "tus notificaciones"
     },
     "model": {
         "choose_provider": "Elige un proveedor",
@@ -379,9 +385,6 @@
         "away_nothing_answers": "{device} está sin conexión, y todavía no hay nada que responda en este dispositivo.",
         "away_unknown": "Un dispositivo se desconectó mientras respondía.",
         "being_answered": "Ya se está respondiendo ese mensaje.",
-        "continue_failed": "No se pudo continuar.",
-        "continue_message": "Continúa.",
-        "continue_text": "Permítelo y luego continúa.",
         "couldnt_catch_up": "No se pudo obtener la copia de este chat de {device}. Envíalo de nuevo.",
         "couldnt_finish": "xenon no pudo terminar eso.",
         "couldnt_list": "No se pudo obtener la lista de chats.",
@@ -477,7 +480,9 @@
     "tools": {
         "add_event_ask": "{minutes, plural, one {¿Agregar “{title}” al calendario a las {time}, por # minuto?} other {¿Agregar “{title}” al calendario a las {time}, por # minutos?}}",
         "add_reminder_ask": "¿Agregar el recordatorio “{title}” a las {time}?",
-        "run_shortcut_ask": "¿Ejecutar el atajo “{name}”?"
+        "run_shortcut_ask": "¿Ejecutar el atajo “{name}”?",
+        "screen_locked": "La pantalla está bloqueada. Pide a la persona que la desbloquee.",
+        "turn_on_accessibility": "Activa xenon en los ajustes de Accesibilidad de este teléfono."
     },
     "watch": {
         "add_title": "Agregar este reloj",

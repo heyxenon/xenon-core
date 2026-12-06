@@ -198,11 +198,9 @@ func (n *Node) useLink(device string, conn *websocket.Conn) {
 	if opened != nil {
 		opened(device)
 	}
-	for {
-		var m message
-		if err := wsjson.Read(n.life, conn, &m); err != nil {
-			break
-		}
+	in := make(chan message, linkBacklog)
+	go n.read(conn, in)
+	for m := range in {
 		n.links.mu.Lock()
 		handle := n.links.handlers[m.Kind]
 		n.links.mu.Unlock()
@@ -211,6 +209,24 @@ func (n *Node) useLink(device string, conn *websocket.Conn) {
 		}
 	}
 	n.dropLink(device, l)
+}
+
+// read queues each message that arrives on conn into in, and closes in once
+// conn closes. Reading on while a handler is slow keeps the pongs coming.
+func (n *Node) read(conn *websocket.Conn, in chan<- message) {
+	defer close(in)
+	for {
+		var m message
+		if err := wsjson.Read(n.life, conn, &m); err != nil {
+			return
+		}
+		select {
+		case in <- m:
+		default:
+			conn.CloseNow() // too far behind
+			return
+		}
+	}
 }
 
 // keepAlive closes conn once a ping goes unanswered, until conn closes.
@@ -248,6 +264,7 @@ func (n *Node) addLink(device string, l *link) {
 // link replaced it.
 func (n *Node) dropLink(device string, l *link) {
 	l.conn.CloseNow()
+	n.table.mu.Lock() // as addLink, so a new link's state isn't forgotten
 	n.links.mu.Lock()
 	current := n.links.open[device] == l
 	if current {
@@ -257,9 +274,11 @@ func (n *Node) dropLink(device string, l *link) {
 	closed := n.links.closed
 	n.links.mu.Unlock()
 	if !current {
+		n.table.mu.Unlock()
 		return
 	}
 	n.forgetState(device)
+	n.table.mu.Unlock()
 	if closed != nil {
 		closed(device)
 	}

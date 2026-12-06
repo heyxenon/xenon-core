@@ -25,6 +25,8 @@ type State struct {
 	Offering bool `json:"offering"`
 	Front    bool `json:"front"` // an iPhone's xenon is the app in front, where iOS lets it offer the sheet
 
+	Lacks []string `json:"lacks,omitempty"` // what its app said the OS hasn't allowed xenon, e.g. ["your calendar"]
+
 	Model string `json:"model"` // the ID of the model it answers chats with, or "" when it has none
 
 	Hears []string `json:"hears"` // the events its app tells plugins of, such as "notice"

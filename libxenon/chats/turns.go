@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"net/url"
 	"slices"
 
 	"google.golang.org/adk/v2/session"
@@ -197,7 +198,7 @@ func (c *Chats) Stop(ctx context.Context, chat string) error {
 	if peer == "" {
 		return nil // no turn of it runs
 	}
-	return c.joined().Call(ctx, peer, "POST", "/chats/"+chat+"/stop", nil, nil)
+	return c.joined().Call(ctx, peer, "POST", "/chats/"+url.PathEscape(chat)+"/stop", nil, nil)
 }
 
 // stopHere stops chat's turn if this device runs it, and reports whether it
