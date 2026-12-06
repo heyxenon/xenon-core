@@ -23,6 +23,7 @@ import (
 	"github.com/heyxenon/xenon/libxenon/chats"
 	"github.com/heyxenon/xenon/libxenon/control"
 	"github.com/heyxenon/xenon/libxenon/internal/secrets"
+	"github.com/heyxenon/xenon/libxenon/internal/update"
 	"github.com/heyxenon/xenon/libxenon/internal/usage"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
@@ -70,6 +71,7 @@ type Xenon struct {
 	tools    *tools.Tools
 	plugins  *plugins.Plugins
 	thinking thinking.Config // xenon.json's, which every model's agent starts from
+	update   update.Config   // xenon.json's, where newer builds are listed
 	zone     string          // the device's time zone, e.g. "Asia/Kolkata"
 	dir      string          // the device's folder, where local models are kept
 	libs     string          // where the app ships llama-server, if it does
@@ -139,7 +141,7 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, joinWithCode: d.JoinWithCode, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}}
+	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, update: c.Update, zone: d.Zone, dir: d.Dir, libs: d.Libs, joinWithCode: d.JoinWithCode, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}}
 	// Beside the network folder, which leaving the network deletes: the choice and the install's id outlive it.
 	x.usage = usage.Open(usage.Options{
 		Config: c.Usage,
@@ -444,6 +446,10 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return x.stopModel()
 	case "model_ended": // iPhone: {"why":"…"}, once the app's llama-server ended
 		return x.modelEnded(args)
+	case "update": // {"platform":"android","build":7,"metered":false,"now":false}
+		return answering(func(a update.Ask) (update.Ready, error) {
+			return update.Check(x.ctx, x.update, filepath.Join(x.dir, "update"), a)
+		})(args)
 	case "need.answer": // e.g. {"id":"…","allow":true}, the person's answer to the card in the event "need"
 		return with(func(a struct {
 			ID    string

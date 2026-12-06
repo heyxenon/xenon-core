@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 
+	"github.com/heyxenon/xenon/libxenon/internal/update"
 	"github.com/heyxenon/xenon/libxenon/internal/usage"
 	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/providers"
@@ -16,6 +17,7 @@ type Config struct {
 	Network  network.Config     `json:"network"`
 	Thinking thinking.Config    `json:"thinking"`
 	Accounts []providers.Config `json:"accounts"`
+	Update   update.Config      `json:"update"`
 	Usage    usage.Config       `json:"usage"`
 }
 
