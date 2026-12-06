@@ -540,8 +540,13 @@
   "tools": {
     "add_event_ask": "{minutes, plural, one {Add “{title}” to the calendar at {time}, for # minute?} other {Add “{title}” to the calendar at {time}, for # minutes?}}",
     "add_reminder_ask": "Add the reminder “{title}” at {time}?",
+    "media_silent": "No app on this computer plays media now.",
+    "media_unknown": "do is {doing}, but it takes play, pause, next or previous.",
+    "no_text_field": "No text field is focused. Tap one first.",
+    "no_window": "No window is in front that xenon can read.",
     "run_shortcut_ask": "Run the shortcut “{name}”?",
-    "waiting": "The device didn't answer in time. It may be waiting for you, for example to answer a permission prompt."
+    "waiting": "The device didn't answer in time. It may be waiting for you, for example to answer a permission prompt.",
+    "wayland_front": "Wayland doesn't let xenon bring “{title}” to the front. Open its app again with open_app, or ask the person to click it."
   },
   "watch": {
     "add_title": "Add this watch",
