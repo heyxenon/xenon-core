@@ -25,7 +25,7 @@ patches/ios/    applied to the ios flavour only, after the ones above
 ```
 
 Callers: `shared/libxenon/build.sh` (macos-arm64, ios, windows-x64,
-linux-x64) and `android/stage-llama.sh` (android).
+linux-x64, linux-arm64) and `android/stage-llama.sh` (android).
 
 ## The patches
 
@@ -77,6 +77,7 @@ android       linux (docker)      Snapdragon toolchain image: every CPU   llama-
                                   variant + Hexagon NPU, OpenCL off       libggml-cpu-android_*, libggml-htp-v*.so
 macos-arm64   a Mac               Metal, library embedded                 llama-server + *.dylib
 linux-x64     linux (docker)      CPU variants + Vulkan                   llama-server + *.so
+linux-arm64   linux (docker)      CPU variants                            llama-server + *.so
 windows-x64   linux (docker)      llvm-mingw, CPU variants + Vulkan       llama-server.exe + *.dll
 ios           a Mac               static libs folded into one dynamic     llama.xcframework (iphoneos + simulator)
                                   framework per SDK, patches/ios on top

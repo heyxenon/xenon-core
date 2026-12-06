@@ -1,5 +1,5 @@
 {
-  "description": "Press TV remote buttons in a row (up, down, left, right, center, back, home, play_pause, delete); delete removes the character before the cursor while typing; give every press you can plan; returns the screen unless quick is set.",
+  "description": "Press TV remote buttons in a row (up, down, left, right, center, select, back, home, delete, play_pause, play, pause); delete removes the character before the cursor while typing; give every press you can plan; returns the screen unless quick is set.",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -7,7 +7,7 @@
         "type": "array",
         "description": "The buttons, in order, such as [\"down\", \"down\", \"center\"].",
         "items": {
-          "enum": ["up", "down", "left", "right", "center", "select", "back", "home", "menu", "delete", "play_pause", "play", "pause"],
+          "enum": ["up", "down", "left", "right", "center", "select", "back", "home", "delete", "play_pause", "play", "pause"],
         },
         "minItems": 1,
       },
