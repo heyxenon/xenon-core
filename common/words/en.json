@@ -359,6 +359,11 @@
     "accessibility_off": "Turn on accessibility, then Continue.",
     "allow_screen_and_input": "Allow screen and input, then Continue.",
     "channel": "Permissions",
+    "do_not_disturb": "Do Not Disturb access",
+    "full_screen_alerts": "full-screen alerts",
+    "open_xenon_on_watch": "Open xenon on the watch, then tap Continue.",
+    "screen_control": "screen control",
+    "screen_control_hint": "Turn on xenon in this phone's Accessibility settings. On a sideloaded build, Settings may block it until the person taps Allow restricted settings in xenon's App info.",
     "needs": "xenon needs access",
     "needs_calendar": "xenon needs your calendar",
     "needs_contacts": "xenon needs your contacts",
@@ -366,7 +371,9 @@
     "needs_location": "xenon needs your location",
     "needs_notices": "xenon needs your notifications",
     "needs_reminders": "xenon needs your reminders",
-    "tap": "Tap to allow."
+    "tap": "Tap to allow.",
+    "your_files": "your files",
+    "your_notifications": "your notifications"
   },
   "model": {
     "choose_provider": "Choose a provider",
@@ -536,7 +543,24 @@
   "tools": {
     "add_event_ask": "{minutes, plural, one {Add “{title}” to the calendar at {time}, for # minute?} other {Add “{title}” to the calendar at {time}, for # minutes?}}",
     "add_reminder_ask": "Add the reminder “{title}” at {time}?",
-    "run_shortcut_ask": "Run the shortcut “{name}”?"
+    "enter_needs_android_11": "Enter needs Android 11 or newer.",
+    "field_refused_text": "The field refused the text.",
+    "gesture_cancelled": "The gesture was cancelled.",
+    "gesture_not_sent": "The gesture couldn't be sent.",
+    "key_refused": "The phone refused the {key} key.",
+    "keys_allowed": "The key is back, home, recents or enter.",
+    "location_not_found": "The phone couldn't find where it is within {seconds} seconds.",
+    "location_off": "Location is off on this phone.",
+    "lock_needs_android_9": "Locking the screen needs Android 9 or newer.",
+    "lock_refused": "The phone refused to lock.",
+    "no_enter_action": "The field has no enter action.",
+    "no_text_field": "No text field is focused. Tap one first.",
+    "no_window": "No window is in front that xenon can read.",
+    "not_appeared": "“{text}” didn't appear within 15 seconds.",
+    "not_in_front": "“{name}” didn't come to the front. Ask the person to tap it, then try again.",
+    "run_shortcut_ask": "Run the shortcut “{name}”?",
+    "screen_locked": "The screen is locked. Ask the person to unlock it.",
+    "turn_on_accessibility": "Turn on xenon in this phone's Accessibility settings."
   },
   "watch": {
     "add_title": "Add this watch",
