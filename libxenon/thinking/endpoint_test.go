@@ -24,6 +24,10 @@ func TestEndpointModels(t *testing.T) {
 			w.Write([]byte(`{"data":[{"id":"claude-x"}]}`))
 		case r.URL.Path == "/html/models":
 			w.Write([]byte(`<html>`))
+		case r.URL.Path == "/other/models":
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		case r.URL.Path == "/moved/models":
+			http.Redirect(w, r, "http://127.0.0.1:1/models", http.StatusFound)
 		default:
 			http.NotFound(w, r)
 		}
@@ -40,6 +44,8 @@ func TestEndpointModels(t *testing.T) {
 		{"wrong key", Endpoint{URL: server.URL + "/v1", Protocol: OpenAI}, "bad", nil, "model.endpoint_key"},
 		{"anthropic path and header", Endpoint{URL: server.URL + "/anthropic", Protocol: Anthropic}, "good", []string{"claude-x"}, ""},
 		{"no model list", Endpoint{URL: server.URL + "/other", Protocol: OpenAI}, "", nil, ""},
+		{"wrong address", Endpoint{URL: server.URL + "/nowhere", Protocol: OpenAI}, "", nil, "model.endpoint_not_api"},
+		{"a redirect is not followed", Endpoint{URL: server.URL + "/moved", Protocol: OpenAI}, "k", nil, "model.endpoint_refused"},
 		{"not an api", Endpoint{URL: server.URL + "/html", Protocol: OpenAI}, "", nil, "model.endpoint_not_api"},
 		{"nothing there", Endpoint{URL: "http://127.0.0.1:1", Protocol: OpenAI}, "", nil, "model.endpoint_unreachable"},
 	} {

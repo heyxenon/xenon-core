@@ -63,7 +63,7 @@ func sourcesOf(h have, use using) []source {
 		list = append(list, source{ID: "cloud:" + string(p.ID), Kind: "cloud", Provider: string(p.ID), Name: p.Name, Model: h.last[string(p.ID)]})
 	}
 	for _, e := range h.endpoints {
-		list = append(list, source{ID: e.Provider(), Kind: "endpoint", Provider: e.Provider(), Name: e.Name, Model: e.Model})
+		list = append(list, source{ID: e.Provider(), Kind: "endpoint", Provider: e.Provider(), Name: e.Name, Model: h.last[e.Provider()]})
 	}
 	for _, m := range h.downloaded {
 		list = append(list, source{ID: "local:" + m.ID, Kind: "local", Provider: local.Provider, Name: m.Name, Model: m.ID})

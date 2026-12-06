@@ -76,6 +76,7 @@ type Xenon struct {
 	joinWithCode bool // the device has no browser to sign in with
 
 	mu       sync.Mutex
+	endpointsMu sync.Mutex // guards endpoints.json
 	net      *network.Node   // nil until Start joins
 	agent    *thinking.Agent // nil when nothing answers
 	agentErr error           // why agent is nil

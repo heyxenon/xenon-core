@@ -15,7 +15,7 @@ import (
 func lists(models string) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if models == "" {
-			http.NotFound(w, r)
+			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
 		w.Write([]byte(`{"data":[` + models + `]}`))
@@ -75,8 +75,8 @@ func TestEndpointWithoutModelList(t *testing.T) {
 
 func TestCheckEndpoint(t *testing.T) {
 	for url, want := range map[string]string{"localhost:11434": "model.endpoint_url", "ftp://x/v1": "model.endpoint_url", "http://localhost:1/v1": ""} {
-		e := thinking.Endpoint{URL: url, Protocol: "openai"}
-		if got := wordOf(checkEndpoint(&e)); got != want {
+		f := endpointForm{Endpoint: thinking.Endpoint{URL: url, Protocol: "openai"}}
+		if got := wordOf(checkEndpoint(&f)); got != want {
 			t.Errorf("%s: %q, want %q", url, got, want)
 		}
 	}
