@@ -28,6 +28,7 @@ import (
 	"github.com/heyxenon/xenon/libxenon/internal/wait"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/permissions"
 	"github.com/heyxenon/xenon/libxenon/plugins"
 )
 
@@ -103,6 +104,9 @@ type Device struct {
 
 	// Allow asks the app's gate for an access, e.g. "files".
 	Allow func(ctx context.Context, access string) error
+	// Need asks the person for the accesses an app's tool lacks, e.g. "your
+	// calendar", and returns nil once they're allowed.
+	Need func(ctx context.Context, accesses []string) error
 	// Ask asks the person question, which yes answers, such as Remove.
 	Ask func(ctx context.Context, question, yes *words.Word) (bool, error)
 
@@ -175,11 +179,12 @@ func add[In, Out any](h mcp.ToolHandlerFor[In, Out]) func(*mcp.Server, *mcp.Tool
 // {"type": "image/jpeg", "data": "<base64>"}, which goes back as an image,
 // with the rest of the result as text.
 func (d Device) appToolResult(ctx context.Context, name string, args map[string]any) (*mcp.CallToolResult, any, error) {
-	ctx, cancel := context.WithTimeout(ctx, appWait(name))
-	defer cancel()
-	got, err := d.RunOnApp(ctx, name, args)
-	if errors.Is(err, context.DeadlineExceeded) {
-		return nil, nil, wait.ErrWaiting
+	got, err := d.runAppTool(ctx, name, args)
+	if needs := permissions.Lacking(err); needs != nil {
+		if err := d.Need(ctx, needs); err != nil {
+			return nil, nil, err
+		}
+		got, err = d.runAppTool(ctx, name, args)
 	}
 	if err != nil {
 		return nil, nil, err
@@ -201,6 +206,17 @@ func (d Device) appToolResult(ctx context.Context, name string, args map[string]
 	}
 	delete(got, "picture")
 	return withPicture(got, &mcp.ImageContent{MIMEType: picture.Type, Data: picture.Data})
+}
+
+// runAppTool runs one of the app's tools once, within its wait.
+func (d Device) runAppTool(ctx context.Context, name string, args map[string]any) (map[string]any, error) {
+	ctx, cancel := context.WithTimeout(ctx, appWait(name))
+	defer cancel()
+	got, err := d.RunOnApp(ctx, name, args)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, wait.ErrWaiting
+	}
+	return got, err
 }
 
 // pictured is a Go tool's result, with picture, a JPEG, as an image when

@@ -25,6 +25,7 @@ import (
 	"github.com/heyxenon/xenon/libxenon/internal/secrets"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/permissions"
 	"github.com/heyxenon/xenon/libxenon/plugins"
 	"github.com/heyxenon/xenon/libxenon/providers"
 	"github.com/heyxenon/xenon/libxenon/screen"
@@ -88,6 +89,7 @@ type Xenon struct {
 	toolCalls  map[string]chan toolResult
 
 	toolHolds *holds // the devices the tools took control of
+	asking    *permissions.Asking
 }
 
 // device is the part of the settings that differs per device.
@@ -129,6 +131,7 @@ func New(settings string, host Host) (*Xenon, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, joinWithCode: d.JoinWithCode, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}}
 	x.toolHolds = newHolds(toolIdle, x.releaseFromTools)
+	x.asking = x.newAsking()
 	x.accounts = providers.Open(c.Accounts, host, func(s providers.Status) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
@@ -150,6 +153,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		Skills:   filepath.Join(d.Dir, "skills"),
 		Plugins:  x.plugins,
 		Allow:    x.allow,
+		Need:     x.asking.Need,
 		Ask:      x.ask,
 		Screens: tools.Screens{
 			StopShowing: x.stopShowing,
@@ -408,6 +412,13 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return x.stopModel()
 	case "model_ended": // iPhone: {"why":"…"}, once the app's llama-server ended
 		return x.modelEnded(args)
+	case "need.answer": // e.g. {"id":"…","allow":true}, the person's answer to the card in the event "need"
+		return with(func(a struct {
+			ID    string
+			Allow bool
+		}) error {
+			return x.asking.Answer(a.ID, a.Allow)
+		})(args)
 	case "accounts":
 		return x.accountList()
 	case "account.signIn": // {"provider":"chatgpt"}; can take minutes

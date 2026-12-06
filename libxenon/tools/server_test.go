@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 
@@ -93,5 +94,45 @@ func TestPlainArguments(t *testing.T) {
 	want := "Item 2 of pattern is 0 to 5000."
 	if got := argumentProblem(schemaOf("vibrate"), json.RawMessage(`{"pattern":[100,99999]}`)); got != want {
 		t.Errorf("vibrate's pattern gave %q; want %q", got, want)
+	}
+}
+
+// An app tool that lacks an access runs again once the person allows it,
+// and fails with Need's words when they don't.
+func TestAppToolNeeds(t *testing.T) {
+	runs := 0
+	answer := func(context.Context, string, map[string]any) (map[string]any, error) {
+		runs++
+		if runs == 1 {
+			return nil, errors.New(`{"needs":["your calendar"]}`)
+		}
+		return map[string]any{"events": 0.0}, nil
+	}
+	var asked []string
+	allow := true
+	need := func(_ context.Context, accesses []string) error {
+		asked = append(asked, accesses...)
+		if !allow {
+			return errors.New("The person chose Not now.")
+		}
+		return nil
+	}
+	s, err := Server(Device{Platform: network.Android, AppTools: []string{"device_state"}, RunOnApp: answer, Need: need})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), s, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "device_state"})
+	if err != nil || res.IsError || runs != 2 || !slices.Equal(asked, []string{"your calendar"}) {
+		t.Fatalf("got %+v, %v after %d runs, asking for %v", res, err, runs, asked)
+	}
+
+	runs, allow = 0, false
+	res, err = session.CallTool(t.Context(), &mcp.CallToolParams{Name: "device_state"})
+	if err != nil || !res.IsError || runs != 1 || res.Content[0].(*mcp.TextContent).Text != "The person chose Not now." {
+		t.Fatalf("got %+v, %v after %d runs", res, err, runs)
 	}
 }
