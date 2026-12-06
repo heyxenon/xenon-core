@@ -23,11 +23,11 @@ func (s *Screen) Routes(routes *http.ServeMux) {
 // the answer, then this device's screen goes to it until either ends.
 func (s *Screen) serve(w http.ResponseWriter, r *http.Request) {
 	var offer webrtc.SessionDescription
-	if err := json.NewDecoder(r.Body).Decode(&offer); err != nil {
+	if err := network.Decode(w, r, &offer); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	pc, err := s.api.NewPeerConnection(webrtc.Configuration{})
+	pc, err := s.shareAPI.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -35,7 +35,7 @@ func (s *Screen) serve(w http.ResponseWriter, r *http.Request) {
 	// The watcher says how large it shows the picture, so a phone doesn't
 	// get a desktop's worth of pixels.
 	size, _ := strconv.Atoi(r.URL.Query().Get("size"))
-	s.count(pc, watcher{device: network.Caller(r), size: max(size, 0)})
+	s.count(pc, watcher{device: network.Caller(r), size: min(max(size, 0), largestSize)})
 	answer, err := s.answer(pc, offer)
 	if err != nil {
 		pc.Close()
@@ -54,6 +54,6 @@ func (s *Screen) stopped(w http.ResponseWriter, r *http.Request) {
 	watched := s.watching[device]
 	s.mu.Unlock()
 	if watched != nil {
-		s.unwatched(device, watched, &words.Word{Key: "watching.not_shared", Args: words.Args{"device": device, "why": string(why)}})
+		s.unwatched(device, watched, &words.Word{Key: "watching.not_shared", Args: words.Args{"device": s.node.Label(device), "why": string(why)}})
 	}
 }

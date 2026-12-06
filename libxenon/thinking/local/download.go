@@ -55,12 +55,23 @@ func Download(ctx context.Context, dir, name string, progress func(percent int))
 	return files, err
 }
 
+// Folder is where Download keeps name (repo:QUANT), or "" when a part could escape localmodels.
+func Folder(dir, name string) string {
+	repo, quant, _ := strings.Cut(name, ":")
+	in := filepath.Join(repo, quant)
+	raw := filepath.FromSlash(repo) + string(filepath.Separator) + quant
+	if repo == "" || quant == "" || strings.ContainsAny(quant, `/\`) || in != raw || !filepath.IsLocal(in) {
+		return ""
+	}
+	return filepath.Join(dir, "localmodels", in)
+}
+
 func download(ctx context.Context, dir, name string, progress func(percent int)) (Files, error) {
-	repo, q, ok := strings.Cut(name, ":")
-	if !ok {
+	done := Folder(dir, name)
+	if done == "" {
 		return Files{}, &words.Word{Key: "model.not_on_hf", Args: words.Args{"model": name}}
 	}
-	done := filepath.Join(dir, "localmodels", repo, q)
+	repo, q, _ := strings.Cut(name, ":")
 	if _, err := os.Stat(done); err == nil {
 		return filesIn(done)
 	}

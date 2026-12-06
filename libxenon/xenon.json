@@ -2,7 +2,10 @@
   "network": {
     "controlUrl": "https://heyxenon.store",
     "joinSeconds": 60,
-    "peerPort": 8790
+    "peerPort": 8790,
+    "joinUrl": "https://heyxenon.store/add-device",
+    "memberUrl": "http://xenon-join:8791",
+    "relayUrl": "https://heyxenon.store/relay"
   },
   "thinking": {
     "compactTokens": 20000,
@@ -14,13 +17,21 @@
     "silenceSeconds": 180,
     "essentialWindow": 8192,
     "standardWindow": 32768,
+    "endpointPresets": [
+      {"name": "Ollama", "url": "http://localhost:11434/v1", "protocol": "openai"},
+      {"name": "LM Studio", "url": "http://localhost:1234/v1", "protocol": "openai"}
+    ],
     "localModels": [
-      {"id": "unsloth/Qwen3.5-0.8B-GGUF:Q4_0", "name": "Qwen3.5 0.8B"},
-      {"id": "Qwen/Qwen3-VL-2B-Instruct-GGUF:Q4_K_M", "name": "Qwen3-VL 2B"},
-      {"id": "unsloth/Qwen3.5-4B-GGUF:Q4_0", "name": "Qwen3.5 4B"},
-      {"id": "Qwen/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M", "name": "Qwen3-VL 8B"},
-      {"id": "prithivMLmods/inclusionAI-UI-Venus-2-9B-GGUF:Q4_0", "name": "UI-Venus 9B"}
+      {"id": "unsloth/Qwen3.5-0.8B-GGUF:Q4_0", "name": "Qwen3.5 0.8B", "size": 712141920, "about": {"word": "model.about_qwen35_08b"}},
+      {"id": "Qwen/Qwen3-VL-2B-Instruct-GGUF:Q4_K_M", "name": "Qwen3-VL 2B", "size": 1926804800, "about": {"word": "model.about_qwen3vl_2b"}},
+      {"id": "unsloth/Qwen3.5-4B-GGUF:Q4_0", "name": "Qwen3.5 4B", "size": 3255645024, "about": {"word": "model.about_qwen35_4b"}},
+      {"id": "Qwen/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M", "name": "Qwen3-VL 8B", "size": 6186814624, "about": {"word": "model.about_qwen3vl_8b"}},
+      {"id": "prithivMLmods/inclusionAI-UI-Venus-2-9B-GGUF:Q4_0", "name": "UI-Venus 9B", "size": 6235061280, "about": {"word": "model.about_ui_venus_9b"}}
     ]
+  },
+  "update": {
+    "manifestUrl": "https://heyxenon.com/files/latest.json",
+    "publicKey": "8EHDWCTxX9nDFo8mreAirZA7c/5iIhDEEGrx5oJqc4Y="
   },
   "accounts": [
     {
@@ -54,5 +65,9 @@
         "where": {"visibility": "list"}
       }
     }
-  ]
+  ],
+  "usage": {
+    "url": "https://www.google-analytics.com/mp/collect",
+    "measurementId": "G-6TBCVNFGMY"
+  }
 }

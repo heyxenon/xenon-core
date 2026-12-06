@@ -51,7 +51,7 @@ func TestToolsOnAnotherDevice(t *testing.T) {
 	for i, tl := range listed.Tools {
 		names[i] = tl.Name
 	}
-	if !slices.Equal(names, []string{"bluetooth_forget", "bluetooth_key", "bluetooth_pair", "bluetooth_status", "bluetooth_swipe", "bluetooth_tap", "bluetooth_type", "delete_skill", "device_state", "devices", "list_files", "list_plugins", "list_skills", "list_triggers", "notify", "read_skill", "remove_plugin", "screen", "send_files", "share_screen", "signal", "use_device", "write_plugin", "write_skill"}) {
+	if !slices.Equal(names, []string{"bluetooth_key", "bluetooth_status", "bluetooth_swipe", "bluetooth_tap", "bluetooth_type", "delete_skill", "device_state", "devices", "list_files", "list_plugins", "list_skills", "list_triggers", "notify", "read_skill", "remove_plugin", "screen", "send_files", "share_screen", "signal", "use_device", "write_plugin", "write_skill"}) {
 		t.Errorf("the phone lists %v", names)
 	}
 	if tl := listed.Tools[0]; tl.Description == "" || tl.InputSchema == nil {
@@ -133,15 +133,14 @@ func heard(m *member, topic string) bool {
 	return false
 }
 
-// phoneApp answers screen with a picture, allows every access the gate is
-// asked for, and answers every other tool with its battery. "/9j/" is base64
-// for FF D8 FF, the start of a JPEG.
+// phoneApp answers screen with a picture, allows files, and answers every
+// other tool with its battery. "/9j/" is base64 for FF D8 FF, the start of a JPEG.
 func phoneApp(name string) string {
 	switch name {
 	case "screen":
 		return `"result":{"app":"Clock","picture":{"type":"image/jpeg","data":"/9j/"}}`
-	case "allow":
-		return `"result":{}`
+	case "granted":
+		return `"result":{"files":true}`
 	}
 	return `"result":{"battery":81}`
 }

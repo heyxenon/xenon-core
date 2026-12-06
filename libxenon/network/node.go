@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -27,6 +28,7 @@ type Node struct {
 
 	ts       *tsnet.Server
 	lc       *local.Client
+	client   *http.Client    // shares its connections across calls
 	life     context.Context // ends on Close, which stops the listeners
 	end      context.CancelFunc
 	network  tailcfg.UserID // the server keeps each network as one user
@@ -141,9 +143,11 @@ func join(ctx context.Context, c Config, heard func(ipn.Notify)) (*Node, error) 
 		network:  status.Self.UserID,
 		suffix:   suffix,
 		peerPort: c.PeerPort,
-		table:    table{states: map[string]State{name: c.State}, stateArrived: make(chan struct{}, 1)},
+		table:    table{states: map[string]State{name: c.State}, stateArrived: make(chan struct{}, 1), changed: make(chan struct{})},
 		links:    links{open: map[string]*link{}, dialing: map[string]bool{}, handlers: map[string]func(string, json.RawMessage){}},
 	}
+	node.client = ts.HTTPClient()
+	node.client.Transport.(*http.Transport).DialContext = node.dial
 	node.Handle("state", node.hearState)
 	return node, nil
 }
@@ -197,7 +201,7 @@ func (n *Node) Forget(c Config) error {
 }
 
 // OnRemoved calls removed if the server stops accepting this device: it was
-// removed or signed out elsewhere, also when that is only found out just
+// removed or signed out, here or elsewhere, also when that is only found out just
 // after Up. It returns at once; removed is called from a background
 // goroutine.
 func (n *Node) OnRemoved(removed func()) {

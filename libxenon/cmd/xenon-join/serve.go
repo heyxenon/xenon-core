@@ -1,0 +1,142 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"net/url"
+	"path"
+	"time"
+
+	"github.com/heyxenon/xenon/libxenon/internal/asker"
+	"github.com/heyxenon/xenon/libxenon/network"
+	"tailscale.com/client/local"
+	"tailscale.com/tailcfg"
+	"tailscale.com/util/limiter"
+)
+
+type server struct {
+	headscale headscale
+	whois     *local.Client
+	codes     *codes
+	asks      *limiter.Limiter[string]         // codes asked for, by the asker's address
+	tries     *limiter.Limiter[tailcfg.UserID] // codes typed, by network, as six digits are quick to guess
+}
+
+func newServer(api headscale, whois *local.Client) *server {
+	return &server{
+		headscale: api,
+		whois:     whois,
+		codes:     newCodes(),
+		asks:      &limiter.Limiter[string]{Size: 10_000, Max: 10, RefillInterval: 30 * time.Second},
+		tries:     &limiter.Limiter[tailcfg.UserID]{Size: 10_000, Max: 5, RefillInterval: time.Minute},
+	}
+}
+
+// waitingRoutes adds what a device waiting to sign in calls, from the
+// internet.
+func (s *server) waitingRoutes(routes *http.ServeMux) {
+	routes.HandleFunc("POST "+network.CodesPath, s.serveCode)
+}
+
+// memberRoutes adds what a device already in a network calls, through the
+// network.
+func (s *server) memberRoutes(routes *http.ServeMux) {
+	routes.HandleFunc("POST "+network.AddPath, s.serveAdd)
+	routes.HandleFunc("POST "+network.RemovePath, s.serveRemove)
+}
+
+// serveCode gives a device waiting at a sign-in link a code to show.
+func (s *server) serveCode(w http.ResponseWriter, r *http.Request) {
+	if !s.asks.Allow(asker.Of(r)) {
+		http.Error(w, "Too many codes asked for. Try again later.", http.StatusTooManyRequests)
+		return
+	}
+	var asked network.CodeAsk
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&asked)
+	registration, found := registrationIn(asked.Link)
+	if err != nil || !found || asked.Device == "" {
+		http.Error(w, "Send the sign-in link and the device's ID.", http.StatusBadRequest)
+		return
+	}
+	code, err := s.codes.make(registration, asked.Device)
+	if err != nil {
+		http.Error(w, "Too many codes waiting. Try again later.", http.StatusServiceUnavailable)
+		return
+	}
+	json.NewEncoder(w).Encode(network.Code{Code: code, Minutes: int(codeLife / time.Minute)})
+}
+
+// serveAdd adds the device waiting with the code typed to the caller's
+// network.
+func (s *server) serveAdd(w http.ResponseWriter, r *http.Request) {
+	caller, err := s.whois.WhoIs(r.Context(), r.RemoteAddr)
+	if err != nil || caller.Node.IsTagged() {
+		http.Error(w, "Only a device in a network can add one.", http.StatusForbidden)
+		return
+	}
+	user := caller.Node.User
+	if !s.tries.Allow(user) {
+		http.Error(w, "Too many codes tried. Try again in a minute.", http.StatusTooManyRequests)
+		return
+	}
+	var typed network.CodeTyped
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&typed); err != nil {
+		http.Error(w, "Send the code.", http.StatusBadRequest)
+		return
+	}
+	device, found := s.codes.take(typed.Code)
+	if !found {
+		http.Error(w, "No device is waiting with that code.", http.StatusNotFound)
+		return
+	}
+	if err := s.headscale.register(r.Context(), user, device); err != nil {
+		log.Print(err)
+		s.codes.giveBack(typed.Code, device) // so the person can just try again
+		http.Error(w, "The network's server couldn't add it now.", http.StatusBadGateway)
+		return
+	}
+	log.Printf("added a device to user %d's network", user)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// serveRemove deletes another device of the caller's network, such as a
+// lost phone.
+func (s *server) serveRemove(w http.ResponseWriter, r *http.Request) {
+	caller, err := s.whois.WhoIs(r.Context(), r.RemoteAddr)
+	if err != nil || caller.Node.IsTagged() {
+		http.Error(w, "Only a device in a network can remove one.", http.StatusForbidden)
+		return
+	}
+	var asked network.RemoveAsk
+	err = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&asked)
+	if err != nil || asked.Device == "" {
+		http.Error(w, "Send the device's name.", http.StatusBadRequest)
+		return
+	}
+	err = s.headscale.remove(r.Context(), caller.Node.User, asked.Device, caller.Node.Key)
+	switch {
+	case errors.Is(err, errNoSuchDevice):
+		http.Error(w, "No device of your network has that name.", http.StatusNotFound)
+	case errors.Is(err, errCaller):
+		http.Error(w, "To remove this device, leave the network on it.", http.StatusBadRequest)
+	case err != nil:
+		log.Print(err)
+		http.Error(w, "The network's server couldn't remove it now.", http.StatusBadGateway)
+	default:
+		log.Printf("removed a device from user %d's network", caller.Node.User)
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// registrationIn is the sign-in a link is for, its last part, e.g.
+// hskey-authreq-… in https://heyxenon.store/register/hskey-authreq-….
+func registrationIn(link string) (string, bool) {
+	parsed, err := url.Parse(link)
+	if err != nil {
+		return "", false
+	}
+	registration := path.Base(parsed.Path)
+	return registration, registration != "." && registration != "/"
+}

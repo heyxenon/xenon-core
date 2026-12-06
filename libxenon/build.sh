@@ -7,12 +7,16 @@
 # -checklinkname=0 there (anet README, "Go 1.23.0 or later").
 set -e
 cd "$(dirname "$0")"
-ldflags="-s -w"
+# USAGE_SECRET is the anonymous usage counts' API secret; without it they are never sent.
+ldflags="-s -w -X github.com/heyxenon/xenon/libxenon/internal/usage.secret=$USAGE_SECRET"
 tags=ts_omit_peerapiserver
 case "$1" in
-android) gomobile bind -target=android -androidapi 26 -tags=$tags -ldflags="$ldflags -checklinkname=0" -o ../../android/app/libs/xenon.aar ./bind ;;
+android)
+	mkdir -p ../../android/app/libs
+	gomobile bind -target=android -androidapi 26 -tags=$tags -ldflags="$ldflags -checklinkname=0" -o ../../android/app/libs/xenon.aar ./bind
+	;;
 apple)
-	gomobile bind -target=ios,macos -tags=$tags -ldflags="$ldflags" -o ../../apple/Vendor/Xenon.xcframework ./bind
+	gomobile bind -target=ios,iossimulator,macos -tags=$tags -ldflags="$ldflags" -o ../../apple/Vendor/Xenon.xcframework ./bind
 	# llama-server for local models: the Mac app runs it from its Frameworks;
 	# the iPhone app runs it inside itself.
 	lib=$(../llama/build.sh macos-arm64)
@@ -31,7 +35,11 @@ desktop)
 		cp "$lib"/llama-server.exe "$lib"/*.dll ../../desktop/libs/
 	else
 		go build -tags=$tags -ldflags="$ldflags" -o ../../desktop/libs/xenon-stdio ./cmd/xenon-stdio
-		lib=$(../llama/build.sh linux-x64)
+		# GOARCH=arm64 builds for an arm64 computer from any machine.
+		case $(go env GOARCH) in
+		arm64) lib=$(../llama/build.sh linux-arm64) ;;
+		*) lib=$(../llama/build.sh linux-x64) ;;
+		esac
 		cp "$lib"/llama-server "$lib"/*.so ../../desktop/libs/
 	fi
 	;;

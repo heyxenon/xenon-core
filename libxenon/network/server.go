@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/netip"
-	"slices"
 	"strings"
 	"time"
 
@@ -31,7 +31,7 @@ func (n *Node) Serve(h http.Handler) error {
 		// case they are ever wrong.
 		who, err := n.lc.WhoIs(r.Context(), r.RemoteAddr)
 		if err != nil || who.Node.User != n.network {
-			http.Error(w, "Only devices of this network can call here.", http.StatusForbidden)
+			http.Error(w, (&words.Word{Key: "devices.not_this_network"}).Error(), http.StatusForbidden)
 			return
 		}
 		ctx := context.WithValue(r.Context(), callerKey{}, shortName(n.suffix, who.Node.Name))
@@ -86,6 +86,31 @@ func (n *Node) Call(ctx context.Context, device, method, path string, in, out an
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
+// maxBody bounds what a device sends in one call.
+const maxBody = 1 << 20
+
+// Decode reads r's JSON body into v, if it isn't over maxBody.
+func Decode(w http.ResponseWriter, r *http.Request, v any) error {
+	return json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(v)
+}
+
+// Reply answers a call with v as JSON, or fails it with err: a Word as it
+// is, for the caller to say, and anything else as a plain failure, so no
+// English or detail of this device goes to another.
+func Reply(w http.ResponseWriter, v any, err error) {
+	var word *words.Word
+	switch {
+	case errors.As(err, &word):
+		http.Error(w, word.Error(), http.StatusInternalServerError)
+	case err != nil:
+		http.Error(w, couldntFinish.Error(), http.StatusInternalServerError)
+	default:
+		json.NewEncoder(w).Encode(v)
+	}
+}
+
+var couldntFinish = &words.Word{Key: "chat.couldnt_finish"}
+
 // Refusal is a device's answer that it couldn't do what a Call asked.
 type Refusal struct {
 	Device, Why string
@@ -121,9 +146,8 @@ type callerKey struct{}
 // ask MagicDNS, which just after joining can still miss a name and fall back
 // to the system's DNS.
 func (n *Node) HTTPClient() *http.Client {
-	client := n.ts.HTTPClient()
-	client.Transport.(*http.Transport).DialContext = n.dial
-	return client
+	client := *n.client // a copy, so a caller's Timeout stays its own
+	return &client
 }
 
 // dial connects to a device of this network, named or by its address.
@@ -139,8 +163,8 @@ func (n *Node) dial(ctx context.Context, network, address string) (net.Conn, err
 	return n.ts.Dial(ctx, network, net.JoinHostPort(ip.String(), port))
 }
 
-// addressOf finds the address of a named device, this one or a peer. An
-// address passes through.
+// addressOf finds the address of a named device, this one or a peer, or of
+// a service such as the join service. An address passes through.
 func (n *Node) addressOf(ctx context.Context, host string) (netip.Addr, error) {
 	if ip, err := netip.ParseAddr(host); err == nil {
 		return ip, nil
@@ -148,13 +172,14 @@ func (n *Node) addressOf(ctx context.Context, host string) (netip.Addr, error) {
 	if host == n.Name {
 		return n.IP, nil
 	}
-	peers, err := n.Peers(ctx)
+	status, err := n.lc.Status(ctx)
 	if err != nil {
 		return netip.Addr{}, err
 	}
-	i := slices.IndexFunc(peers, func(p Peer) bool { return p.Name == host })
-	if i < 0 {
-		return netip.Addr{}, fmt.Errorf("no device named %q", host)
+	for _, p := range status.Peer {
+		if shortName(n.suffix, p.DNSName) == host && len(p.TailscaleIPs) > 0 {
+			return p.TailscaleIPs[0], nil
+		}
 	}
-	return peers[i].IP, nil
+	return netip.Addr{}, fmt.Errorf("no device named %q", host)
 }

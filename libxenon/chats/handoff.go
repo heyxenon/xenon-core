@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"net/url"
 	"time"
 
 	"google.golang.org/adk/v2/session"
@@ -52,6 +53,7 @@ func (c *Chats) deliver(ctx context.Context, m Queued) error {
 	if node == nil {
 		return c.takeOnFor(ctx, m, runner) // off the network, no other device can be reached
 	}
+	c.config.Wake(ctx, runner)
 	f := Forwarded{Message: m, CanRun: c.canRun() && c.answeringPeer() == ""}
 	receipt, err := c.forward(ctx, node, runner, f)
 	if err == nil && receipt.Runner != "" && receipt.Runner != runner {
@@ -82,7 +84,7 @@ func (c *Chats) deliver(ctx context.Context, m Queued) error {
 // catches up with runner's copy, so its turn doesn't answer from a stale
 // one.
 func (c *Chats) takeOver(ctx context.Context, node *network.Node, runner string, receipt Receipt, m Queued) error {
-	couldntCatchUp := &words.Word{Key: "chat.couldnt_catch_up", Args: words.Args{"device": runner}}
+	couldntCatchUp := &words.Word{Key: "chat.couldnt_catch_up", Args: words.Args{"device": c.labelOf(runner)}}
 	if receipt.Summary == nil || receipt.Summary.Chat != m.Chat {
 		return couldntCatchUp
 	}
@@ -136,7 +138,7 @@ func (c *Chats) waitsForOwnModel(ctx context.Context, chat string) (bool, error)
 // no other model starts answering by itself.
 func (c *Chats) takeOnFor(ctx context.Context, m Queued, away string) error {
 	if c.answeringPeer() != "" {
-		return &words.Word{Key: "chat.offline", Args: words.Args{"device": away}}
+		return &words.Word{Key: "chat.offline", Args: words.Args{"device": c.labelOf(away)}}
 	}
 	return c.takeOn(ctx, m, away)
 }
@@ -149,7 +151,7 @@ func (c *Chats) takeOn(ctx context.Context, m Queued, runner string) error {
 		if runner == "" || runner == c.config.Device() {
 			return err
 		}
-		return &words.Word{Key: "chat.away_nothing_answers", Args: words.Args{"device": runner}}
+		return &words.Word{Key: "chat.away_nothing_answers", Args: words.Args{"device": c.labelOf(runner)}}
 	}
 	return c.queueHere(ctx, m)
 }
@@ -193,7 +195,7 @@ func (c *Chats) forward(ctx context.Context, node *network.Node, runner string, 
 	ctx, cancel := context.WithTimeout(ctx, handOffWait)
 	defer cancel()
 	var receipt Receipt
-	return receipt, node.Call(ctx, runner, "POST", "/chats/"+f.Message.Chat+"/messages", f, &receipt)
+	return receipt, node.Call(ctx, runner, "POST", "/chats/"+url.PathEscape(f.Message.Chat)+"/messages", f, &receipt)
 }
 
 // receive takes a message a peer forwarded for a chat it thinks this device
@@ -239,7 +241,7 @@ func (c *Chats) receive(ctx context.Context, from string, f Forwarded) (Receipt,
 // refuses it when this device has no model.
 func (c *Chats) queueSent(ctx context.Context, m Queued) error {
 	if !c.canRun() {
-		return &words.Word{Key: "chat.nothing_answers_on", Args: words.Args{"device": c.config.Device()}}
+		return &words.Word{Key: "chat.nothing_answers_on", Args: words.Args{"device": c.labelOf(c.config.Device())}}
 	}
 	return c.queueHere(ctx, m)
 }

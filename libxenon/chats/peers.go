@@ -187,6 +187,15 @@ func (c *Chats) joined() *network.Node {
 	return c.node
 }
 
+// labelOf is what people call device, or its name while this device is off
+// the network.
+func (c *Chats) labelOf(device string) string {
+	if node := c.joined(); node != nil {
+		return node.Label(device)
+	}
+	return device
+}
+
 // each calls do for every peer at once, and waits for them all.
 func each(peers []string, do func(peer string)) {
 	var wg sync.WaitGroup

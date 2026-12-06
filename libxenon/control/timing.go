@@ -15,10 +15,6 @@ const (
 	// raceWait is how long a controller waits for a device to answer: a
 	// Bluetooth link takes up to about 11 s.
 	raceWait = 20 * time.Second
-
-	// pairWait is how long a device waits for another to pair with it or
-	// forget it: pairing waits for people on both devices.
-	pairWait = 3 * time.Minute
 )
 
 // idleLink is how long a controller may press nothing before the link drops,

@@ -16,15 +16,24 @@ const (
 	// the app: a key frame is many times a delta's size.
 	keyFrameGap = 500 * time.Millisecond
 
+	// askAgain is how long a watcher waits for the key frame it asked for
+	// before asking again.
+	askAgain = time.Second
+
 	// frameWait and packetsHeld: a frame waits for a lost packet at most
-	// frameWait of newer frames, long enough for its resend over Wi-Fi, in a
-	// buffer of packetsHeld (about 5 MB), which the sharer keeps as long to
-	// resend from, so a lost packet costs a key frame, not the picture.
-	frameWait   = 500 * time.Millisecond
+	// frameWait of newer frames, long enough for its resend over Wi-Fi behind
+	// a paced key frame, in a buffer of packetsHeld (about 5 MB), which the
+	// sharer keeps as long to resend from, so a lost packet costs a key
+	// frame, not the picture.
+	frameWait   = time.Second
 	packetsHeld = 4096
 
 	// nackGap is how often a watcher asks again for the packets it misses.
 	nackGap = 20 * time.Millisecond
+
+	// pictureWait is how long Picture waits for a key frame: the sharer's
+	// encoder answers in a frame or two, and sends one every 2 s anyway.
+	pictureWait = 3 * time.Second
 
 	// stillWait is how long a watcher waits for a packet after a frame
 	// before showing it as a still screen's last.
@@ -46,6 +55,9 @@ const (
 	quietLimit = 3 * time.Second
 	quietMore  = 5 * time.Second
 	keepAlive  = time.Second
+
+	// largestSize is the longest side a watcher may ask for, in pixels: 8K's.
+	largestSize = 7680
 )
 
 // idleShare is how long the app keeps capturing after the last watcher left,

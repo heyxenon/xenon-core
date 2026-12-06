@@ -23,8 +23,11 @@ import (
 	"github.com/heyxenon/xenon/libxenon/chats"
 	"github.com/heyxenon/xenon/libxenon/control"
 	"github.com/heyxenon/xenon/libxenon/internal/secrets"
+	"github.com/heyxenon/xenon/libxenon/internal/update"
+	"github.com/heyxenon/xenon/libxenon/internal/usage"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/permissions"
 	"github.com/heyxenon/xenon/libxenon/plugins"
 	"github.com/heyxenon/xenon/libxenon/providers"
 	"github.com/heyxenon/xenon/libxenon/screen"
@@ -68,10 +71,18 @@ type Xenon struct {
 	tools    *tools.Tools
 	plugins  *plugins.Plugins
 	thinking thinking.Config // xenon.json's, which every model's agent starts from
+	update   update.Config   // xenon.json's, where newer builds are listed
 	zone     string          // the device's time zone, e.g. "Asia/Kolkata"
 	dir      string          // the device's folder, where local models are kept
 	libs     string          // where the app ships llama-server, if it does
 	local    localModel      // the model this device runs, if it runs one
+
+	usage        *usage.Usage // counts how xenon is used, while the person shares
+	usageDevices usageDevices
+
+	joinWithCode bool // the device has no browser to sign in with
+
+	starting sync.Mutex // held while Start runs
 
 	mu       sync.Mutex
 	net      *network.Node   // nil until Start joins
@@ -85,7 +96,8 @@ type Xenon struct {
 	screen     *screen.Screen
 	toolCalls  map[string]chan toolResult
 
-	toolControls map[string]*time.Timer // lets go of a device the tools took control of
+	toolHolds *holds // the devices the tools took control of
+	asking    *permissions.Asking
 }
 
 // device is the part of the settings that differs per device.
@@ -100,6 +112,12 @@ type device struct {
 	Hears []string   `json:"hears"` // the events this app tells plugins of, such as "notice"
 	// NoticeReply is whether this app's notices can show a reply box.
 	NoticeReply bool `json:"noticeReply"`
+
+	JoinWithCode bool `json:"joinWithCode"` // e.g. a watch, which has no browser
+
+	Version  string `json:"version"`  // the app's version, for anonymous usage counts
+	Language string `json:"language"` // the person's language tag, e.g. "en-IN"
+	Source   string `json:"source"`   // how the app was installed, e.g. "sideload"
 }
 
 // New reads the app's settings, e.g.
@@ -123,13 +141,22 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}, toolControls: map[string]*time.Timer{}}
+	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, update: c.Update, zone: d.Zone, dir: d.Dir, libs: d.Libs, joinWithCode: d.JoinWithCode, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}}
+	// Beside the network folder, which leaving the network deletes: the choice and the install's id outlive it.
+	x.usage = usage.Open(usage.Options{
+		Config: c.Usage,
+		Device: usage.Device{Platform: string(d.Platform), Kind: string(d.Kind), Version: d.Version, Language: d.Language},
+		File:   filepath.Join(filepath.Dir(d.Dir), "usage.json"),
+		Source: d.Source,
+	})
+	x.toolHolds = newHolds(toolIdle, x.releaseFromTools)
+	x.asking = x.newAsking()
 	x.accounts = providers.Open(c.Accounts, host, func(s providers.Status) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
 	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Hears: d.Hears, NoticeReply: d.NoticeReply, Tell: x.tellPlugins, Tools: ownTools{x}, Think: x.think, Self: x.deviceName, ThinksHere: x.thinksHere, Call: x.callPeer}
-	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send})
+	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send, Wake: x.wake})
 	if err != nil {
 		cancel()
 		return nil, err
@@ -144,18 +171,19 @@ func New(settings string, host Host) (*Xenon, error) {
 		Files:    x.files,
 		Skills:   filepath.Join(d.Dir, "skills"),
 		Plugins:  x.plugins,
-		Allow:    x.allow,
-		Ask:      x.ask,
+
+		Permissions: x.asking,
+		Ask:         x.ask,
 		Screens: tools.Screens{
 			StopShowing: x.stopShowing,
 			Watch:       x.watchScreen,
 			Unwatch:     x.unwatchScreen,
+			Shows:       x.screenShows,
+			Picture:     x.screenPicture,
 		},
 		Bluetooth: tools.Bluetooth{
-			Pair:   x.pairKeyboard,
-			Forget: x.forgetKeyboard,
-			Press:  x.pressForTool,
-			State:  x.ownState,
+			Press: x.pressForTool,
+			State: x.ownState,
 		},
 	})
 	if err != nil {
@@ -211,7 +239,7 @@ func (x *Xenon) agentConfig(m thinking.Model) (thinking.Config, error) {
 		return thinking.Config{}, err
 	}
 	c := x.thinking
-	c.Chats, c.Zone, c.Model, c.Accounts = x.chats.Service(), zone, m, x.thinkingAccounts()
+	c.Chats, c.Zone, c.Model, c.Accounts, c.Endpoints = x.chats.Service(), zone, m, x.thinkingAccounts(), x.endpointsByProvider()
 	c.Tools = ownTools{x}
 	c.Guard = x.plugins.Guard
 	c.EssentialTools = tools.Names(tools.Essential)
@@ -220,8 +248,9 @@ func (x *Xenon) agentConfig(m thinking.Model) (thinking.Config, error) {
 }
 
 // SetBuddy says whether this device can be another device's Bluetooth
-// keyboard and mouse: Android 9 and later and Macs can, iPhones can't. A
-// buddy is a touchscreen too, the only exact pointer on an iPhone.
+// keyboard and mouse: Android 9 and later, Linux and Windows can; Macs and
+// iPhones can't (see control/README.md). A buddy is a touchscreen too, the
+// only exact pointer on an iPhone.
 func (x *Xenon) SetBuddy(can bool) {
 	x.setState(func(s *network.State) { s.Buddy, s.Touch = can, can })
 }
@@ -244,12 +273,18 @@ func (x *Xenon) setState(change func(*network.State)) {
 }
 
 // Start joins the network and returns once the device is on it. A device
-// that has not signed in yet gets the event "link" to show; it can take
-// minutes, so the app calls Start off its UI thread.
+// that has not signed in yet gets the event "link" to show, or "code" when
+// it joins with a code; it can take minutes, so the app calls Start off its
+// UI thread.
 func (x *Xenon) Start() error {
+	x.starting.Lock() // a second call waits, then finds the device joined
+	defer x.starting.Unlock()
 	x.mu.Lock()
-	config := x.config
+	config, joined := x.config, x.net != nil
 	x.mu.Unlock()
+	if joined {
+		return nil
+	}
 	x.tellStatus()
 	node, err := network.Up(x.ctx, config)
 	if err != nil {
@@ -260,12 +295,14 @@ func (x *Xenon) Start() error {
 	// No internet or no server yet: Up gave up waiting, so try again. Any
 	// other failure, such as keys that can't be read, wouldn't pass by itself.
 	for errors.Is(err, context.DeadlineExceeded) && x.ctx.Err() == nil {
-		time.Sleep(time.Second)
-		node, err = network.Up(x.ctx, config)
+		select {
+		case <-x.ctx.Done():
+		case <-time.After(time.Second):
+			node, err = network.Up(x.ctx, config)
+		}
 	}
 	if errors.Is(err, network.ErrSignIn) {
-		shown := func(link string) { x.send("link", map[string]string{"link": link}) }
-		node, err = network.Ask(x.ctx, config, shown)
+		node, err = x.signIn(config)
 	}
 	if err != nil {
 		if x.ctx.Err() != nil {
@@ -273,7 +310,8 @@ func (x *Xenon) Start() error {
 		}
 		return err
 	}
-	buddy, err := control.NewBuddy(node, x.config.Dir, x.radio, x.press)
+	// Beside the network folder, not in it: a bond outlives leaving the network, which deletes that folder.
+	buddy, err := control.NewBuddy(node, filepath.Dir(x.config.Dir), x.radio, x.press)
 	if err != nil {
 		node.Close()
 		return err
@@ -307,11 +345,12 @@ func (x *Xenon) Start() error {
 	app := x.config.State // what the app set while joining, not the buddy's own fields
 	paused := x.plugins.Paused()
 	node.SetState(func(s *network.State) {
-		s.Buddy, s.Presses, s.Model = app.Buddy, app.Presses, app.Model
+		s.Buddy, s.Presses, s.Model, s.Front, s.Offering = app.Buddy, app.Presses, app.Model, app.Front, app.Offering
 		s.PluginsPaused, s.PluginsPausedAt = paused.On, paused.At
 		s.Hears = x.plugins.Hears
 	})
 	x.mu.Unlock()
+	go buddy.Show()
 
 	x.send("up", node)
 	presence := &presence{x: x}
@@ -323,6 +362,8 @@ func (x *Xenon) Start() error {
 		x.send("status", x.status(peers))
 		x.followPause(peers)
 		presence.heard(peers)
+		x.countPeers(peers)
+		go x.learnBells(peers)
 	})
 	node.OnRemoved(func() {
 		x.forget(node)
@@ -330,6 +371,24 @@ func (x *Xenon) Start() error {
 	})
 	return nil
 }
+
+// learnBells keeps the secrets of the doorbells among peers in the app's
+// secrets, where its app checks their rings with them, and learns which
+// peers this keyboard is bonded with, and their platforms.
+func (x *Xenon) learnBells(peers []network.Peer) {
+	buddy, _, err := x.controlNow()
+	if err != nil {
+		return
+	}
+	buddy.LearnPlatforms(peers)
+	ctx, cancel := context.WithTimeout(x.ctx, bellWait)
+	defer cancel()
+	buddy.LearnBells(ctx, peers, x.host)
+	buddy.Learn(peers)
+}
+
+// bellWait is how long fetching a doorbell's secret may take.
+const bellWait = 10 * time.Second
 
 // Stop takes the device off the network, also while Start is still
 // joining, and lets go of whatever it controls, watches or shares. Its keys
@@ -373,6 +432,12 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return x.setWhoAnswers(args)
 	case "sources":
 		return x.sources()
+	case "endpoint.presets":
+		return reply(x.thinking.EndpointPresets, nil)
+	case "endpoint.models": // {"url","protocol","key"}; the models the server lists, or none
+		return x.endpointModels(args)
+	case "endpoint.add":
+		return x.addEndpoint(args)
 	case "source.remove":
 		return x.removeSource(args)
 	case "start_model":
@@ -381,6 +446,21 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return x.stopModel()
 	case "model_ended": // iPhone: {"why":"…"}, once the app's llama-server ended
 		return x.modelEnded(args)
+	case "update": // {"platform":"android","build":7,"metered":false,"now":false}
+		return answering(func(a update.Ask) (update.Ready, error) {
+			return update.Check(x.ctx, x.update, filepath.Join(x.dir, "update"), a)
+		})(args)
+	case "need.answer": // e.g. {"id":"…","allow":true}, the person's answer to the card in the event "need"
+		return with(func(a struct {
+			ID    string
+			Allow bool
+		}) error {
+			return x.asking.Answer(a.ID, a.Allow)
+		})(args)
+	case "usage": // answers {"share":false}
+		return reply(map[string]bool{"share": x.usage.Sharing()}, nil)
+	case "usage.share": // {"on":true}
+		return with(func(a struct{ On bool }) error { x.usage.Share(a.On); return nil })(args)
 	case "accounts":
 		return x.accountList()
 	case "account.signIn": // {"provider":"chatgpt"}; can take minutes
@@ -388,7 +468,11 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return reply(a.SignIn(x.ctx))
+		status, err := a.SignIn(x.ctx)
+		if err == nil {
+			x.usage.Count("service_connected", map[string]any{"service": status.Provider})
+		}
+		return reply(status, err)
 	case "account.cancel": // ends every sign-in under way, as the app may not know which
 		for _, a := range x.accounts {
 			a.Cancel()
@@ -404,6 +488,14 @@ func (x *Xenon) Call(name, args string) (string, error) {
 	if do := chatCall(x.ctx, name, x.chats); do != nil {
 		return do(args)
 	}
+	if name == "set" { // changes only the fields given, e.g. {"label":"My Mac"}
+		if err := json.Unmarshal([]byte(args), &network.State{}); err != nil {
+			return "", err
+		}
+		// setState runs this on each copy of the state, so it must not fail.
+		x.setState(func(s *network.State) { json.Unmarshal([]byte(args), s) })
+		return "{}", nil
+	}
 	if do := x.pluginCall(name); do != nil {
 		return do(args)
 	}
@@ -414,19 +506,14 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return "", &words.Word{Key: "devices.not_joined"}
 	}
 	switch name {
-	case "set": // changes only the fields given, e.g. {"label":"My Mac"}
-		var err error
-		node.SetState(func(s *network.State) {
-			next := *s
-			if err = json.Unmarshal([]byte(args), &next); err == nil {
-				*s = next
-			}
-		})
-		return "{}", err
 	case "leave":
 		return "{}", x.leave(node, args)
+	case "devices.add": // {"code":"482913"} adds the device showing it to this network
+		return with(func(a struct{ Code string }) error { return node.Add(x.ctx, x.config.MemberURL, a.Code) })(args)
+	case "devices.remove": // {"device":"old-phone"} takes that device off this network
+		return with(func(a struct{ Device string }) error { return node.Remove(x.ctx, x.config.MemberURL, a.Device) })(args)
 	}
-	if do := controlCall(x.ctx, name, buddy, controller); do != nil {
+	if do := controlCall(x.ctx, name, buddy, controller, x.toolHolds); do != nil {
 		return do(args)
 	}
 	if do := screenCall(x.ctx, name, screen); do != nil {
@@ -474,7 +561,7 @@ func (x *Xenon) press(in control.Input) error {
 	can := x.config.State.Presses
 	x.mu.Unlock()
 	if !can {
-		return errors.New("xenon can't press on this device.")
+		return &words.Word{Key: "control.cant_press_here"}
 	}
 	body, _ := json.Marshal(in)
 	return x.host.Press(string(body))

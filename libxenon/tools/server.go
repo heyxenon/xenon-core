@@ -15,9 +15,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/tailscale/hujson"
@@ -26,6 +28,7 @@ import (
 	"github.com/heyxenon/xenon/libxenon/internal/wait"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/permissions"
 	"github.com/heyxenon/xenon/libxenon/plugins"
 )
 
@@ -99,8 +102,8 @@ type Device struct {
 	Skills   string                                        // keeps <app>/<skill>/SKILL.md, what xenon learned about apps
 	Plugins  *plugins.Plugins                              // the programs xenon wrote to run on a schedule
 
-	// Allow asks the app's gate for an access, e.g. "files".
-	Allow func(ctx context.Context, access string) error
+	// Permissions asks the person for what a tool lacks, such as "files".
+	Permissions *permissions.Asking
 	// Ask asks the person question, which yes answers, such as Remove.
 	Ask func(ctx context.Context, question, yes *words.Word) (bool, error)
 
@@ -117,8 +120,8 @@ func Server(d Device) (*Tools, error) {
 		}
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "xenon"}, nil)
-	s.AddReceivingMiddleware(plainArguments, unlisted)
-	folder := files.Folder{Dir: d.Files, Allow: d.Allow, Open: d.open}
+	s.AddReceivingMiddleware(plainArguments, unlisted, logged)
+	folder := files.Folder{Dir: d.Files, Allow: d.allow, Open: d.open}
 	mcp.AddTool(s, files.ReceiveTool, folder.Receive)
 	goTools := d.goTools(folder)
 	for _, e := range catalogue {
@@ -156,8 +159,6 @@ func (d Device) goTools(folder files.Folder) map[string]func(*mcp.Server, *mcp.T
 		"signal":           add(d.signal),
 		"list_triggers":    add(d.listTriggers),
 		"share_screen":     add(d.shareScreen),
-		"bluetooth_pair":   add(d.bluetoothPair),
-		"bluetooth_forget": add(d.bluetoothForget),
 		"bluetooth_status": add(d.bluetoothStatus),
 		"bluetooth_tap":    add(d.bluetoothTap),
 		"bluetooth_swipe":  add(d.bluetoothSwipe),
@@ -175,12 +176,11 @@ func add[In, Out any](h mcp.ToolHandlerFor[In, Out]) func(*mcp.Server, *mcp.Tool
 // {"type": "image/jpeg", "data": "<base64>"}, which goes back as an image,
 // with the rest of the result as text.
 func (d Device) appToolResult(ctx context.Context, name string, args map[string]any) (*mcp.CallToolResult, any, error) {
-	ctx, cancel := context.WithTimeout(ctx, appWait(name))
-	defer cancel()
-	got, err := d.RunOnApp(ctx, name, args)
-	if errors.Is(err, context.DeadlineExceeded) {
-		return nil, nil, wait.ErrWaiting
-	}
+	var got map[string]any
+	err := d.Permissions.Retry(ctx, func() (err error) {
+		got, err = d.runAppTool(ctx, name, args)
+		return err
+	})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -200,14 +200,41 @@ func (d Device) appToolResult(ctx context.Context, name string, args map[string]
 		return nil, nil, err
 	}
 	delete(got, "picture")
-	text, err := json.Marshal(got)
+	return withPicture(got, &mcp.ImageContent{MIMEType: picture.Type, Data: picture.Data})
+}
+
+func (d Device) allow(ctx context.Context, access string) error {
+	return d.Permissions.Need(ctx, []string{access})
+}
+
+// runAppTool runs one of the app's tools once, within its wait.
+func (d Device) runAppTool(ctx context.Context, name string, args map[string]any) (map[string]any, error) {
+	ctx, cancel := context.WithTimeout(ctx, appWait(name))
+	defer cancel()
+	got, err := d.RunOnApp(ctx, name, args)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, wait.ErrWaiting
+	}
+	return got, err
+}
+
+// pictured is a Go tool's result, with picture, a JPEG, as an image when
+// there is one.
+func pictured(result any, picture []byte) (*mcp.CallToolResult, any, error) {
+	if picture == nil {
+		return nil, result, nil
+	}
+	return withPicture(result, &mcp.ImageContent{MIMEType: "image/jpeg", Data: picture})
+}
+
+// withPicture is result as text, then picture: one shape for every tool that
+// shows a screen.
+func withPicture(result any, picture *mcp.ImageContent) (*mcp.CallToolResult, any, error) {
+	text, err := json.Marshal(result)
 	if err != nil {
 		return nil, nil, err
 	}
-	return &mcp.CallToolResult{Content: []mcp.Content{
-		&mcp.TextContent{Text: string(text)},
-		&mcp.ImageContent{MIMEType: picture.Type, Data: picture.Data},
-	}}, nil, nil
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(text)}, picture}}, nil, nil
 }
 
 // unlisted keeps files.ReceiveTool out of every tool list, so no model is
@@ -217,6 +244,30 @@ func unlisted(next mcp.MethodHandler) mcp.MethodHandler {
 		res, err := next(ctx, method, req)
 		if list, ok := res.(*mcp.ListToolsResult); ok {
 			list.Tools = slices.DeleteFunc(list.Tools, func(t *mcp.Tool) bool { return t.Name == files.ReceiveTool.Name })
+		}
+		return res, err
+	}
+}
+
+// logged logs each tool call, how long it took and how it ended, so a run
+// can be read back from the app's log. It never logs what a tool said, which
+// can be the person's own.
+func logged(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		call, ok := req.(*mcp.CallToolRequest)
+		if !ok {
+			return next(ctx, method, req)
+		}
+		start := time.Now()
+		res, err := next(ctx, method, req)
+		took := time.Since(start).Round(time.Millisecond)
+		switch result, _ := res.(*mcp.CallToolResult); {
+		case err != nil:
+			log.Printf("tool %s: %T (%s)", call.Params.Name, err, took)
+		case result != nil && result.IsError:
+			log.Printf("tool %s: failed (%s)", call.Params.Name, took)
+		default:
+			log.Printf("tool %s: done (%s)", call.Params.Name, took)
 		}
 		return res, err
 	}

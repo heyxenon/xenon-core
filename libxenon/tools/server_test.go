@@ -3,16 +3,21 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/permissions"
 )
 
-// bluetoothTools run where a device can be a Bluetooth keyboard.
-var bluetoothTools = []string{"bluetooth_forget", "bluetooth_key", "bluetooth_pair", "bluetooth_status", "bluetooth_swipe", "bluetooth_tap", "bluetooth_type"}
+// bluetoothTools run wherever a model may drive a paired device, pressing
+// through whichever device of the network is its keyboard.
+var bluetoothTools = []string{"bluetooth_key", "bluetooth_status", "bluetooth_swipe", "bluetooth_tap", "bluetooth_type"}
 
 func TestServer(t *testing.T) {
 	for _, c := range []struct {
@@ -22,7 +27,7 @@ func TestServer(t *testing.T) {
 		{network.Android, []string{"device_state", "set_timer"}, append(bluetoothTools, "delete_skill", "device_state", "devices", "list_files", "list_plugins", "list_skills", "list_triggers", "notify", "read_skill", "remove_plugin", "send_files", "set_timer", "share_screen", "signal", "use_device", "write_plugin", "write_skill")},
 		{network.Android, []string{"device_state"}, append(bluetoothTools, "delete_skill", "device_state", "devices", "list_files", "list_plugins", "list_skills", "list_triggers", "notify", "read_skill", "remove_plugin", "send_files", "share_screen", "signal", "use_device", "write_plugin", "write_skill")},
 		{network.MacOS, []string{"set_timer"}, append(bluetoothTools, "delete_skill", "devices", "list_files", "list_plugins", "list_skills", "list_triggers", "notify", "read_skill", "remove_plugin", "send_files", "share_screen", "signal", "use_device", "write_plugin", "write_skill")},
-		{network.IOS, nil, []string{"delete_skill", "devices", "list_files", "list_plugins", "list_skills", "list_triggers", "notify", "read_skill", "remove_plugin", "send_files", "share_screen", "signal", "use_device", "write_plugin", "write_skill"}},
+		{network.IOS, nil, append(bluetoothTools, "delete_skill", "devices", "list_files", "list_plugins", "list_skills", "list_triggers", "notify", "read_skill", "remove_plugin", "send_files", "share_screen", "signal", "use_device", "write_plugin", "write_skill")},
 	} {
 		s, err := Server(Device{Platform: c.platform, AppTools: c.app})
 		if err != nil {
@@ -92,5 +97,45 @@ func TestPlainArguments(t *testing.T) {
 	want := "Item 2 of pattern is 0 to 5000."
 	if got := argumentProblem(schemaOf("vibrate"), json.RawMessage(`{"pattern":[100,99999]}`)); got != want {
 		t.Errorf("vibrate's pattern gave %q; want %q", got, want)
+	}
+}
+
+// An app tool that lacks an access runs again once the person allows it,
+// and fails with the refusal when they don't.
+func TestAppToolNeeds(t *testing.T) {
+	var runs atomic.Int32
+	answer := func(context.Context, string, map[string]any) (map[string]any, error) {
+		if runs.Add(1) == 1 {
+			return nil, errors.New(`{"needs":["your calendar"]}`)
+		}
+		return map[string]any{"events": 0.0}, nil
+	}
+	var allowed atomic.Bool
+	allowed.Store(true)
+	asking := permissions.New(permissions.App{
+		Granted: func(context.Context, []string) (map[string]bool, error) {
+			return map[string]bool{"your calendar": allowed.Load()}, nil
+		},
+		Show: func(permissions.Card) {},
+	})
+	s, err := Server(Device{Platform: network.Android, AppTools: []string{"device_state"}, RunOnApp: answer, Permissions: asking})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), s, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "device_state"})
+	if err != nil || res.IsError || runs.Load() != 2 {
+		t.Fatalf("got %+v, %v after %d runs", res, err, runs.Load())
+	}
+
+	runs.Store(0)
+	allowed.Store(false)
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "device_state"}); err == nil || runs.Load() != 1 {
+		t.Fatalf("went ahead: %v after %d runs", err, runs.Load())
 	}
 }

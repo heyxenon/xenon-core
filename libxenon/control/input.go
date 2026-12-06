@@ -3,6 +3,13 @@
 // devices that can't press on themselves.
 package control
 
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
+
 // Input is one thing a controller does; exactly one field is set, e.g.
 // {"text":"hi"} or {"touch":{"x":0.5,"y":0.25,"down":true}}.
 type Input struct {
@@ -39,4 +46,29 @@ type Touch struct {
 	X      float64 `json:"x"`      // 0..1 across
 	Y      float64 `json:"y"`      // 0..1 down
 	Down   bool    `json:"down"`   // false once it lifts
+}
+
+// modifiers are the keys a key press may hold down first.
+var modifiers = []string{"ctrl", "shift", "alt", "cmd"}
+
+// KeyPress is a key, such as "ctrl+a", pressed and let go: its modifiers go
+// down first and come up last.
+func KeyPress(key string) ([]Input, error) {
+	names := strings.Split(strings.TrimSpace(key), "+")
+	if names[len(names)-1] == "" {
+		return nil, errors.New("key is missing.")
+	}
+	for _, m := range names[:len(names)-1] {
+		if !slices.Contains(modifiers, m) {
+			return nil, fmt.Errorf("There is no modifier called %s.", m)
+		}
+	}
+	var inputs []Input
+	for _, name := range names {
+		inputs = append(inputs, Input{Key: &Key{Name: name, Down: true}})
+	}
+	for _, name := range slices.Backward(names) {
+		inputs = append(inputs, Input{Key: &Key{Name: name}})
+	}
+	return inputs, nil
 }

@@ -61,6 +61,8 @@ the devices: who is watching, WebRTC, the network.
 | `Watch(ctx, device, size)` | watch.go | watcher app, `call("watch")` | a connection to device's screen, saying the largest picture this device shows; a second Watch of it replaces the first |
 | `WatchShown(ctx, device, size)` | watch.go | the tool share_screen | `Watch`, returning once the first frame shows, or with why the watch ended first |
 | `Unwatch(device)` | watch.go | watcher app, `call("unwatch")` | closes that connection |
+| `watchOwn` / `unwatchOwn` | own.go | `WatchShown` / `Unwatch` of this device's own name | its own screen for its model's tools: the app encodes as for a watcher, and `Frame` keeps its frames for `Picture`, with no connection |
+| `Picture(ctx, device)` | picture.go | the tools share_screen and `bluetooth_*` | asks device for a key frame and decodes it in Go (hi264), as a JPEG at most 1024 on its long side, quality 70; "not shown" when this device doesn't watch it |
 | `offer` | watch.go | `Watch` | `POST /screen` with the offer, sets the answer; 20 s for a device that can't be reached |
 | `receive` | watch.go | WebRTC, on the track | rebuilds frames from packets to `shown`, each as soon as its last packet is in; asks for a key frame after a gap |
 | `unwatched` | watch.go | the connection closing or failing | forgets it and tells the app "unwatched", saying why when it failed |
@@ -73,14 +75,14 @@ the devices: who is watching, WebRTC, the network.
 | `"encode"` `{"on":…,"bitrate":…,"size":…}` | Go → app | on: start capturing (Android: Accessibility screenshots, or its capture prompt) and encoding, or retune to a new bitrate and size; off: stop both |
 | `ShareFrame(frame, micros)` | app → Go | each encoded frame while encoding |
 | `"keyframe"` | Go → app | make the next frame a key frame |
-| `"watchers"` `{"devices":[…]}` | Go → app | who watches this screen now, sorted: show "Showing this phone on mac" with Stop while any does |
+| `"watchers"` `{"devices":[…]}` | Go → app | who watches this screen now, by label and sorted: show "Showing this phone on My Mac" with Stop while any does |
 | `call("stopShowing", {})` | app → Go | that Stop: ends every watch |
 | `call("stopShowing", {"why"})` | app → Go | capturing failed, e.g. without Screen Recording: ends every watch, and each watcher hears why |
 | `call("watch", {"device","size"})` / `call("unwatch", {"device"})` | app → Go | open and close another device's screen; `size` is the long side of the largest picture this device shows, in pixels |
 | `Host.Frame(device, frame)` | Go → app | decode and draw it |
 | `"unwatched"` `{"device":…,"error":…}` | Go → app | the watch ended, with `error` when the other device stopped answering or couldn't capture; when `watch` failed, its error says why |
 
-The iPhone watches but can't share yet.
+An iPhone shares through its broadcast extension, which only its person, or its Bluetooth keyboard, starts.
 
 - Frames are H.264 in Annex B, both ways. Both encoders send a key frame at least every 2 s. A still
   screen gives no new frames, so each watcher asks for a key frame once connected: Android repeats
@@ -117,6 +119,9 @@ Quality is automatic: there is no picker.
 - **Bitrate:** Google's congestion control (pion's `gcc`) measures each watcher's connection from the
   watcher's reports of when each packet arrived. One encoder feeds every watcher, so `encode` asks for
   the lowest estimate among them: 8 Mbps at first, between 0.5 and 20. A change under 10 % isn't told.
+- **Pacing:** pion's pacer sends each frame's packets at that rate, not all at once. A key frame is
+  many times a delta's size; sent at once, it overflows the queue of a link slower than the sender's,
+  such as a home router's, and its lost tail costs another key frame.
 - **Size:** each watcher says the long side of the largest picture it shows. `encode` carries the
   largest of them, or no `size` when none said, and the app captures at its largest size that fits:
   Android 2560, 1920, 1280, 960 or 640; Apple 1920, 1280, 960 or 640.
@@ -129,7 +134,7 @@ watcher's pion: packet 1234 missing
    ├─① NACK "resend 1234", every 20 ms until it comes ═══► sharer's pion resends it from its buffer
    │                            (pion's NACK, inside ReadRTCP in keyFrames)
    │
-   └─② still no whole frame after 500 ms (receive)
+   └─② still no whole frame after 1 s (receive)
         PLI "lost the picture" ═══► keyFrames → told("keyframe") → the app's next frame is a key frame
 ```
 
@@ -140,15 +145,18 @@ watcher's pion: packet 1234 missing
 - A resend goes on the stream's own SSRC, not RTX: pion's congestion control sends only on a
   stream's own SSRC, so it would drop every RTX resend and count its number as lost. SRTP's replay
   window is as wide as the resend buffer, 4096 packets, since a resend comes after newer packets.
-- 500 ms covers a resend over Wi-Fi, which holds packets back for 100 ms and more.
+- 1 s covers a resend over Wi-Fi, which holds packets back for 100 ms and more, even behind a paced
+  key frame.
 - Until that key frame comes, `receive` holds the last good picture and drops the frames in between:
   drawn on a picture the watcher doesn't have, they would show as grey noise.
 - `chain` tells a loss from the packet numbers: a small frame can be lost whole, leaving only a gap
   between frames. A key frame counts only from its start, its SPS: a screen's key frame comes in
   several slices, and one that lost its first ones still looks like a key frame.
 - FIR is the older way to say PLI; both ask for a key frame.
-- A key frame is many times a delta's size, and a watcher still losing packets asks on every frame:
-  each watcher's asks reach the app at most once every 500 ms, the first at once, the rest as one at
+- A key frame is many times a delta's size, and paced over a slow link it takes a while to come. A
+  watcher asks once and again only after 1 s, not on every frame it can't draw meanwhile: those
+  asks would pile key frames onto the link, each delaying the next, so the picture never came back.
+- Each watcher's asks reach the app at most once every 500 ms, the first at once, the rest as one at
   the end of the wait. None is dropped, so the picture always comes back.
 - One watcher's loss gives every watcher the key frame, since they share one encoder.
 

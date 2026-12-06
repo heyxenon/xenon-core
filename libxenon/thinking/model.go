@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"charm.land/catwalk/v3/pkg/catwalk"
 	"charm.land/catwalk/v3/pkg/embedded"
@@ -39,6 +38,10 @@ func Models() []catwalk.Provider {
 func find(c Config) (catwalk.Provider, catwalk.Model, error) {
 	m := c.Model
 	provider := m.Provider
+	if e, ok := c.Endpoints[provider]; ok {
+		p, known := e.catalog(m.Name)
+		return p, known, nil
+	}
 	if a, ok := c.Accounts[provider]; ok {
 		provider = a.Catalog
 	}
@@ -61,6 +64,9 @@ func modelFor(c Config, p catwalk.Provider, m catwalk.Model) (model.LLM, *genai.
 		return accountModel(c, a, m)
 	}
 	key := strings.TrimSpace(c.Model.Key)
+	if _, own := c.Endpoints[c.Model.Provider]; own && key == "" {
+		key = keyless // a server on this network often wants none
+	}
 	if key == "" {
 		// ADK would fall back to OPENAI_API_KEY or ANTHROPIC_API_KEY from the environment.
 		return nil, nil, &words.Word{Key: "model.key_missing"}
@@ -69,7 +75,7 @@ func modelFor(c Config, p catwalk.Provider, m catwalk.Model) (model.LLM, *genai.
 	if strings.HasPrefix(url, "$") {
 		url = "" // ADK's default
 	}
-	client := &http.Client{Transport: waitForHeaders(c)}
+	client := &http.Client{Transport: bounded(c)}
 
 	switch api := m.EffectiveType(p.Type); api {
 	case catwalk.TypeMessages:
@@ -101,13 +107,8 @@ func modelFor(c Config, p catwalk.Provider, m catwalk.Model) (model.LLM, *genai.
 	return nil, nil, fmt.Errorf("unsupported API type %q", p.Type)
 }
 
-// waitForHeaders is a transport that waits WaitSeconds at most for a reply's
-// headers: a long reply keeps streaming.
-func waitForHeaders(c Config) *http.Transport {
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.ResponseHeaderTimeout = time.Duration(c.WaitSeconds) * time.Second
-	return t
-}
+// keyless stands in for the key of a server that wants none, as the clients refuse an empty one.
+const keyless = "none"
 
 // openAIThinking asks an OpenAI model to think with c.Effort and show
 // summaries of it, if the model takes that effort.
