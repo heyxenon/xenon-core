@@ -68,9 +68,6 @@ ios/server             llama-server as a function on a thread of the app, stoppe
   upstream  no: an app embedding
 ```
 
-The notes behind each number: memory-fit, f16-prec, device-choice and
-s26-results, metal-patch, spec-ab-tab and spec-fix in xenon-todo/research.
-
 ## Flavours
 
 ```
