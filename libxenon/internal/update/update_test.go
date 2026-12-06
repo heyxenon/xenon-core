@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -35,7 +36,7 @@ func serve(t *testing.T, build []byte) *server {
 }
 
 func (s *server) publish(t *testing.T, sha string, key ed25519.PrivateKey) {
-	list, err := Sign(map[string]Release{"android": {Version: "0.2", Build: 7, URL: s.URL + "/xenon.apk", Size: int64(len(s.build)), SHA256: sha}}, key)
+	list, err := sign(map[string]Release{"android": {Version: "0.2", Build: 7, URL: s.URL + "/xenon.apk", Size: int64(len(s.build)), SHA256: sha}}, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,3 +132,14 @@ func TestTheListIsFetchedOnceADayOffAMeteredNetwork(t *testing.T) {
 		t.Fatalf("fetched %d times, want one each for the day, the click and the next day", s.hits)
 	}
 }
+
+// sign makes a list as the release tool publishes it.
+func sign(releases map[string]Release, key ed25519.PrivateKey) ([]byte, error) {
+	body, err := json.Marshal(releases)
+	if err != nil {
+		return nil, err
+	}
+	// Compact, so the body keeps the exact bytes the signature covers.
+	return json.Marshal(Manifest{Body: body, Sig: ed25519.Sign(key, body)})
+}
+

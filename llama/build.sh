@@ -6,7 +6,7 @@
 # toolchain image, which has the Hexagon SDK: each CPU variant, the best of
 # which llama.cpp picks at start, and the Hexagon NPU where a phone has one;
 # "macos-arm64" on a Mac with Metal; "linux-x64" and "windows-x64" in docker,
-# CPU and Vulkan in one; "ios" on a Mac: llama.xcframework, for the phone and
+# CPU and Vulkan in one; "linux-arm64" in docker, CPU only; "ios" on a Mac: llama.xcframework, for the phone and
 # its simulator, with the server compiled in (iOS runs no child processes)
 # and started by llama_server_c on a thread of the app, see patches/ios.
 # Each build is kept in the cache by its release, this script and its patches,
@@ -18,7 +18,7 @@ IMAGE=ghcr.io/snapdragon-toolchain/arm64-android@sha256:e39e5e9c0957550a92c0de75
 UBUNTU=ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
 MINGW=mstorsjo/llvm-mingw:20261104@sha256:b2a697af8fc50c5cc56011143453d02168ccfcff635d12ca76a1c363f5f6b0c6
 IOS_MIN=17.0
-usage="usage: $0 android|macos-arm64|linux-x64|windows-x64|ios"
+usage="usage: $0 android|macos-arm64|linux-x64|linux-arm64|windows-x64|ios"
 flavour=${1:?$usage}
 here=$(cd "$(dirname "$0")" && pwd)
 patches() {
@@ -85,6 +85,16 @@ linux-x64)
 		wget -qO /etc/apt/sources.list.d/lunarg-vulkan-jammy.list https://packages.lunarg.com/vulkan/lunarg-vulkan-jammy.list
 		apt-get update -qq && apt-get install -qqy libvulkan-dev vulkan-headers shaderc spirv-headers > /dev/null
 		cmake -S src -B /tmp/build $1 -DCMAKE_INSTALL_RPATH="\$ORIGIN" -DGGML_VULKAN=ON > /dev/null
+		nice -n 19 cmake --build /tmp/build --target llama-server -j "$2" > /dev/null
+		cp /tmp/build/bin/llama-server /tmp/build/bin/*.so "llama-$3/"
+		chown -R "$4" "llama-$3"
+	' sh "$server $every_cpu" "${JOBS:-2}" "$LLAMA" "$(id -u):$(id -g)"
+	;;
+linux-arm64)
+	docker run --rm --platform linux/arm64 --cpus "${JOBS:-2}" -v "$tmp:/w" -w /w "$UBUNTU" sh -euc '
+		export DEBIAN_FRONTEND=noninteractive
+		apt-get update -qq && apt-get install -qqy build-essential cmake > /dev/null
+		cmake -S src -B /tmp/build $1 -DCMAKE_INSTALL_RPATH="\$ORIGIN" > /dev/null
 		nice -n 19 cmake --build /tmp/build --target llama-server -j "$2" > /dev/null
 		cp /tmp/build/bin/llama-server /tmp/build/bin/*.so "llama-$3/"
 		chown -R "$4" "llama-$3"

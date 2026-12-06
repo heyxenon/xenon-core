@@ -88,7 +88,7 @@ func Check(ctx context.Context, c Config, folder string, a Ask) (Ready, error) {
 	if err := os.WriteFile(checked, nil, 0o644); err != nil {
 		return Ready{}, err
 	}
-	rel, err := newest(ctx, c, a.Platform)
+	rel, err := Newest(ctx, c, a.Platform)
 	if err != nil || rel.Build <= a.Build {
 		return Ready{}, err
 	}
@@ -141,17 +141,9 @@ func Verify(raw []byte, key ed25519.PublicKey) (map[string]Release, error) {
 	return all, json.Unmarshal(m.Body, &all)
 }
 
-// Sign makes the list to publish from releases, with the private key.
-func Sign(releases map[string]Release, key ed25519.PrivateKey) ([]byte, error) {
-	body, err := json.Marshal(releases)
-	if err != nil {
-		return nil, err
-	}
-	// Compact, so the body keeps the exact bytes the signature covers.
-	return json.Marshal(Manifest{Body: body, Sig: ed25519.Sign(key, body)})
-}
-
-func newest(ctx context.Context, c Config, platform string) (Release, error) {
+// Newest is platform's entry in the signed list, for an app whose own
+// updater downloads the build and needs only the hash to check it against.
+func Newest(ctx context.Context, c Config, platform string) (Release, error) {
 	resp, err := get(ctx, c.ManifestURL)
 	if err != nil {
 		return Release{}, err

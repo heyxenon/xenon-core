@@ -414,6 +414,10 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return answering(func(a update.Ask) (update.Ready, error) {
 			return update.Check(x.ctx, x.update, filepath.Join(x.dir, "update"), a)
 		})(args)
+	case "update.release": // {"platform":"windows-x64"}, answering the signed list's entry for it
+		return answering(func(a struct{ Platform string }) (update.Release, error) {
+			return update.Newest(x.ctx, x.update, a.Platform)
+		})(args)
 	case "accounts":
 		return x.accountList()
 	case "account.signIn": // {"provider":"chatgpt"}; can take minutes

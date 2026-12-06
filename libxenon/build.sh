@@ -34,7 +34,11 @@ desktop)
 		cp "$lib"/llama-server.exe "$lib"/*.dll ../../desktop/libs/
 	else
 		go build -tags=$tags -ldflags="$ldflags" -o ../../desktop/libs/xenon-stdio ./cmd/xenon-stdio
-		lib=$(../llama/build.sh linux-x64)
+		# GOARCH=arm64 builds for an arm64 computer from any machine.
+		case $(go env GOARCH) in
+		arm64) lib=$(../llama/build.sh linux-arm64) ;;
+		*) lib=$(../llama/build.sh linux-x64) ;;
+		esac
 		cp "$lib"/llama-server "$lib"/*.so ../../desktop/libs/
 	fi
 	;;

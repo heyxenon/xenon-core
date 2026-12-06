@@ -4,7 +4,7 @@ Fetches a newer xenon for the apps that install their own updates: Android from 
 
 It waits for a network that costs nothing, or for the device to charge, unless the person asked.
 
-The Mac updates through Sparkle and Windows through Velopack, which do the same with their own lists. iPhone, Apple Watch and the Play build update from their stores.
+The Mac updates through Sparkle, which checks its own signed appcast with the same key. Windows updates through Velopack, and takes a build only when its SHA-256 matches the `windows-x64` entry of this list, which the call `update.release` answers. iPhone, Apple Watch and the Play build update from their stores.
 
 ## The list
 
@@ -15,23 +15,13 @@ The Mac updates through Sparkle and Windows through Velopack, which do the same 
  "sig": "…"}
 ```
 
-`sig` is the ed25519 signature of the exact bytes of `body`. A platform is `android`, `linux-amd64-deb`, `linux-arm64-deb`, `linux-amd64-appimage` or `linux-arm64-appimage`. An app only takes a build higher than its own.
+`sig` is the ed25519 signature of the exact bytes of `body`. A platform is `android`, `windows-x64`, `linux-x86_64` or `linux-arm64` (the .deb), or `linux-x86_64-appimage` or `linux-arm64-appimage`. An app only takes a build higher than its own; outside Android the build is the release commit's time in minutes, `$(( $(git log -1 --format=%ct) / 60 ))`.
 
 ## Signing a release
 
-One ed25519 key signs the list and the Mac's Sparkle appcast. Its public half is `update.publicKey` in `xenon.json` and `SUPublicEDKey` in `apple/project.yml`. The private half is a PEM file that whoever releases keeps outside the repository.
+One ed25519 key signs the list and the Mac's Sparkle appcast. Its public half is `update.publicKey` in `xenon.json` and `SUPublicEDKey` in `apple/project.yml`. The private half stays with whoever releases, outside this repository.
 
-```sh
-go run ./cmd/xenon-sign -key update.key -version 0.2 -build 7 \
-  android=xenon-0.2.apk \
-  linux-amd64-deb=xenon_0.2_amd64.deb linux-amd64-appimage=xenon-0.2-x86_64.AppImage \
-  > latest.json
-```
-
-Upload the files, then `latest.json` last, to `https://heyxenon.com/files/`.
-
-- Mac: Sparkle's tools take the key as a base64 seed: `openssl pkey -in update.key -outform DER | tail -c 32 | base64 > seed`, then `generate_appcast --ed-key-file seed <folder of zipped apps>` writes `appcast.xml`. Upload it beside them and delete `seed`.
-- Windows: `vpk pack` (see `desktop/README.md`) writes the Velopack feed; upload its `Releases` folder to `https://heyxenon.com/files/windows/`.
+The release tool in xenon's private ops repository, `ops/publish-update <xenon checkout> <website files folder> <platform>…`, hashes the built files in the website's files folder, signs `latest.json` and, for the Mac, writes the signed `appcast.xml`. Upload the files first and `latest.json` and `appcast.xml` last.
 
 To replace the key, put the new public key in both places and ship that in a release signed with the old key; builds that only know the old key take nothing signed with the new one.
 
