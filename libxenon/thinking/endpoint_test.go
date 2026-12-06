@@ -2,7 +2,9 @@ package thinking
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -52,15 +54,32 @@ func TestEndpointModels(t *testing.T) {
 	}
 }
 
-// An endpoint's model needs no catalogue entry and no key.
-func TestEndpointFindAndKey(t *testing.T) {
-	e := Endpoint{Name: "Ollama", URL: "http://localhost:11434/v1", Protocol: OpenAI}
-	c := Config{Endpoints: map[string]Endpoint{e.Provider(): e}, Model: Model{Provider: e.Provider(), Name: "anything:7b"}}
-	p, m, err := find(c)
-	if err != nil || m.ID != "anything:7b" || p.APIEndpoint != e.URL {
-		t.Fatalf("find: %+v %+v %v", p, m, err)
+// A keyless server answers over the chat completions API, sent no key header
+// of ours, with a model the catalogue doesn't know.
+func TestEndpointAnswers(t *testing.T) {
+	var asked struct{ Model string }
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&asked)
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, chunk := range []string{
+			`{"id":"1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":"Hello from "}}]}`,
+			`{"id":"1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"your server."},"finish_reason":"stop"}]}`,
+		} {
+			fmt.Fprintf(w, "data: %s\n\n", chunk)
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+	e := Endpoint{Name: "Mine", URL: server.URL + "/v1", Protocol: OpenAI}
+	c := testConfig()
+	c.Endpoints = map[string]Endpoint{e.Provider(): e}
+	c.Model = Model{Provider: e.Provider(), Name: "tiny:7b"}
+	a, err := New(c)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if llm, _, err := modelFor(c, p, m); err != nil || llm == nil {
-		t.Errorf("a keyless endpoint should build a client, got %v", err)
+	reply, err := answer(t, a, Message{ID: "m1", Text: "hi"})
+	if err != nil || reply != "Hello from your server." || asked.Model != "tiny:7b" {
+		t.Errorf("reply %q, asked %+v, error %v", reply, asked, err)
 	}
 }
