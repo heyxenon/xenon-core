@@ -235,7 +235,8 @@ func unlisted(next mcp.MethodHandler) mcp.MethodHandler {
 }
 
 // logged logs each tool call, how long it took and how it ended, so a run
-// can be read back from the app's log.
+// can be read back from the app's log. It never logs what a tool said, which
+// can be the person's own.
 func logged(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		call, ok := req.(*mcp.CallToolRequest)
@@ -247,9 +248,9 @@ func logged(next mcp.MethodHandler) mcp.MethodHandler {
 		took := time.Since(start).Round(time.Millisecond)
 		switch result, _ := res.(*mcp.CallToolResult); {
 		case err != nil:
-			log.Printf("tool %s: %v (%s)", call.Params.Name, err, took)
+			log.Printf("tool %s: %T (%s)", call.Params.Name, err, took)
 		case result != nil && result.IsError:
-			log.Printf("tool %s: %s (%s)", call.Params.Name, firstText(result), took)
+			log.Printf("tool %s: failed (%s)", call.Params.Name, took)
 		default:
 			log.Printf("tool %s: done (%s)", call.Params.Name, took)
 		}
