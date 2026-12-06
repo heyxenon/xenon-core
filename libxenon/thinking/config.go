@@ -26,14 +26,17 @@ type Config struct {
 	// LocalModels are the models xenon offers to run on the device, from a
 	// small phone up to a computer with a graphics card.
 	LocalModels []LocalModel `json:"localModels"`
+	// EndpointPresets are the servers the Model page offers to fill in, such as Ollama.
+	EndpointPresets []Endpoint `json:"endpointPresets"`
 
-	Chats          session.Service    `json:"-"` // where the chats are kept
-	Zone           *time.Location     `json:"-"` // Go's local zone is UTC on mobile
-	Model          Model              `json:"-"`
-	Accounts       map[string]Account `json:"-"` // by provider: those called with a sign-in, not a key
-	Tools          mcp.Transport      `json:"-"` // reaches the tools the model can call
-	EssentialTools []string           `json:"-"`
-	StandardTools  []string           `json:"-"` // EssentialTools and the standard ones
+	Chats          session.Service     `json:"-"` // where the chats are kept
+	Zone           *time.Location      `json:"-"` // Go's local zone is UTC on mobile
+	Model          Model               `json:"-"`
+	Accounts       map[string]Account  `json:"-"` // by provider: those called with a sign-in, not a key
+	Endpoints      map[string]Endpoint `json:"-"` // by provider: the person's own servers
+	Tools          mcp.Transport       `json:"-"` // reaches the tools the model can call
+	EssentialTools []string            `json:"-"`
+	StandardTools  []string            `json:"-"` // EssentialTools and the standard ones
 
 	// Guard refuses a tool call that a chat whose latest message is said
 	// may not make, such as one a plugin started, or answers it in the
