@@ -538,6 +538,10 @@
     "add_reminder_ask": "Add the reminder “{title}” at {time}?",
     "run_shortcut_ask": "Run the shortcut “{name}”?"
   },
+  "tv": {
+    "add_title": "Add this TV",
+    "code_how": "On your phone or computer, open Devices › Add a device and enter this code."
+  },
   "watch": {
     "add_title": "Add this watch",
     "code_how": "On another device, open Devices › Add a device.",
