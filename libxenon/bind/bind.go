@@ -23,8 +23,10 @@ import (
 	"github.com/heyxenon/xenon/libxenon/chats"
 	"github.com/heyxenon/xenon/libxenon/control"
 	"github.com/heyxenon/xenon/libxenon/internal/secrets"
+	"github.com/heyxenon/xenon/libxenon/internal/usage"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon/libxenon/permissions"
 	"github.com/heyxenon/xenon/libxenon/plugins"
 	"github.com/heyxenon/xenon/libxenon/providers"
 	"github.com/heyxenon/xenon/libxenon/screen"
@@ -73,6 +75,9 @@ type Xenon struct {
 	libs     string          // where the app ships llama-server, if it does
 	local    localModel      // the model this device runs, if it runs one
 
+	usage        *usage.Usage // counts how xenon is used, while the person shares
+	usageDevices usageDevices
+
 	joinWithCode bool // the device has no browser to sign in with
 
 	starting sync.Mutex // held while Start runs
@@ -90,6 +95,7 @@ type Xenon struct {
 	toolCalls  map[string]chan toolResult
 
 	toolHolds *holds // the devices the tools took control of
+	asking    *permissions.Asking
 }
 
 // device is the part of the settings that differs per device.
@@ -106,6 +112,10 @@ type device struct {
 	NoticeReply bool `json:"noticeReply"`
 
 	JoinWithCode bool `json:"joinWithCode"` // e.g. a watch, which has no browser
+
+	Version  string `json:"version"`  // the app's version, for anonymous usage counts
+	Language string `json:"language"` // the person's language tag, e.g. "en-IN"
+	Source   string `json:"source"`   // how the app was installed, e.g. "sideload"
 }
 
 // New reads the app's settings, e.g.
@@ -130,7 +140,15 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
 	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, zone: d.Zone, dir: d.Dir, libs: d.Libs, joinWithCode: d.JoinWithCode, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}}
+	// Beside the network folder, which leaving the network deletes: the choice and the install's id outlive it.
+	x.usage = usage.Open(usage.Options{
+		Config: c.Usage,
+		Device: usage.Device{Platform: string(d.Platform), Kind: string(d.Kind), Version: d.Version, Language: d.Language},
+		File:   filepath.Join(filepath.Dir(d.Dir), "usage.json"),
+		Source: d.Source,
+	})
 	x.toolHolds = newHolds(toolIdle, x.releaseFromTools)
+	x.asking = x.newAsking()
 	x.accounts = providers.Open(c.Accounts, host, func(s providers.Status) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
@@ -151,8 +169,9 @@ func New(settings string, host Host) (*Xenon, error) {
 		Files:    x.files,
 		Skills:   filepath.Join(d.Dir, "skills"),
 		Plugins:  x.plugins,
-		Allow:    x.allow,
-		Ask:      x.ask,
+
+		Permissions: x.asking,
+		Ask:         x.ask,
 		Screens: tools.Screens{
 			StopShowing: x.stopShowing,
 			Watch:       x.watchScreen,
@@ -218,7 +237,7 @@ func (x *Xenon) agentConfig(m thinking.Model) (thinking.Config, error) {
 		return thinking.Config{}, err
 	}
 	c := x.thinking
-	c.Chats, c.Zone, c.Model, c.Accounts = x.chats.Service(), zone, m, x.thinkingAccounts()
+	c.Chats, c.Zone, c.Model, c.Accounts, c.Endpoints = x.chats.Service(), zone, m, x.thinkingAccounts(), x.endpointsByProvider()
 	c.Tools = ownTools{x}
 	c.Guard = x.plugins.Guard
 	c.EssentialTools = tools.Names(tools.Essential)
@@ -341,6 +360,7 @@ func (x *Xenon) Start() error {
 		x.send("status", x.status(peers))
 		x.followPause(peers)
 		presence.heard(peers)
+		x.countPeers(peers)
 		go x.learnBells(peers)
 	})
 	node.OnRemoved(func() {
@@ -410,6 +430,12 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return x.setWhoAnswers(args)
 	case "sources":
 		return x.sources()
+	case "endpoint.presets":
+		return reply(x.thinking.EndpointPresets, nil)
+	case "endpoint.models": // {"url","protocol","key"}; the models the server lists, or none
+		return x.endpointModels(args)
+	case "endpoint.add":
+		return x.addEndpoint(args)
 	case "source.remove":
 		return x.removeSource(args)
 	case "start_model":
@@ -418,6 +444,17 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return x.stopModel()
 	case "model_ended": // iPhone: {"why":"…"}, once the app's llama-server ended
 		return x.modelEnded(args)
+	case "need.answer": // e.g. {"id":"…","allow":true}, the person's answer to the card in the event "need"
+		return with(func(a struct {
+			ID    string
+			Allow bool
+		}) error {
+			return x.asking.Answer(a.ID, a.Allow)
+		})(args)
+	case "usage": // answers {"share":false}
+		return reply(map[string]bool{"share": x.usage.Sharing()}, nil)
+	case "usage.share": // {"on":true}
+		return with(func(a struct{ On bool }) error { x.usage.Share(a.On); return nil })(args)
 	case "accounts":
 		return x.accountList()
 	case "account.signIn": // {"provider":"chatgpt"}; can take minutes
@@ -425,7 +462,11 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return reply(a.SignIn(x.ctx))
+		status, err := a.SignIn(x.ctx)
+		if err == nil {
+			x.usage.Count("service_connected", map[string]any{"service": status.Provider})
+		}
+		return reply(status, err)
 	case "account.cancel": // ends every sign-in under way, as the app may not know which
 		for _, a := range x.accounts {
 			a.Cancel()
