@@ -7,10 +7,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
+
+// endpointsMu guards endpoints.json, which a save reads and writes.
+var endpointsMu sync.Mutex
 
 // endpoints are the servers the person added; their keys are in the keychain.
 func (x *Xenon) endpoints() []thinking.Endpoint {
@@ -44,8 +48,8 @@ func (x *Xenon) saveEndpoints(list []thinking.Endpoint) error {
 
 // forgetEndpoint drops the endpoint saved under provider.
 func (x *Xenon) forgetEndpoint(provider string) error {
-	x.endpointsMu.Lock()
-	defer x.endpointsMu.Unlock()
+	endpointsMu.Lock()
+	defer endpointsMu.Unlock()
 	return x.saveEndpoints(slices.DeleteFunc(x.endpoints(), func(e thinking.Endpoint) bool { return e.Provider() == provider }))
 }
 
@@ -121,8 +125,8 @@ func (x *Xenon) addEndpoint(args string) (string, error) {
 
 // keepEndpoint saves e, in place of the one of its name.
 func (x *Xenon) keepEndpoint(e thinking.Endpoint) error {
-	x.endpointsMu.Lock()
-	defer x.endpointsMu.Unlock()
+	endpointsMu.Lock()
+	defer endpointsMu.Unlock()
 	kept := slices.DeleteFunc(x.endpoints(), func(saved thinking.Endpoint) bool { return saved.Name == e.Name })
 	return x.saveEndpoints(append(kept, e))
 }
