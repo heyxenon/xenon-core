@@ -94,6 +94,7 @@
     "alone_how": "Sign in on your other devices to add them.",
     "answers_with": "Answers with {model}",
     "not_joined": "This device isn't on the network yet.",
+    "not_this_network": "Only devices of this network can call here.",
     "offline": "{device} · offline",
     "on_network_as": "On the network as {device}",
     "online": "{device} · online",
@@ -167,6 +168,7 @@
     "busy_through_mac": "{device} is controlling this Mac through it",
     "busy_through_phone": "{device} is controlling this phone through it",
     "cant_press": "Nothing can press on {device} now.",
+    "cant_press_here": "xenon can't press on this device.",
     "controlled_by": "Controlled by {device}",
     "controlling": "Controlling {device}",
     "controls_this_iphone": "Controls this iPhone",
@@ -178,6 +180,7 @@
     "no_answer": "{device} didn't answer.",
     "no_picture": "{device} doesn't share its screen.",
     "open_xenon": "Open xenon on it to use it.",
+    "other_pressing": "Another device is pressing here now.",
     "pair_help": "To let a device type on your iPhone, pair them once in the iPhone's Bluetooth settings, then turn on AssistiveTouch in Settings › Accessibility › Touch.",
     "refused": "{device} didn't allow control.",
     "release": "Release",
@@ -463,6 +466,7 @@
     "new_shortcut": "New chat (Ctrl+N)",
     "no_runner": "Couldn't find this chat's device. Send again.",
     "none": "No chats yet",
+    "not_a_message": "That isn't a message for this chat.",
     "not_waiting": "That message isn't waiting any more.",
     "nothing_answers_on": "{device} has no model to answer with.",
     "nothing_to_send": "There's nothing to send.",
@@ -536,7 +540,8 @@
   "tools": {
     "add_event_ask": "{minutes, plural, one {Add “{title}” to the calendar at {time}, for # minute?} other {Add “{title}” to the calendar at {time}, for # minutes?}}",
     "add_reminder_ask": "Add the reminder “{title}” at {time}?",
-    "run_shortcut_ask": "Run the shortcut “{name}”?"
+    "run_shortcut_ask": "Run the shortcut “{name}”?",
+    "waiting": "The device didn't answer in time. It may be waiting for you, for example to answer a permission prompt."
   },
   "watch": {
     "add_title": "Add this watch",
