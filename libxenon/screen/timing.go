@@ -55,6 +55,9 @@ const (
 	quietLimit = 3 * time.Second
 	quietMore  = 5 * time.Second
 	keepAlive  = time.Second
+
+	// largestSize is the longest side a watcher may ask for, in pixels: 8K's.
+	largestSize = 7680
 )
 
 // idleShare is how long the app keeps capturing after the last watcher left,

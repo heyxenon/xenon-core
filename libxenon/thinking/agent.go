@@ -39,8 +39,6 @@ var (
 	personaSmall string // for local models
 )
 
-var errIdle = &words.Word{Key: "chat.model_silent"}
-
 // ErrStopped is the cause to cancel a turn's context with when a person
 // stops it: unlike any other cause, it keeps the reply's text so far as a
 // stopped reply, and Answer returns it, wrapped if that text wasn't kept.
@@ -161,9 +159,6 @@ const messageIDKey = "messageID"
 func (a *Agent) Answer(ctx context.Context, chat string, messages []Message, onParts func([]*genai.Part)) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	timeout := time.Duration(a.config.SilenceSeconds) * time.Second
-	idle := time.AfterFunc(timeout, func() { cancel(errIdle) })
-	defer idle.Stop()
 
 	events, err := a.events(ctx, chat)
 	if err != nil {
@@ -182,7 +177,6 @@ func (a *Agent) Answer(ctx context.Context, chat string, messages []Message, onP
 	var writing strings.Builder // the text of the reply being written, until it is stored
 	invocation := ""
 	for e, err := range a.runner.Run(ctx, UserID, chat, said, run) {
-		idle.Reset(timeout)
 		if ctx.Err() != nil {
 			break
 		}
@@ -190,7 +184,7 @@ func (a *Agent) Answer(ctx context.Context, chat string, messages []Message, onP
 			return err
 		}
 		if failed(e) {
-			return errors.New(strings.TrimSpace(e.ErrorCode + " " + e.ErrorMessage))
+			return &words.Word{Key: "chat.failed", Args: words.Args{"why": strings.TrimSpace(e.ErrorCode + " " + e.ErrorMessage)}}
 		}
 		if e.Author != AppName || e.Content == nil {
 			continue

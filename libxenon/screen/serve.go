@@ -23,7 +23,7 @@ func (s *Screen) Routes(routes *http.ServeMux) {
 // the answer, then this device's screen goes to it until either ends.
 func (s *Screen) serve(w http.ResponseWriter, r *http.Request) {
 	var offer webrtc.SessionDescription
-	if err := json.NewDecoder(r.Body).Decode(&offer); err != nil {
+	if err := network.Decode(w, r, &offer); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -35,7 +35,7 @@ func (s *Screen) serve(w http.ResponseWriter, r *http.Request) {
 	// The watcher says how large it shows the picture, so a phone doesn't
 	// get a desktop's worth of pixels.
 	size, _ := strconv.Atoi(r.URL.Query().Get("size"))
-	s.count(pc, watcher{device: network.Caller(r), size: max(size, 0)})
+	s.count(pc, watcher{device: network.Caller(r), size: min(max(size, 0), largestSize)})
 	answer, err := s.answer(pc, offer)
 	if err != nil {
 		pc.Close()
