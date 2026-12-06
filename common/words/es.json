@@ -305,7 +305,6 @@
         "why_threw": "Su código lanzó: {why}"
     },
     "access": {
-        "accessibility_off": "xenon no puede leer la pantalla hasta que la accesibilidad del escritorio esté activada: en GNOME, Configuración > Accesibilidad, o ejecuta gsettings set org.gnome.desktop.interface toolkit-accessibility true. Luego haz clic en Continuar en xenon en esta computadora.",
         "allow_screen_and_input": "xenon necesita ver la pantalla y controlar el mouse y el teclado. Permítelo cuando el escritorio lo pida y luego haz clic en Continuar en xenon en esta computadora.",
         "channel": "Permisos",
         "needs": "xenon necesita acceso",
@@ -379,9 +378,6 @@
         "away_nothing_answers": "{device} está sin conexión, y todavía no hay nada que responda en este dispositivo.",
         "away_unknown": "Un dispositivo se desconectó mientras respondía.",
         "being_answered": "Ya se está respondiendo ese mensaje.",
-        "continue_failed": "No se pudo continuar.",
-        "continue_message": "Continúa.",
-        "continue_text": "Permítelo y luego continúa.",
         "couldnt_catch_up": "No se pudo obtener la copia de este chat de {device}. Envíalo de nuevo.",
         "couldnt_finish": "xenon no pudo terminar eso.",
         "couldnt_list": "No se pudo obtener la lista de chats.",

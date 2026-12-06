@@ -356,7 +356,6 @@
     "why_threw": "Its code threw: {why}"
   },
   "access": {
-    "accessibility_off": "Turn on accessibility, then Continue.",
     "allow_screen_and_input": "Allow screen and input, then Continue.",
     "channel": "Permissions",
     "needs": "xenon needs access",
@@ -438,9 +437,6 @@
     "away_nothing_answers": "{device} is offline, and nothing answers here yet.",
     "away_unknown": "A device went offline while answering.",
     "being_answered": "That message is being answered already.",
-    "continue_failed": "Couldn't continue.",
-    "continue_message": "Continue.",
-    "continue_text": "Allow it, then continue.",
     "couldnt_catch_up": "Couldn't get this chat from {device}. Send again.",
     "couldnt_finish": "xenon couldn't finish that.",
     "couldnt_list": "Couldn't list the chats.",
