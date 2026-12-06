@@ -77,6 +77,7 @@ func (x *Xenon) setWhoAnswers(args string) (string, error) {
 		}
 		x.rememberModel(who.Model)
 	}
+	x.usage.Count("thinker_chosen", map[string]any{"place": thinkerPlace(who)})
 	x.local.mu.Lock()
 	x.stopLocal()
 	x.use(who, agent, nil)
