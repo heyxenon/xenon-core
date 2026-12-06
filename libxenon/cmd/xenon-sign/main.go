@@ -5,8 +5,10 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/pem"
 	"flag"
 	"fmt"
 	"io"
@@ -19,7 +21,7 @@ import (
 )
 
 func main() {
-	keyFile := flag.String("key", "", "the private key: base64 of the 32-byte seed, as Sparkle's generate_keys -x writes it")
+	keyFile := flag.String("key", "", "the private key: a PEM file, or base64 of the 32-byte seed as Sparkle's generate_keys -x writes it")
 	url := flag.String("url", "https://heyxenon.com/files", "where the files are published")
 	version := flag.String("version", "", "the version people see, e.g. 0.2")
 	build := flag.Int64("build", 0, "the build number, higher than the last one")
@@ -59,6 +61,13 @@ func readKey(file string) (ed25519.PrivateKey, error) {
 	text, err := os.ReadFile(file)
 	if err != nil {
 		return nil, err
+	}
+	if block, _ := pem.Decode(text); block != nil {
+		key, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+		if ed, ok := key.(ed25519.PrivateKey); ok {
+			return ed, nil
+		}
+		return nil, fmt.Errorf("the key is not an ed25519 key: %v", err)
 	}
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(text)))
 	if err != nil {

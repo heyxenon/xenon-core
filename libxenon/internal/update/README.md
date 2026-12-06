@@ -19,23 +19,21 @@ The Mac updates through Sparkle and Windows through Velopack, which do the same 
 
 ## Signing a release
 
-One ed25519 key signs the list and the Mac's Sparkle appcast. Its public half is `update.publicKey` in `xenon.json` and `SUPublicEDKey` in `apple/project.yml`; the private half never goes in the repository. It lives in the release Mac's keychain, where Sparkle's `generate_keys` keeps it. Export it to a file only for the time you sign:
+One ed25519 key signs the list and the Mac's Sparkle appcast. Its public half is `update.publicKey` in `xenon.json` and `SUPublicEDKey` in `apple/project.yml`. The private half is a PEM file that whoever releases keeps outside the repository.
 
 ```sh
-generate_keys -x ~/xenon-update.key        # from Sparkle's bin folder
-go run ./cmd/xenon-sign -key ~/xenon-update.key -version 0.2 -build 7 \
+go run ./cmd/xenon-sign -key update.key -version 0.2 -build 7 \
   android=xenon-0.2.apk \
   linux-amd64-deb=xenon_0.2_amd64.deb linux-amd64-appimage=xenon-0.2-x86_64.AppImage \
   > latest.json
-rm ~/xenon-update.key
 ```
 
 Upload the files, then `latest.json` last, to `https://heyxenon.com/files/`.
 
-- Mac: `generate_appcast --ed-key-file ~/xenon-update.key <folder of zipped apps>` writes `appcast.xml`; upload it beside them.
+- Mac: Sparkle's tools take the key as a base64 seed: `openssl pkey -in update.key -outform DER | tail -c 32 | base64 > seed`, then `generate_appcast --ed-key-file seed <folder of zipped apps>` writes `appcast.xml`. Upload it beside them and delete `seed`.
 - Windows: `vpk pack` (see `desktop/README.md`) writes the Velopack feed; upload its `Releases` folder to `https://heyxenon.com/files/windows/`.
 
-To replace the key, run `generate_keys` on a fresh keychain and put the new public key in both places. Builds with the old key then stop taking updates, so ship the new key in a release signed by the old one first.
+To replace the key, put the new public key in both places and ship that in a release signed with the old key; builds that only know the old key take nothing signed with the new one.
 
 ```sh
 go test ./internal/update

@@ -4,5 +4,6 @@
 - `xenon-c`: builds `bind` as a C library for the Windows app.
 - [`xenon-join`](xenon-join/README.md): the server that adds browserless devices by a code and removes devices.
 - [`xenon-relay`](xenon-relay/README.md): the server that carries an Apple Watch's connections.
+- `xenon-sign`: signs the list of releases the apps update from; see [update](../internal/update/README.md).
 
 `../build.sh desktop` builds `xenon-stdio` on Linux and `xenon-c` on Windows. The two servers are plain Go programs: `go build ./cmd/xenon-join`.
