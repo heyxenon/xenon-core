@@ -3,6 +3,7 @@ package chats
 import (
 	"context"
 	"errors"
+	"net/url"
 	"slices"
 	"sync"
 	"time"
@@ -228,7 +229,7 @@ func (c *Chats) add(ctx context.Context, chat string, events []*session.Event) e
 // their way over the link, which the app must hear first.
 func fetchEvents(ctx context.Context, node *network.Node, peer string, told Summary, since time.Time) ([]*session.Event, error) {
 	var events []*session.Event
-	path := "/chats/" + told.Chat + "/events?since=" + since.UTC().Format(time.RFC3339Nano)
+	path := "/chats/" + url.PathEscape(told.Chat) + "/events?since=" + since.UTC().Format(time.RFC3339Nano)
 	if err := node.Call(ctx, peer, "GET", path, nil, &events); err != nil {
 		return nil, err
 	}

@@ -37,8 +37,13 @@ func serveCallback(listener net.Listener, path string) (*callback, *http.Server)
 }
 
 func (c *callback) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	answer := r.URL.Query()
+	if !answer.Has("state") && !answer.Has("error") { // not the provider's, e.g. a favicon or a probe
+		http.NotFound(w, r)
+		return
+	}
 	select {
-	case c.answers <- r.URL.Query():
+	case c.answers <- answer:
 	default: // the page was loaded again
 	}
 	var shown struct{ Ended, OK bool }

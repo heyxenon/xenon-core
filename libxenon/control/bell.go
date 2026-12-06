@@ -12,6 +12,8 @@ import (
 	"slices"
 	"time"
 
+	"gorm.io/gorm/clause"
+
 	"github.com/heyxenon/xenon/libxenon/internal/secrets"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
@@ -177,14 +179,17 @@ func (b *Buddy) serveBell(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, notYours.Error(), http.StatusForbidden)
 		return
 	}
-	kept := bell{Device: target}
-	if b.db.Limit(1).Find(&kept, "device = ?", target); len(kept.Secret) == 0 {
-		kept.Secret = make([]byte, 32)
-		rand.Read(kept.Secret)
-		if err := b.db.Save(&kept).Error; err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
+	fresh := bell{Device: target, Secret: make([]byte, 32)}
+	rand.Read(fresh.Secret)
+	// Of two asks at once, both get the secret kept first.
+	err := b.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&fresh).Error
+	var kept bell
+	if err == nil {
+		err = b.db.First(&kept, "device = ?", target).Error
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 	json.NewEncoder(w).Encode(kept.Secret)
 }
