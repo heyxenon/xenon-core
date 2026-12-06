@@ -25,6 +25,10 @@
       {"id": "prithivMLmods/inclusionAI-UI-Venus-2-9B-GGUF:Q4_0", "name": "UI-Venus 9B", "size": 6235061280, "about": {"word": "model.about_ui_venus_9b"}}
     ]
   },
+  "update": {
+    "manifestUrl": "https://heyxenon.com/files/latest.json",
+    "publicKey": "8EHDWCTxX9nDFo8mreAirZA7c/5iIhDEEGrx5oJqc4Y="
+  },
   "accounts": [
     {
       "id": "chatgpt",

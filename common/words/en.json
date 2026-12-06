@@ -290,6 +290,20 @@
     "turn_on_click_and_type": "Turn on Click and type",
     "turn_on_read_windows": "Turn on Read windows"
   },
+  "general": {
+    "check": "Check for updates",
+    "checking": "Checking for updates…",
+    "install_failed": "The update didn't install. Try again later.",
+    "installing": "Installing… xenon restarts by itself.",
+    "ready": "xenon {version} is ready.",
+    "restart": "Restart to update",
+    "title": "General",
+    "up_to_date": "xenon is up to date.",
+    "update_damaged": "The download didn't match what xenon published, so it was thrown away.",
+    "update_unreachable": "xenon couldn't reach the update server. Check the connection, then try again.",
+    "update_unsigned": "The update list isn't signed by xenon, so xenon ignored it.",
+    "version": "Version {version}"
+  },
   "plugins": {
     "away": "{device} is away",
     "draft_gone": "That reply waited too long, or xenon restarted, so it wasn't sent.",
