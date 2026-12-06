@@ -408,6 +408,7 @@
     "endpoint_not_api": "{url} doesn't answer like a model server. Check the address.",
     "endpoint_needs_model": "Type the name of the model.",
     "endpoint_no_model": "{name} has no model {model}.",
+    "endpoint_find": "Find the models",
     "endpoint_of": "On your server {name}",
     "another_device": "Another device",
     "closed_for_memory": "The system closed the model to free memory. If it happens again, pick a smaller model.",
