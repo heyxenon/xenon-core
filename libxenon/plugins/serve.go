@@ -31,7 +31,7 @@ func (p *Plugins) serveList(w http.ResponseWriter, _ *http.Request) {
 	for i := range list {
 		list[i].Problem = keptHere(list[i].Problem)
 	}
-	reply(w, list, err)
+	network.Reply(w, list, err)
 }
 
 func (p *Plugins) serveOn(w http.ResponseWriter, r *http.Request) {
@@ -40,16 +40,16 @@ func (p *Plugins) serveOn(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	reply(w, struct{}{}, p.SetOn(r.PathValue("name"), on))
+	network.Reply(w, struct{}{}, p.SetOn(r.PathValue("name"), on))
 }
 
 func (p *Plugins) serveRun(w http.ResponseWriter, r *http.Request) {
 	// The run outlives the call that asked for it.
-	reply(w, struct{}{}, p.RunNow(context.WithoutCancel(r.Context()), r.PathValue("name")))
+	network.Reply(w, struct{}{}, p.RunNow(context.WithoutCancel(r.Context()), r.PathValue("name")))
 }
 
 func (p *Plugins) serveRemove(w http.ResponseWriter, r *http.Request) {
-	reply(w, struct{}{}, p.Remove(r.PathValue("name")))
+	network.Reply(w, struct{}{}, p.Remove(r.PathValue("name")))
 }
 
 // serveRuns lists a plugin's runs for another device, without what its code
@@ -59,7 +59,7 @@ func (p *Plugins) serveRuns(w http.ResponseWriter, r *http.Request) {
 	for i := range runs {
 		runs[i].Why = keptHere(runs[i].Why)
 	}
-	reply(w, runs, err)
+	network.Reply(w, runs, err)
 }
 
 // keptHere is why, for another device: xenon's own reasons as they are, and
@@ -101,7 +101,7 @@ func (p *Plugins) serveNotice(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest) // a notice the model can fix
 		return
 	}
-	reply(w, posted, nil)
+	network.Reply(w, posted, nil)
 }
 
 // serveDraft posts the reply that a model on the calling device drafted for
@@ -126,7 +126,7 @@ func (p *Plugins) serveDraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	posted, err := p.draftFor(limits{Plugin: plugin.Name, Title: plugin.Title, Draft: in.Key}, map[string]any{"text": in.Text})
-	reply(w, posted, err)
+	network.Reply(w, posted, err)
 }
 
 func (p *Plugins) serveSignal(w http.ResponseWriter, r *http.Request) {
@@ -136,14 +136,5 @@ func (p *Plugins) serveSignal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.From = network.Caller(r)
-	reply(w, struct{}{}, p.Hear(r.Context(), s))
-}
-
-// reply writes v as JSON, or err as the call's failure.
-func reply(w http.ResponseWriter, v any, err error) {
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	json.NewEncoder(w).Encode(v)
+	network.Reply(w, struct{}{}, p.Hear(r.Context(), s))
 }

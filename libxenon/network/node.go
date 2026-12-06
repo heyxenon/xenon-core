@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -27,6 +28,7 @@ type Node struct {
 
 	ts       *tsnet.Server
 	lc       *local.Client
+	client   *http.Client    // shares its connections across calls
 	life     context.Context // ends on Close, which stops the listeners
 	end      context.CancelFunc
 	network  tailcfg.UserID // the server keeps each network as one user
@@ -144,6 +146,8 @@ func join(ctx context.Context, c Config, heard func(ipn.Notify)) (*Node, error) 
 		table:    table{states: map[string]State{name: c.State}, stateArrived: make(chan struct{}, 1), changed: make(chan struct{})},
 		links:    links{open: map[string]*link{}, dialing: map[string]bool{}, handlers: map[string]func(string, json.RawMessage){}},
 	}
+	node.client = ts.HTTPClient()
+	node.client.Transport.(*http.Transport).DialContext = node.dial
 	node.Handle("state", node.hearState)
 	return node, nil
 }

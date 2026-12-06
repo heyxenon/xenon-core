@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -96,6 +97,28 @@ func TestReceive(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(filepath.Dir(f.Dir)); len(entries) != 1 {
 		t.Errorf("files landed outside the folder: %v", entries)
+	}
+}
+
+// A part left over an hour goes, and no more than mostParts arrive at once.
+func TestPartsBounded(t *testing.T) {
+	f := Folder{Dir: t.TempDir()}
+	old, err := f.add("", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := time.Now().Add(-2 * partLife)
+	os.Chtimes(filepath.Join(f.Dir, old), long, long)
+	for range mostParts {
+		if _, err := f.add("", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(f.Dir, old)); err == nil {
+		t.Error("an old part stayed")
+	}
+	if _, err := f.add("", nil); err == nil {
+		t.Error("a part over mostParts was started")
 	}
 }
 

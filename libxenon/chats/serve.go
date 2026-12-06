@@ -2,11 +2,11 @@ package chats
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
@@ -29,58 +29,42 @@ func (c *Chats) serveEvents(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	events, err := c.eventsSince(r.Context(), r.PathValue("chat"), since)
-	answer(w, events, err)
+	network.Reply(w, events, err)
 }
 
 func (c *Chats) serveMessage(w http.ResponseWriter, r *http.Request) {
 	var f Forwarded
-	if err := decode(w, r, &f); err != nil || f.Message.Chat != r.PathValue("chat") ||
+	if err := network.Decode(w, r, &f); err != nil || f.Message.Chat != r.PathValue("chat") ||
 		f.Message.ID == "" || strings.TrimSpace(f.Message.Text) == "" {
-		http.Error(w, "That isn't a message for this chat.", http.StatusBadRequest)
+		http.Error(w, (&words.Word{Key: "chat.not_a_message"}).Error(), http.StatusBadRequest)
 		return
 	}
 	receipt, err := c.receive(r.Context(), network.Caller(r), f)
-	answer(w, receipt, err)
+	network.Reply(w, receipt, err)
 }
 
 func (c *Chats) serveStop(w http.ResponseWriter, r *http.Request) {
 	c.stopHere(r.PathValue("chat"))
-	answer(w, struct{}{}, nil)
+	network.Reply(w, struct{}{}, nil)
 }
 
 func (c *Chats) serveUnqueue(w http.ResponseWriter, r *http.Request) {
-	answer(w, struct{}{}, c.unqueueHere(r.Context(), r.PathValue("chat"), r.PathValue("message")))
+	network.Reply(w, struct{}{}, c.unqueueHere(r.Context(), r.PathValue("chat"), r.PathValue("message")))
 }
 
 func (c *Chats) servePull(w http.ResponseWriter, r *http.Request) {
 	var theirs []Summary
-	if err := decode(w, r, &theirs); err != nil {
+	if err := network.Decode(w, r, &theirs); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	ctx, cancel := detached(r)
 	defer cancel()
-	answer(w, struct{}{}, c.catchUpAll(ctx, c.joined(), network.Caller(r), theirs))
+	network.Reply(w, struct{}{}, c.catchUpAll(ctx, c.joined(), network.Caller(r), theirs))
 }
 
 // detached is a context for catching up with the caller of r that lasts
 // even if the caller stops waiting, so a catch-up isn't cut off halfway.
 func detached(r *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(r.Context()), catchUpWait)
-}
-
-// maxBody bounds what a peer sends in one call: a message, or its copies to pull.
-const maxBody = 1 << 20
-
-// decode reads r's JSON body into v, if it isn't over maxBody.
-func decode(w http.ResponseWriter, r *http.Request, v any) error {
-	return json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(v)
-}
-
-func answer(w http.ResponseWriter, v any, err error) {
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	json.NewEncoder(w).Encode(v)
 }
