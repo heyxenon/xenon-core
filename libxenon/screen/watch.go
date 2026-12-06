@@ -3,9 +3,7 @@ package screen
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"strconv"
@@ -143,29 +141,23 @@ func (s *Screen) offer(ctx context.Context, device string, size int, pc *webrtc.
 	if err := pc.SetLocalDescription(offer); err != nil {
 		return err
 	}
-	<-gathered
+	select {
+	case <-gathered:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	ctx, cancel := context.WithTimeout(ctx, answerWait)
 	defer cancel()
-	body, _ := json.Marshal(pc.LocalDescription())
 	path := "/screen"
 	if size > 0 {
 		path += "?size=" + strconv.Itoa(size)
 	}
-	req, _ := http.NewRequestWithContext(ctx, "POST", s.node.URL(device, path), bytes.NewReader(body))
-	resp, err := s.node.HTTPClient().Do(req)
+	var answer webrtc.SessionDescription
+	err = s.node.Call(ctx, device, http.MethodPost, path, pc.LocalDescription(), &answer)
 	if errors.Is(err, context.DeadlineExceeded) {
 		return &words.Word{Key: "watching.not_answering", Args: words.Args{"device": s.node.Label(device)}}
 	}
 	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		said, _ := io.ReadAll(resp.Body)
-		return errors.New(string(bytes.TrimSpace(said)))
-	}
-	var answer webrtc.SessionDescription
-	if err := json.NewDecoder(resp.Body).Decode(&answer); err != nil {
 		return err
 	}
 	return pc.SetRemoteDescription(answer)

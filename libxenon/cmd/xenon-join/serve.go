@@ -4,13 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
 	"path"
-	"strings"
 	"time"
 
+	"github.com/heyxenon/xenon/libxenon/internal/asker"
 	"github.com/heyxenon/xenon/libxenon/network"
 	"tailscale.com/client/local"
 	"tailscale.com/tailcfg"
@@ -50,7 +49,7 @@ func (s *server) memberRoutes(routes *http.ServeMux) {
 
 // serveCode gives a device waiting at a sign-in link a code to show.
 func (s *server) serveCode(w http.ResponseWriter, r *http.Request) {
-	if !s.asks.Allow(askerOf(r)) {
+	if !s.asks.Allow(asker.Of(r)) {
 		http.Error(w, "Too many codes asked for. Try again later.", http.StatusTooManyRequests)
 		return
 	}
@@ -140,16 +139,4 @@ func registrationIn(link string) (string, bool) {
 	}
 	registration := path.Base(parsed.Path)
 	return registration, registration != "." && registration != "/"
-}
-
-// askerOf is the address of whoever asked: the web server in front adds it
-// last to X-Forwarded-For, as everyone comes in through it.
-func askerOf(r *http.Request) string {
-	forwarded := r.Header.Values("X-Forwarded-For")
-	if len(forwarded) == 0 {
-		host, _, _ := net.SplitHostPort(r.RemoteAddr)
-		return host
-	}
-	last := forwarded[len(forwarded)-1]
-	return strings.TrimSpace(last[strings.LastIndex(last, ",")+1:])
 }

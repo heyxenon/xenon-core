@@ -11,7 +11,6 @@ import (
 // A reply that sends its headers, then nothing, ends with errStalled rather
 // than waiting for ever.
 func TestStalledReply(t *testing.T) {
-	replySilence = 100 * time.Millisecond
 	silent := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("data: hello\n\n"))
@@ -24,7 +23,7 @@ func TestStalledReply(t *testing.T) {
 	defer server.Close()
 	defer close(silent)
 
-	resp, err := (&http.Client{Transport: bounded(Config{WaitSeconds: 5})}).Get(server.URL)
+	resp, err := (&http.Client{Transport: stallGuard{http.DefaultTransport, 100 * time.Millisecond}}).Get(server.URL)
 	if err != nil {
 		t.Fatal(err)
 	}

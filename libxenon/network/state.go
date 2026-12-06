@@ -73,10 +73,8 @@ func (n *Node) hearState(from string, body json.RawMessage) {
 }
 
 // forgetState forgets the state of a device whose link closed; it tells
-// its state again when a new link opens.
+// its state again when a new link opens. The caller holds n.table.mu.
 func (n *Node) forgetState(device string) {
-	n.table.mu.Lock()
-	defer n.table.mu.Unlock()
 	delete(n.table.states, device)
 	n.table.ring()
 }

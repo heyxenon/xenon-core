@@ -3,14 +3,15 @@
 package wait
 
 import (
-	"errors"
 	"time"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
 // Limit is how long a tool waits; a test shortens it.
 var Limit = time.Minute
 
-var ErrWaiting = errors.New("The device didn't answer in time; it may be waiting for the person, for example to answer a permission prompt.")
+var ErrWaiting = &words.Word{Key: "tools.waiting"}
 
 // Read reads a path with read, which the system can hold until the person
 // answers a prompt, as macOS does before an app reads a protected folder. It
