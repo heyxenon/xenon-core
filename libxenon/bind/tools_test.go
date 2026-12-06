@@ -133,15 +133,14 @@ func heard(m *member, topic string) bool {
 	return false
 }
 
-// phoneApp answers screen with a picture, allows every access the gate is
-// asked for, and answers every other tool with its battery. "/9j/" is base64
-// for FF D8 FF, the start of a JPEG.
+// phoneApp answers screen with a picture, allows files, and answers every
+// other tool with its battery. "/9j/" is base64 for FF D8 FF, the start of a JPEG.
 func phoneApp(name string) string {
 	switch name {
 	case "screen":
 		return `"result":{"app":"Clock","picture":{"type":"image/jpeg","data":"/9j/"}}`
-	case "allow":
-		return `"result":{}`
+	case "granted":
+		return `"result":{"files":true}`
 	}
 	return `"result":{"battery":81}`
 }
