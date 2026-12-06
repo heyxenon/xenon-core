@@ -287,6 +287,8 @@
     "screen_recording": "Screen Recording",
     "screen_recording_about": "See what's on the screen.",
     "screen_recording_how": "Allow it in Privacy & Security.",
+    "share_usage": "Share anonymous usage",
+    "share_usage_about": "Counts of how xenon is used, never chats, files, device names or keys. Google Analytics receives your IP address and a rough location.",
     "show_screen": "Show this screen",
     "show_screen_about": "Your devices can see it.",
     "title": "Permissions",
