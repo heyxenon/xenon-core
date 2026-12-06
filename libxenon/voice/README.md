@@ -396,7 +396,7 @@ program on each system), the apps' Voice sections (the switch).
            natural voice, as written to the speaker ──▶ WebRTC AEC3 (Echo) ─┴─▶ Go
  Apple     both voices, one audio engine ─────────▶ voice processing ────────▶ Go
  Windows   all the default speaker plays ─────────▶ Voice Capture DSP ───────▶ Go
- Linux     nothing: deaf while the device voice speaks, own words over the natural voice
+ Linux     PulseAudio/PipeWire echo-cancel filter, where loaded; else deaf while any voice speaks
 ```
 
 - **Android** opens the mic through the call echo canceller while talking and plays both voices as a
@@ -423,8 +423,9 @@ program on each system), the apps' Voice sections (the switch).
 - **Apple** turns on voice processing and plays both voices through the same audio engine.
 - **Windows:** Go hears through the Voice Capture DSP, the system's canceller for calls, which takes
   out all the default speaker plays: both voices, as PowerShell's speech plays there too.
-- **Linux** stays half duplex for the device voice: PipeWire and PulseAudio cancel echo only in a
-  module the person loads, which changes the sound devices for every app; Go logs it as the mic opens.
+- **Linux** asks PulseAudio (and PipeWire's pulse layer) for its echo-cancel filter as the mic opens,
+  and counts on it only where `pactl` lists the echo-cancel module; without it, xenon stops hearing
+  while any voice speaks, the natural voice included.
 
 Files: `turn.go` (own words, cut-in, what was missed), `talk.go` (cut-in, the missed told with the next
 ask), `reply.go` (what was heard, the echo), `bind/voice.go` (the `hearing` call),

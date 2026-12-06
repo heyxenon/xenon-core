@@ -275,8 +275,7 @@ func TestTalkCutIn(t *testing.T) {
 }
 
 // A mic that cancels echo hears the person over xenon's voice. One that
-// doesn't is deaf while the device voice, or its echo just after, may be
-// heard, but hears over the natural voice, whose own words Turn tells apart.
+// doesn't is deaf while any voice, or its echo just after, may be heard.
 func TestTalkListensOverItsVoice(t *testing.T) {
 	tts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write(make([]byte, 4*SpeechRate/10))
@@ -298,8 +297,8 @@ func TestTalkListensOverItsVoice(t *testing.T) {
 	waitFor(t, "the echo to end", func() bool { return talk.Tick(false) })
 	talk.SetVoice(to(tts))
 	talk.Told("step", []byte(`{"chat":"c1","parts":[{"text":"Hello there. "}]}`))
-	if !speaking(talk) || !talk.Tick(false) {
-		t.Fatal("over the natural voice, a mic that doesn't cancel echo doesn't listen")
+	if !speaking(talk) || talk.Tick(false) || !talk.Tick(true) {
+		t.Fatal("over the natural voice, only a mic that cancels echo listens")
 	}
 }
 

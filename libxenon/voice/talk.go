@@ -137,8 +137,8 @@ func (t *Talk) Overlaps(ago time.Duration) bool {
 // it ends that talk after FollowUpSeconds with nothing said, written or
 // spoken; while the system silences the mic, as for a call, it waits for the
 // sound to come back. It says whether hearing listens now: while talk is on,
-// but a mic that doesn't cancel echo is deaf while the device voice, or its
-// echo, may be heard; the natural voice's own words are told apart by Turn.
+// but a mic that doesn't cancel echo is deaf while any voice, or its echo,
+// may be heard: it would take xenon's own words for the person cutting in.
 func (t *Talk) Tick(cancelsEcho bool) (listen bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -149,7 +149,7 @@ func (t *Talk) Tick(cancelsEcho bool) (listen bool) {
 	if t.byWake && now.Sub(t.idle) >= seconds(t.Config.FollowUpSeconds) {
 		t.off()
 	}
-	return t.chat != "" && (cancelsEcho || t.voice != nil || !t.echoing())
+	return t.chat != "" && (cancelsEcho || !t.echoing())
 }
 
 // wakeWord is "Hey xenon" at the start of the words heard right after it,
