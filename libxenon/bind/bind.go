@@ -75,6 +75,8 @@ type Xenon struct {
 
 	joinWithCode bool // the device has no browser to sign in with
 
+	starting sync.Mutex // held while Start runs
+
 	mu       sync.Mutex
 	net      *network.Node   // nil until Start joins
 	agent    *thinking.Agent // nil when nothing answers
@@ -254,9 +256,14 @@ func (x *Xenon) setState(change func(*network.State)) {
 // it joins with a code; it can take minutes, so the app calls Start off its
 // UI thread.
 func (x *Xenon) Start() error {
+	x.starting.Lock() // a second call waits, then finds the device joined
+	defer x.starting.Unlock()
 	x.mu.Lock()
-	config := x.config
+	config, joined := x.config, x.net != nil
 	x.mu.Unlock()
+	if joined {
+		return nil
+	}
 	x.tellStatus()
 	node, err := network.Up(x.ctx, config)
 	if err != nil {
@@ -267,8 +274,11 @@ func (x *Xenon) Start() error {
 	// No internet or no server yet: Up gave up waiting, so try again. Any
 	// other failure, such as keys that can't be read, wouldn't pass by itself.
 	for errors.Is(err, context.DeadlineExceeded) && x.ctx.Err() == nil {
-		time.Sleep(time.Second)
-		node, err = network.Up(x.ctx, config)
+		select {
+		case <-x.ctx.Done():
+		case <-time.After(time.Second):
+			node, err = network.Up(x.ctx, config)
+		}
 	}
 	if errors.Is(err, network.ErrSignIn) {
 		node, err = x.signIn(config)
@@ -438,14 +448,12 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return do(args)
 	}
 	if name == "set" { // changes only the fields given, e.g. {"label":"My Mac"}
-		var err error
-		x.setState(func(s *network.State) {
-			next := *s
-			if err = json.Unmarshal([]byte(args), &next); err == nil {
-				*s = next
-			}
-		})
-		return "{}", err
+		if err := json.Unmarshal([]byte(args), &network.State{}); err != nil {
+			return "", err
+		}
+		// setState runs this on each copy of the state, so it must not fail.
+		x.setState(func(s *network.State) { json.Unmarshal([]byte(args), s) })
+		return "{}", nil
 	}
 	if do := x.pluginCall(name); do != nil {
 		return do(args)
@@ -512,7 +520,7 @@ func (x *Xenon) press(in control.Input) error {
 	can := x.config.State.Presses
 	x.mu.Unlock()
 	if !can {
-		return errors.New("xenon can't press on this device.")
+		return &words.Word{Key: "control.cant_press_here"}
 	}
 	body, _ := json.Marshal(in)
 	return x.host.Press(string(body))

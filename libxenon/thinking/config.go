@@ -20,7 +20,7 @@ type Config struct {
 	Effort          string  `json:"effort"`          // reasoning effort, if the model supports it
 	Steps           int     `json:"steps"`           // max model calls per turn
 	WaitSeconds     int     `json:"waitSeconds"`     // timeout for response headers
-	SilenceSeconds  int     `json:"silenceSeconds"`  // idle timeout while a turn runs
+	SilenceSeconds  int     `json:"silenceSeconds"`  // a model reply that streams nothing this long ends; 0 waits for ever
 	EssentialWindow int     `json:"essentialWindow"` // a model with a context window this small gets only EssentialTools
 	StandardWindow  int     `json:"standardWindow"`  // and one up to this window, only StandardTools
 	// LocalModels are the models xenon offers to run on the device, from a

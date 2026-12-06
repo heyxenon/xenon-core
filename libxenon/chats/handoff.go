@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"net/url"
 	"time"
 
 	"google.golang.org/adk/v2/session"
@@ -194,7 +195,7 @@ func (c *Chats) forward(ctx context.Context, node *network.Node, runner string, 
 	ctx, cancel := context.WithTimeout(ctx, handOffWait)
 	defer cancel()
 	var receipt Receipt
-	return receipt, node.Call(ctx, runner, "POST", "/chats/"+f.Message.Chat+"/messages", f, &receipt)
+	return receipt, node.Call(ctx, runner, "POST", "/chats/"+url.PathEscape(f.Message.Chat)+"/messages", f, &receipt)
 }
 
 // receive takes a message a peer forwarded for a chat it thinks this device
