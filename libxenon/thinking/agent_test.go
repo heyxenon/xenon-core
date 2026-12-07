@@ -47,7 +47,7 @@ func (f *fake) GenerateContent(_ context.Context, req *model.LLMRequest, _ bool)
 
 func testConfig() Config {
 	noTools := mcp.NewServer(&mcp.Implementation{Name: "none"}, nil)
-	return Config{CompactTurns: 10, CompactAt: 0.5, KeptEvents: 2, Steps: 5, SilenceSeconds: 60, Chats: session.InMemoryService(), Zone: time.UTC, Tools: served{noTools}}
+	return Config{CompactTokens: 20000, CompactAt: 0.5, KeptEvents: 2, Steps: 5, SilenceSeconds: 60, Chats: session.InMemoryService(), Zone: time.UTC, Tools: served{noTools}}
 }
 
 // served reaches a server's tools in memory, on a new connection each time.

@@ -51,9 +51,11 @@ var ErrStopped = errors.New("stopped")
 
 // Agent answers messages with one model and keeps the chats in Config.Chats.
 type Agent struct {
-	config Config
-	runner *runner.Runner
-	xenon  agent.Agent // what runner runs, which Warm runs too
+	config     Config
+	runner     *runner.Runner
+	xenon      agent.Agent // what runner runs, which Warm runs too
+	summarizer compaction.Summarizer
+	compactAt  int // the tokens a request may reach before the chat compacts between turns
 }
 
 // New returns an Agent for c.Model; Local is for local models.
@@ -102,17 +104,22 @@ func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window 
 		SessionService:    c.Chats,
 		AutoCreateSession: true,
 		Compaction: &compaction.Config{
-			// After a turn, so a running turn's history stays as its thoughts were made on.
-			CompactionInterval: c.CompactTurns,
-			// Only a turn that alone nears the window compacts as it runs, rather than fail.
-			TokenThreshold:     int(float64(window) * c.CompactAt),
+			// Only a turn that alone nears the window compacts as it runs, rather
+			// than fail; compact compacts the others between turns.
+			TokenThreshold:     int(float64(window) * overflowAt),
 			EventRetentionSize: c.KeptEvents,
 		},
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &Agent{config: c, runner: r, xenon: xenon}, nil
+	summarizer, err := compaction.NewLLMSummarizer(compaction.LLMSummarizerConfig{Model: llm, GenerateContentConfig: gen})
+	if err != nil {
+		return nil, err
+	}
+	// Every request resends the chat, so compact early even with a large window.
+	compactAt := min(c.CompactTokens, int(float64(window)*c.CompactAt))
+	return &Agent{config: c, runner: r, xenon: xenon, summarizer: summarizer, compactAt: compactAt}, nil
 }
 
 // Warm has the model read the system prompt and tools, which every request
@@ -201,7 +208,13 @@ func (a *Agent) Answer(ctx context.Context, chat string, messages []Message, onP
 	if errors.Is(context.Cause(ctx), ErrStopped) {
 		return a.stopped(context.WithoutCancel(ctx), chat, invocation, writing)
 	}
-	return context.Cause(ctx) // nil unless cancelled
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
+	if err := a.compact(ctx, chat, a.compactAt); err != nil {
+		log.Printf("thinking: couldn't compact %s: %v", chat, err) // the next turn's request is only larger
+	}
+	return nil
 }
 
 // run runs the model on chat, with said as the person's new words if any,

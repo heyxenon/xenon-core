@@ -15,9 +15,9 @@ import (
 // Config holds the thinking settings: Chats, Zone, Model and Accounts come
 // from the app, per device, and the rest from xenon.jsonc.
 type Config struct {
-	CompactTurns    int     `json:"compactTurns"`    // after this many turns since the last compaction, compacts them
-	CompactAt       float64 `json:"compactAt"`       // a turn whose prompt fills this much of the context window compacts as it runs
-	KeptEvents      int     `json:"keptEvents"`      // recent events kept verbatim when a turn compacts as it runs
+	CompactTokens   int     `json:"compactTokens"`   // once a turn ends, compact a chat this long
+	CompactAt       float64 `json:"compactAt"`       // or this fraction of the context window, if smaller
+	KeptEvents      int     `json:"keptEvents"`      // recent events kept verbatim when a turn nearing the window compacts as it runs
 	Effort          string  `json:"effort"`          // reasoning effort, if the model supports it
 	Steps           int     `json:"steps"`           // max model calls per turn
 	WaitSeconds     int     `json:"waitSeconds"`     // timeout for response headers

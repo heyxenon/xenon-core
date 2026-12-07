@@ -45,6 +45,9 @@ func (s stamped) AppendEvent(ctx context.Context, chat session.Session, e *sessi
 		}
 		e.CustomMetadata[deviceKey] = s.chats.config.Device()
 	}
+	if e.Actions.Compaction != nil {
+		thinking.SetCovers(e, slices.Collect(chat.Events().All()))
+	}
 	if err := s.Service.AppendEvent(ctx, chat, e); err != nil {
 		return err
 	}
@@ -73,11 +76,16 @@ func after(events session.Events, t time.Time) time.Time {
 // time alone, which would interleave two turns that ran at once on two
 // devices, as when a network cut kept them apart, and part tool calls from
 // their results. The order hangs on the events alone, so it is the same on
-// every device, however they came.
+// every device, however they came. A compaction leaves out the events merged
+// in after it was made, which ADK would hide by their time.
 type byTurn struct{ session.Session }
 
 func (s byTurn) Events() session.Events {
-	return inTurns(slices.Collect(s.Session.Events().All()))
+	events := slices.Collect(s.Session.Events().All())
+	for i, e := range events {
+		events[i] = thinking.LeaveOutMerged(e, events)
+	}
+	return inTurns(events)
 }
 
 // inTurns orders events by turn: by when the turn started, then by time
@@ -125,7 +133,7 @@ func (c *Chats) afterStore(ctx context.Context, chat string, e *session.Event) {
 }
 
 // historyNews tells the app of entries just added to a chat's history, or
-// of its whole history when the chat was rewritten.
+// of its whole history when events came in out of order.
 type historyNews struct {
 	Chat    string  `json:"chat"`
 	Entries []Entry `json:"entries"`
