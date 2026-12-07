@@ -146,6 +146,7 @@ func (a *Agent) Warm(ctx context.Context) error {
 type Message struct {
 	ID   string
 	Text string
+	On   string // the device the person wrote it on, when another device answers it
 }
 
 // messageIDKey names a message's ID in the metadata of the part that holds
@@ -331,7 +332,11 @@ func latestSaid(events []*session.Event) string {
 // each message in a part of its own that carries the message's ID.
 func Content(now time.Time, messages []Message) *genai.Content {
 	// Timestamp the turn, not the system prompt, so the prompt stays cacheable.
-	parts := []*genai.Part{genai.NewPartFromText(stamp(now))}
+	on := ""
+	if len(messages) > 0 {
+		on = messages[len(messages)-1].On
+	}
+	parts := []*genai.Part{genai.NewPartFromText(stamp(now, on))}
 	for _, m := range messages {
 		parts = append(parts, &genai.Part{Text: m.Text, PartMetadata: map[string]any{messageIDKey: m.ID}})
 	}
@@ -386,8 +391,13 @@ func failed(e *session.Event) bool {
 	return e.ErrorCode != "" || e.ErrorMessage != ""
 }
 
-// stamp is the person's time as a context note, which reads as xenon's
-// rather than as words of theirs to answer or repeat.
-func stamp(now time.Time) string {
-	return "<context>The person's local time is " + now.Format("Monday 2 January 2006, 15:04 MST") + ".</context>"
+// stamp is the person's time, and the device they write on when it isn't
+// this one, as a context note, which reads as xenon's rather than as words
+// of theirs to answer or repeat.
+func stamp(now time.Time, on string) string {
+	note := "The person's local time is " + now.Format("Monday 2 January 2006, 15:04 MST") + "."
+	if on != "" {
+		note += " They are writing on " + on + ", not this device: act on " + on + " through use_device unless they name another device."
+	}
+	return "<context>" + note + "</context>"
 }

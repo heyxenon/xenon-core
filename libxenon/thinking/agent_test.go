@@ -75,7 +75,7 @@ func TestChatSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reply, err := answer(t, a, Message{"m1", "hi"}); err != nil || reply != "Hello" {
+	if reply, err := answer(t, a, Message{ID: "m1", Text: "hi"}); err != nil || reply != "Hello" {
 		t.Fatalf("got %q, %v; want %q", reply, err, "Hello")
 	}
 
@@ -84,7 +84,7 @@ func TestChatSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := answer(t, again, Message{"m2", "and you?"}); err != nil {
+	if _, err := answer(t, again, Message{ID: "m2", Text: "and you?"}); err != nil {
 		t.Fatal(err)
 	}
 	if llm.sent != 3 {
@@ -101,7 +101,7 @@ func TestRetryGoesByMessageID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hi := Message{"m1", "hi"}
+	hi := Message{ID: "m1", Text: "hi"}
 	if _, err := answer(t, a, hi); err == nil {
 		t.Fatal("expected an error")
 	}
@@ -167,7 +167,7 @@ func TestOnlyTextStreams(t *testing.T) {
 			t.Fatal(err)
 		}
 		var streamed []string
-		err = a.Answer(t.Context(), "c1", []Message{{"m1", "hi"}}, func(parts []*genai.Part) {
+		err = a.Answer(t.Context(), "c1", []Message{{ID: "m1", Text: "hi"}}, func(parts []*genai.Part) {
 			for _, p := range parts {
 				if p.FunctionCall != nil {
 					streamed = append(streamed, "call "+p.FunctionCall.Name)
@@ -215,7 +215,7 @@ func TestRepliesAreStoredAfterTheyStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = a.Answer(t.Context(), "c1", []Message{{"m1", "hi"}}, func(parts []*genai.Part) {
+	err = a.Answer(t.Context(), "c1", []Message{{ID: "m1", Text: "hi"}}, func(parts []*genai.Part) {
 		log = append(log, "streamed "+parts[0].Text)
 	})
 	want := []string{"streamed Hel", "streamed lo", "stored Hello"}
@@ -254,7 +254,7 @@ func TestAStoppedReplyKeepsItsText(t *testing.T) {
 			t.Fatal(err)
 		}
 		ctx, stop := context.WithCancelCause(t.Context())
-		err = a.Answer(ctx, "c1", []Message{{"m1", "hi"}}, func(parts []*genai.Part) {
+		err = a.Answer(ctx, "c1", []Message{{ID: "m1", Text: "hi"}}, func(parts []*genai.Part) {
 			if parts[0].Text == "lo" {
 				stop(tc.cause)
 			}
@@ -306,7 +306,7 @@ func TestAStopAsTheReplyIsStored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Answer(ctx, "c1", []Message{{"m1", "hi"}}, func([]*genai.Part) {}); err != nil {
+	if err := a.Answer(ctx, "c1", []Message{{ID: "m1", Text: "hi"}}, func([]*genai.Part) {}); err != nil {
 		t.Errorf("Answer gave %v for a turn that answered", err)
 	}
 	events, _ := a.events(t.Context(), "c1")
@@ -367,7 +367,7 @@ func TestWarmSendsWhatAQuestionStartsWith(t *testing.T) {
 	if err := a.Warm(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := answer(t, a, Message{"m1", "hi"}); err != nil {
+	if _, err := answer(t, a, Message{ID: "m1", Text: "hi"}); err != nil {
 		t.Fatal(err)
 	}
 	if len(llm.sent) != 2 || llm.sent[0] != llm.sent[1] || !strings.Contains(llm.sent[0], `"functionDeclarations"`) {
