@@ -61,7 +61,7 @@ func New(c Config) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newAgent(c, llm, gen, int(m.ContextWindow), persona)
+	return newAgent(c, retried{llm}, gen, int(m.ContextWindow), persona)
 }
 
 // newAgent takes the model's context window, which sizes compaction and

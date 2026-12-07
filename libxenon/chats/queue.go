@@ -147,6 +147,7 @@ func (c *Chats) Unqueue(ctx context.Context, chat, message string) error {
 	}
 	peer := c.queuedOn(chat, message)
 	if peer == "" {
+		c.tellQueue(ctx, chat) // the app showed it waiting, so what it shows is behind
 		return err
 	}
 	return c.joined().Call(ctx, peer, "DELETE", "/chats/"+url.PathEscape(chat)+"/queue/"+url.PathEscape(message), nil, nil)

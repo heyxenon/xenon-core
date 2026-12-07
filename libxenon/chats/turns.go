@@ -3,6 +3,7 @@ package chats
 import (
 	"context"
 	"errors"
+	"log"
 	"maps"
 	"net/url"
 	"slices"
@@ -308,16 +309,21 @@ type turnNews struct {
 	Error  string    `json:"error,omitempty"`
 }
 
+// errWentWrong stands in for an error the person can do nothing with,
+// which only the log details.
+var errWentWrong = &words.Word{Key: "chat.went_wrong"}
+
 // tellTurn tells the app and the peers that this device's turn of chat
 // started or ended, and keeps how it is for the peers that ask later.
 func (c *Chats) tellTurn(t *turn, state TurnState, err error) {
 	news := turnNews{Chat: t.chat, Device: c.config.Device(), State: state}
 	if err != nil {
-		news.Error = err.Error()
 		var said *words.Word
-		if errors.As(err, &said) { // such as an account's, inside the model client's error
-			news.Error = said.Error()
+		if !errors.As(err, &said) { // a Word may be inside the model client's error, such as an account's
+			log.Printf("chats: a turn of %s failed: %v", t.chat, err)
+			said = errWentWrong
 		}
+		news.Error = said.Error()
 	}
 	c.mu.Lock()
 	c.lastTurns[t.chat] = news

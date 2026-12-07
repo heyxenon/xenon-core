@@ -158,6 +158,45 @@ func TestThinkingOnAnotherDeviceMidQueue(t *testing.T) {
 	mac.parrot.reply <- struct{}{}
 }
 
+// A message sent on the answering device while it runs another device's
+// turn waits, is answered once that turn fails, and is then told as
+// waiting on neither device.
+func TestAMessageWaitingBehindAFailedTurn(t *testing.T) {
+	control := nettest.Control(t)
+	pixel, pc := newWaitingDevice(t, "pixel"), openDevice(t, "pc", &parrot{}, "pixel")
+	pixel.join(t, control)
+	pc.join(t, control)
+	ctx := t.Context()
+
+	ring, err := pc.Send(ctx, "", "ring my phone", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pixel.parrot.turnStarts(t)
+	plugin, err := pixel.Send(ctx, "", "make a plugin", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if queue := pixel.app.queueOf(plugin.Chat); len(queue) != 1 {
+		t.Fatalf("while the pc's turn runs, the pixel's queue is %+v", queue)
+	}
+	pixel.parrot.fail <- errors.New("connection reset by peer")
+	if got := pixel.parrot.turnStarts(t); got != "make a plugin" {
+		t.Fatalf("after the failed turn, the pixel answers %q", got)
+	}
+	pixel.parrot.reply <- struct{}{}
+	<-pixel.parrot.replied
+
+	for _, d := range []*device{pixel, pc} {
+		for _, chat := range []string{ring.Chat, plugin.Chat} {
+			eventually(t, d.name+" hears nothing waits", func() bool { return len(d.app.queueOf(chat)) == 0 })
+		}
+	}
+	if got := pc.app.turnOf(ring.Chat); got != "pixel failed" {
+		t.Errorf("the pc hears the ring's turn %q", got)
+	}
+}
+
 // A device with no model refuses a message sent to it in its own name.
 func TestADeviceWithNoModelSaysSo(t *testing.T) {
 	mac := newDevice(t, "mac")

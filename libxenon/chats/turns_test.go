@@ -2,6 +2,7 @@ package chats
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -22,6 +23,7 @@ type parrot struct {
 	chats    *Chats
 	started  chan []string // the texts each turn answers, as it starts
 	reply    chan struct{} // lets the running turn reply
+	fail     chan error    // or has it fail
 	replied  chan struct{} // rung once it has
 	answered atomic.Int32  // the turns it answered
 }
@@ -56,6 +58,8 @@ func (p *parrot) Answer(ctx context.Context, chat string, messages []thinking.Me
 		p.started <- texts
 		select {
 		case <-p.reply:
+		case err := <-p.fail:
+			return err
 		case <-ctx.Done():
 			return context.Cause(ctx)
 		}
@@ -68,7 +72,7 @@ func (p *parrot) Answer(ctx context.Context, chat string, messages []thinking.Me
 }
 
 func newParrot(c *Chats) *parrot {
-	return &parrot{chats: c, started: make(chan []string, 10), reply: make(chan struct{}), replied: make(chan struct{}, 10)}
+	return &parrot{chats: c, started: make(chan []string, 10), reply: make(chan struct{}), fail: make(chan error), replied: make(chan struct{}, 10)}
 }
 
 // answering opens chats whose turns a parrot answers, and runs them.
@@ -181,5 +185,25 @@ func TestQueueSurvivesClosing(t *testing.T) {
 	go again.Run(t.Context())
 	if got := p.turnStarts(t); got != "hi" {
 		t.Fatalf("reopened, the turn answers %q", got)
+	}
+}
+
+// Taking back a message that no longer waits tells the app the queue
+// again, as the app that showed it waiting is behind.
+func TestUnqueueingWhatNoLongerWaits(t *testing.T) {
+	c, told := open(t)
+	c.config.Agent = func() (Agent, error) { return &parrot{}, nil }
+	ctx := t.Context()
+	sent, err := c.Send(ctx, "", "hi", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.db.Delete(&Queued{}, "id = ?", sent.Message) // answered meanwhile, as the app missed
+	before := len(*told)
+	if err := c.Unqueue(ctx, sent.Chat, sent.Message); !errors.Is(err, errNotWaiting) {
+		t.Fatalf("taking it back says %v", err)
+	}
+	if !slices.Contains((*told)[before:], "queue") {
+		t.Errorf("after taking it back, the app was told %q", (*told)[before:])
 	}
 }

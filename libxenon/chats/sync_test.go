@@ -49,6 +49,7 @@ type app struct {
 	steps map[string]int      // the steps told of each chat
 	turns map[string]string   // the last turn told of each chat, as "device state"
 	told  map[string][]string // each chat's steps and xenon's entries, as "step 1" and "entry 1", in the order told
+	queue map[string][]Queued // the last queue told of each chat
 }
 
 func (a *app) tell(topic string, v any) {
@@ -69,6 +70,9 @@ func (a *app) tell(topic string, v any) {
 	case "turn":
 		t := v.(turnNews)
 		a.turns[t.Chat] = t.Device + " " + string(t.State)
+	case "queue":
+		q := v.(queueNews)
+		a.queue[q.Chat] = q.Queue
 	}
 }
 
@@ -82,6 +86,12 @@ func (a *app) turnOf(chat string) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.turns[chat]
+}
+
+func (a *app) queueOf(chat string) []Queued {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.queue[chat]
 }
 
 func (a *app) stepsOf(chat string) int {
@@ -105,7 +115,7 @@ func newWaitingDevice(t *testing.T, name string) *device {
 // openDevice opens a device's chats, answered by p, or by the device
 // answerer when it names one.
 func openDevice(t *testing.T, name string, p *parrot, answerer string) *device {
-	d := &device{name: name, app: &app{steps: map[string]int{}, turns: map[string]string{}, told: map[string][]string{}}, parrot: p}
+	d := &device{name: name, app: &app{steps: map[string]int{}, turns: map[string]string{}, told: map[string][]string{}, queue: map[string][]Queued{}}, parrot: p}
 	d.answerer.Store(answerer)
 	c, err := Open(Config{
 		Dir:    t.TempDir(),
