@@ -45,10 +45,10 @@ comes with the apps' design PR.
 | `model` | `Who` | `{}`; see Who answers |
 | `sources` | `{}` | `[Source]`: the model this device answers with, if any, for the Model page |
 
-`message` is the message's ID. An app that makes its own, e.g. a UUID, and
-sends again with the same one after an error, doesn't get it answered
-twice, even for a new chat: a new chat is named after its first message.
-Without one, Go makes one.
+`message` is the message's ID. The apps make one, a UUID, as a message is
+composed, and keep it through edits and failed sends until it is sent:
+sending it again then never gets it answered twice, even for a new chat,
+which is named after its first message. Without one, Go makes one.
 
 `send` can take up to a minute while it reaches the device that runs the
 chat, so call it off the UI thread. Two of its errors need more than
