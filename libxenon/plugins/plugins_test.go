@@ -96,6 +96,26 @@ func TestHears(t *testing.T) {
 	}
 }
 
+// A low battery trigger goes off once, as the battery falls past its line:
+// below when it says, or else 15%.
+func TestBatteryBelow(t *testing.T) {
+	var w power
+	below20, low15 := 0, 0
+	for _, percent := range []float64{25, 21, 20, 19, 18} {
+		for _, e := range w.changes(Event{"kind": "power", "plugged": false, "percent": percent}) {
+			if (Trigger{On: "power", State: "low", Below: 20}).hears(e) {
+				below20++
+			}
+			if (Trigger{On: "power", State: "low"}).hears(e) {
+				low15++
+			}
+		}
+	}
+	if below20 != 1 || low15 != 0 {
+		t.Errorf("falling from 25%% to 18%% sets off below 20 %d times and low %d times", below20, low15)
+	}
+}
+
 // Power sets plugins off only as it changes, and a notice told again, with
 // or without a key, only once; without a key, only for a while.
 func TestHeard(t *testing.T) {

@@ -23,7 +23,7 @@ const (
 	codeMost     = 5 * time.Second // how long its own code may run between those calls
 	thinkSoonest = 5 * time.Minute // how often a plugin that thinks may run at most, since each run is a model's turn
 	lateAfter    = 2 * time.Minute // how long after its time a schedule's run counts as late
-	low          = 15              // the battery's percent that counts as low
+	low          = 15              // the battery's percent that counts as low, unless a trigger says
 )
 
 // Event is something that sets plugins off, such as
@@ -212,8 +212,10 @@ type power struct {
 }
 
 // changes are the power events that what the app told makes: plugged or
-// unplugged, low as the battery falls to low, and okay as it climbs back. The first the app tells
-// is how it is, not a change, and the same told again changes nothing.
+// unplugged, low each time the battery falls unplugged, which a trigger
+// hears only as it falls past its line, and okay as it climbs back past
+// low. The first the app tells is how it is, not a change, and the same
+// told again changes nothing.
 func (w *power) changes(e Event) []Event {
 	plugged, _ := e["plugged"].(bool)
 	percent, _ := e["percent"].(float64)
@@ -232,8 +234,8 @@ func (w *power) changes(e Event) []Event {
 		}
 		events = append(events, Event{"kind": "power", "state": state, "percent": percent})
 	}
-	if wasPercent > low && percent <= low {
-		events = append(events, Event{"kind": "power", "state": "low", "percent": percent})
+	if !plugged && percent < wasPercent {
+		events = append(events, Event{"kind": "power", "state": "low", "percent": percent, "was": wasPercent})
 	}
 	if wasPercent <= low && percent > low {
 		events = append(events, Event{"kind": "power", "state": "okay", "percent": percent})

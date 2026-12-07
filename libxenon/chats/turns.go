@@ -145,6 +145,9 @@ func (c *Chats) runTurn(t *turn, messages []Queued) error {
 	said := make([]thinking.Message, len(messages))
 	for i, m := range messages {
 		said[i] = thinking.Message{ID: m.ID, Text: m.Text}
+		if m.From != c.config.Device() {
+			said[i].On = m.From
+		}
 	}
 	onParts := func(parts []*genai.Part) {
 		// What only the model needs, such as thought signatures, stays out,
