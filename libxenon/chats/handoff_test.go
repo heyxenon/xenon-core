@@ -447,3 +447,81 @@ func TestATakenOverTurnStops(t *testing.T) {
 		eventually(t, d.name+" holds the answer once", func() bool { return answered(d) == 1 })
 	}
 }
+
+// A device handed an idle chat holds it from then on, while it catches up
+// and after: a message a peer sends it meanwhile waits there, rather than
+// the chat going back and forth, which would run two turns of it at once.
+func TestAChatHandedHereStaysWhileItCatchesUp(t *testing.T) {
+	control := nettest.Control(t)
+	mac, phone := newDevice(t, "mac"), newDevice(t, "phone")
+	mac.join(t, control)
+	phone.join(t, control)
+	ctx := t.Context()
+	sent, err := mac.Send(ctx, "", "hi", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := sent.Chat
+	eventually(t, "the mac's turn is done", func() bool { return mac.app.turnOf(chat) == mac.name+" done" })
+	eventually(t, "the phone hears the mac runs the chat", func() bool { return phone.holder(ctx, chat) == mac.name })
+
+	catchingUp := phone.chatLock(chat)
+	catchingUp.Lock() // as when catching up takes long
+	fromPhone := make(chan error, 1)
+	go func() {
+		_, err := phone.Send(ctx, chat, "from the phone", "")
+		fromPhone <- err
+	}()
+	eventually(t, "the mac hands the chat to the phone", func() bool { return mac.holder(ctx, chat) == phone.name })
+	if _, err := mac.Send(ctx, chat, "from the mac", ""); err != nil {
+		t.Fatal(err)
+	}
+	handed := Lease{Holder: phone.name, Epoch: 2}
+	for _, d := range []*device{mac, phone} {
+		if l, _ := d.lease(ctx, chat); l != handed {
+			t.Errorf("%s has the lease %+v, not %+v", d.name, l, handed)
+		}
+	}
+	catchingUp.Unlock()
+	if err := <-fromPhone; err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []*device{mac, phone} {
+		eventually(t, d.name+" holds both answered once", func() bool {
+			said := strings.Join(d.said(chat), "|")
+			return strings.Count(said, "from the phone") == 1 && strings.Count(said, "from the mac") == 1 &&
+				strings.Count(said, "ok") == 2
+		})
+	}
+	if l, _ := phone.lease(ctx, chat); l != handed {
+		t.Errorf("the phone ends with the lease %+v, not %+v", l, handed)
+	}
+}
+
+// A chat deleted while a peer's copy is being taken in stays deleted: what
+// comes after the delete isn't taken in.
+func TestADeleteWinsOverACopyComingIn(t *testing.T) {
+	mac, pc := newDevice(t, "mac"), newDevice(t, "pc")
+	mac.Ready()
+	ctx := t.Context()
+	sent, err := mac.Send(ctx, "", "hi", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := sent.Chat
+	eventually(t, "the mac answers", func() bool { return len(mac.said(chat)) == 2 })
+	copyChat(t, mac, pc, chat)
+	if err := pc.Delete(ctx, chat); err != nil {
+		t.Fatal(err)
+	}
+	events, err := mac.eventsSince(ctx, chat, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pc.add(ctx, nil, "", chat, events); err != nil {
+		t.Fatal(err)
+	}
+	if held, _ := pc.eventsSince(ctx, chat, time.Time{}); len(held) > 0 {
+		t.Errorf("the deleted chat took in %d events", len(held))
+	}
+}

@@ -496,3 +496,90 @@ func TestStepsComeBeforeTheirEntry(t *testing.T) {
 		}
 	}
 }
+
+// Copies an older xenon made of a chat's events as it split the chat go
+// once the events they copy come back by the union, and so do copies of
+// those copies: the model would see each tool call twice.
+func TestForkCopiesGoWhenTheirEventsComeBack(t *testing.T) {
+	mac, pc := newDevice(t, "mac"), newDevice(t, "pc")
+	mac.Ready()
+	ctx := t.Context()
+	sent, err := mac.Send(ctx, "", "hi", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := sent.Chat
+	eventually(t, "the mac answers", func() bool { return len(mac.said(chat)) == 2 })
+	events, err := mac.eventsSince(ctx, chat, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	said, reply := events[0], events[1]
+	copied := *reply
+	copied.ID, copied.Timestamp = thinking.DerivedID(chat+"/"+reply.ID), reply.Timestamp.Add(time.Second)
+	again := copied
+	again.ID, again.Timestamp = thinking.DerivedID(chat+"/"+copied.ID), copied.Timestamp.Add(time.Second)
+	if err := pc.add(ctx, nil, "", chat, []*session.Event{said, &copied, &again}); err != nil {
+		t.Fatal(err)
+	}
+	if err := pc.add(ctx, nil, "", chat, []*session.Event{reply}); err != nil {
+		t.Fatal(err)
+	}
+	held, _ := pc.eventsSince(ctx, chat, time.Time{})
+	var ids []string
+	for _, e := range held {
+		ids = append(ids, e.ID)
+	}
+	if want := []string{said.ID, reply.ID}; !slices.Equal(ids, want) {
+		t.Errorf("the chat holds %v, not %v", ids, want)
+	}
+}
+
+// Events merged into a chat after a compaction was made, whose times fall
+// in its range, still reach the model: the compaction leaves them out.
+func TestACompactionLeavesOutMergedEvents(t *testing.T) {
+	mac := newDevice(t, "mac")
+	mac.Ready()
+	ctx := t.Context()
+	sent, err := mac.Send(ctx, "", "hi", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := sent.Chat
+	eventually(t, "the mac answers", func() bool { return len(mac.said(chat)) == 2 })
+	events, err := mac.eventsSince(ctx, chat, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, last := events[0], events[len(events)-1]
+	got, err := mac.Service().Get(ctx, &session.GetRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary := session.NewEvent(ctx, "")
+	summary.Author = "user"
+	summary.Actions.Compaction = &session.EventCompaction{StartTimestamp: first.Timestamp, EndTimestamp: last.Timestamp,
+		CompactedContent: genai.NewContentFromText("they said hi", genai.RoleModel)}
+	if err := mac.Service().AppendEvent(ctx, got.Session, summary); err != nil {
+		t.Fatal(err)
+	}
+	merged := *last
+	merged.ID, merged.InvocationID = "merged", "elsewhere"
+	merged.Timestamp = first.Timestamp.Add(last.Timestamp.Sub(first.Timestamp) / 2)
+	if err := mac.add(ctx, nil, "", chat, []*session.Event{&merged}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err = mac.Service().Get(ctx, &session.GetRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for e := range got.Session.Events().All() {
+		if c := e.Actions.Compaction; c != nil {
+			want := []session.EventRef{{InvocationID: "elsewhere", Timestamp: merged.Timestamp}}
+			if len(c.ExcludedEvents) != 1 || c.ExcludedEvents[0].InvocationID != "elsewhere" || !c.ExcludedEvents[0].Timestamp.Equal(merged.Timestamp) {
+				t.Errorf("the compaction leaves out %+v, not %+v", c.ExcludedEvents, want)
+			}
+		}
+	}
+}

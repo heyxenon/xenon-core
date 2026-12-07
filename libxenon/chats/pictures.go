@@ -27,13 +27,9 @@ const maxPicture = 32 << 20
 // this device doesn't have. A picture that can't be fetched is only not
 // shown.
 func (c *Chats) fetchPictures(ctx context.Context, node *network.Node, peer, chat string) {
-	events, err := c.eventsSince(ctx, chat, time.Time{})
+	hashes, err := c.picturesOf(ctx, chat)
 	if err != nil {
 		return
-	}
-	var hashes []string
-	for _, e := range events {
-		hashes = append(hashes, thinking.Pictures(e)...)
 	}
 	for _, hash := range thinking.StillShown(hashes) {
 		if _, err := os.Stat(filepath.Join(c.Pictures(), hash)); err == nil {
@@ -43,6 +39,17 @@ func (c *Chats) fetchPictures(ctx context.Context, node *network.Node, peer, cha
 			log.Printf("chats: couldn't fetch a picture of %s from %s: %v", chat, peer, err)
 		}
 	}
+}
+
+// picturesOf lists the pictures chat's tools returned, in the order the
+// model sees them.
+func (c *Chats) picturesOf(ctx context.Context, chat string) ([]string, error) {
+	events, err := c.eventsSince(ctx, chat, time.Time{})
+	var hashes []string
+	for _, e := range inTurns(events) {
+		hashes = append(hashes, thinking.Pictures(e)...)
+	}
+	return hashes, err
 }
 
 func (c *Chats) fetchPicture(ctx context.Context, node *network.Node, peer, chat, hash string) error {
@@ -81,20 +88,17 @@ func (c *Chats) servePicture(w http.ResponseWriter, r *http.Request) {
 // prunePictures deletes the pictures no chat shows any more: those of
 // deleted chats, and those older than the newest each chat shows.
 func (c *Chats) prunePictures(ctx context.Context) error {
-	var notes []struct {
-		SessionID string
-		Content   string
-	}
-	err := c.db.WithContext(ctx).Raw("SELECT session_id, content FROM events WHERE content LIKE '%[picture %' ORDER BY timestamp").Scan(&notes).Error
+	var chats []string
+	err := c.db.WithContext(ctx).Raw("SELECT DISTINCT session_id FROM events WHERE content LIKE '%[picture %'").Scan(&chats).Error
 	if err != nil {
 		return err
 	}
-	byChat := map[string][]string{}
-	for _, n := range notes {
-		byChat[n.SessionID] = append(byChat[n.SessionID], thinking.PicturesIn(n.Content)...)
-	}
 	shown := map[string]bool{}
-	for _, hashes := range byChat {
+	for _, chat := range chats {
+		hashes, err := c.picturesOf(ctx, chat)
+		if err != nil {
+			return err
+		}
 		for _, hash := range thinking.StillShown(hashes) {
 			shown[hash] = true
 		}

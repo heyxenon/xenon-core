@@ -74,6 +74,9 @@ func (c *Chats) take(ctx context.Context, skip map[string]bool) (*turn, []Queued
 		return nil, nil
 	}
 	chat := oldest[0].Chat
+	if c.arriving[chat] > 0 {
+		return nil, nil // being handed here; its delivery rings once it is caught up
+	}
 	gone, err := c.deleted(ctx, chat)
 	if err != nil {
 		return nil, nil
@@ -107,10 +110,15 @@ func (c *Chats) take(ctx context.Context, skip map[string]bool) (*turn, []Queued
 // answer runs turn t, then takes off the queue the messages its chat holds,
 // whether or not the turn went well, and reports whether it took any off.
 func (c *Chats) answer(ctx context.Context, t *turn, messages []Queued) bool {
-	defer close(t.ended)
-	defer t.stop(nil)
-	if err := c.claim(ctx, t.chat); err != nil { // as for messages queued before any device held it
-		log.Printf("chats: couldn't take the lease of %s: %v", t.chat, err)
+	ended := func() {
+		t.stop(nil)
+		close(t.ended)
+	}
+	if !c.mayRun(ctx, t.chat) {
+		// Another device holds the chat: handOn sends its messages there.
+		c.setRunning(nil)
+		ended()
+		return true
 	}
 	c.tellTurn(t, Running, nil)
 	c.tellQueue(ctx, t.chat)
@@ -119,6 +127,7 @@ func (c *Chats) answer(ctx context.Context, t *turn, messages []Queued) bool {
 	if ctx.Err() != nil {
 		// The app is closing; the messages stay queued for when it opens.
 		c.setRunning(nil)
+		ended()
 		return false
 	}
 	state := Done
@@ -138,8 +147,35 @@ func (c *Chats) answer(ctx context.Context, t *turn, messages []Queued) bool {
 	c.tellTurn(t, state, err)
 	c.tellQueue(ctx, t.chat)
 	c.tellList(ctx)
+	ended() // before catching up, which waits for the chat's lock a delete may hold
 	c.catchUpAfterTurn(ctx, t.chat)
 	return taken
+}
+
+// mayRun catches this device's copy of chat up with each peer's, which may
+// have a newer lease, as when this device was asleep, and reports whether
+// it holds the chat then. A chat no device holds yet it takes.
+func (c *Chats) mayRun(ctx context.Context, chat string) bool {
+	if node := c.joined(); node != nil {
+		for _, peer := range node.Linked() {
+			asking, cancel := context.WithTimeout(ctx, forwardWait)
+			var theirs Summary
+			if node.Call(asking, peer, "GET", "/chats/"+url.PathEscape(chat)+"/summary", nil, &theirs) == nil {
+				c.catchUp(asking, node, peer, theirs)
+			}
+			cancel()
+		}
+	}
+	switch c.holder(ctx, chat) {
+	case c.config.Device():
+	case "":
+	default:
+		return false
+	}
+	if err := c.claim(ctx, chat); err != nil {
+		log.Printf("chats: couldn't take the lease of %s: %v", chat, err)
+	}
+	return true
 }
 
 // runTurn has this device's agent answer messages in turn t, telling the

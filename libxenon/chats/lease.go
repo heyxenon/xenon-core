@@ -5,6 +5,8 @@ import (
 	"log"
 
 	"gorm.io/gorm/clause"
+
+	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
 // Lease names the device that runs a chat's turns, so that one turn runs
@@ -42,7 +44,8 @@ func (c *Chats) setLease(ctx context.Context, chat string, l Lease) error {
 }
 
 // claim makes this device the holder of chat's lease, unless it is
-// already, and tells the peers.
+// already, and tells the peers. Only the device that holds the chat may,
+// or one whose link to the holder is down.
 func (c *Chats) claim(ctx context.Context, chat string) error {
 	return c.handTo(ctx, chat, c.config.Device())
 }
@@ -80,10 +83,22 @@ func (c *Chats) hearLease(ctx context.Context, chat string, theirs Lease) error 
 	return nil
 }
 
-// holder names the device that runs chat's turns, or "" when none has yet.
+// holder names the device that runs chat's turns: its lease's holder, or,
+// for a chat no device has held yet, the device that wrote its first event,
+// which every copy agrees on. It is "" for a chat with neither, which no
+// other device has heard of yet.
 func (c *Chats) holder(ctx context.Context, chat string) string {
-	l, _ := c.lease(ctx, chat)
-	return l.Holder
+	if l, _ := c.lease(ctx, chat); l.Holder != "" {
+		return l.Holder
+	}
+	var first []string
+	c.db.WithContext(ctx).Raw("SELECT json_extract(custom_metadata, '$.device') FROM events "+
+		"WHERE app_name = ? AND user_id = ? AND session_id = ? AND coalesce(json_extract(custom_metadata, '$.device'), '') != '' "+
+		"ORDER BY timestamp, id LIMIT 1", thinking.AppName, thinking.UserID, chat).Scan(&first)
+	if len(first) == 0 {
+		return ""
+	}
+	return first[0]
 }
 
 // heldElsewhere reports whether another device holds chat's lease.

@@ -10,8 +10,8 @@ import (
 
 // repair mends a database whose indexes lost rows, which let a second row
 // in under a key it already held: each table with such twins keeps the
-// newest of them, and the indexes are built again. It logs what it drops,
-// which the chats' sync brings back from the other devices.
+// newest of them, and the indexes are built again. It logs what it drops:
+// twins share their key, so the one kept stands for both.
 func repair(db *gorm.DB) error {
 	if checked(db) {
 		return nil

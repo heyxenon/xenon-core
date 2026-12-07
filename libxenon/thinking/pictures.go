@@ -100,16 +100,6 @@ func Pictures(e *session.Event) []string {
 	return hashes
 }
 
-// PicturesIn lists the hashes of the pictures text names, as a stored
-// event's content does.
-func PicturesIn(text string) []string {
-	var hashes []string
-	for _, note := range pictureNote.FindAllStringSubmatch(text, -1) {
-		hashes = append(hashes, note[1])
-	}
-	return hashes
-}
-
 // StillShown keeps the newest of a chat's pictures, as many as a request
 // may show: older ones never show again.
 func StillShown(hashes []string) []string {

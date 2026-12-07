@@ -56,7 +56,8 @@ the link closes ──► forget its state and what it runs ──► dial again
 | Message | Sent when | Instead of |
 |---|---|---|
 | `{"kind":"state","body":State}` | the link opens, and whenever this device's state changes | `GET` and `PUT /state` |
-| `{"kind":"chats","body":{"protocol","chats":[Summary]}}` | the link opens | `GET /chats`, and catching up every 2 minutes |
+| `{"kind":"copies","body":{"protocol","chats":[Summary]}}` | the link opens | `GET /chats`, and catching up every 2 minutes |
+| `{"kind":"chats","body":[]}` | the link opens, first | lets a device on an older xenon, which waits for it, start answering |
 | `{"kind":"chat","body":{"protocol","summary","status"}}` | a chat changes | `POST /chats/{chat}/news` |
 | `{"kind":"step","body":{"chat","parts"}}` | a reply is being written | `POST /chats/{chat}/step` |
 
@@ -73,6 +74,7 @@ What stays HTTP, because it asks and waits for an answer, or carries a lot:
 | Route | Why |
 |---|---|
 | `GET /chats/{chat}/events?writer=&after=`, `GET /chats/{chat}/pictures/{hash}` | a chat's entries and pictures can be large |
+| `GET /chats/{chat}/summary` | a device about to run a turn of the chat checks it isn't behind |
 | `POST /chats/pull` | a device leaving waits for each other device to copy its chats, or why not |
 | `POST /chats/{chat}/messages`, `POST /chats/{chat}/stop`, `DELETE /chats/{chat}/queue/{message}` | the device running the chat answers yes or why not; a message and its answer carry the chat's lease `{holder, epoch}` |
 | `POST /screen` | a WebRTC offer, answered by the device that shares |

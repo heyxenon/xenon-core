@@ -12,12 +12,18 @@ import (
 
 // Routes adds to routes what the other devices call on this one for the chats.
 func (c *Chats) Routes(routes *http.ServeMux) {
+	routes.HandleFunc("GET /chats/{chat}/summary", c.serveSummary)
 	routes.HandleFunc("GET /chats/{chat}/events", c.serveEvents)
 	routes.HandleFunc("GET /chats/{chat}/pictures/{hash}", c.servePicture)
 	routes.HandleFunc("POST /chats/{chat}/messages", c.serveMessage)
 	routes.HandleFunc("POST /chats/{chat}/stop", c.serveStop)
 	routes.HandleFunc("DELETE /chats/{chat}/queue/{message}", c.serveUnqueue)
 	routes.HandleFunc("POST /chats/pull", c.servePull)
+}
+
+func (c *Chats) serveSummary(w http.ResponseWriter, r *http.Request) {
+	s, err := c.summary(r.Context(), r.PathValue("chat"))
+	network.Reply(w, s, err)
 }
 
 func (c *Chats) serveEvents(w http.ResponseWriter, r *http.Request) {

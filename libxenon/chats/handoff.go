@@ -46,6 +46,10 @@ type Receipt struct {
 // deliver gets m to the device that holds its chat, so each chat has one
 // device answering it at a time.
 func (c *Chats) deliver(ctx context.Context, m Queued) error {
+	// Should the chat be handed here, it is busy until its message waits
+	// here and it is caught up, so the chat isn't handed on meanwhile.
+	c.arrive(m.Chat, 1)
+	defer c.arrive(m.Chat, -1)
 	runner, err := c.runnerOrQueue(ctx, m)
 	if err != nil || runner == "" {
 		return err
@@ -101,18 +105,56 @@ func (c *Chats) stillLinked(ctx context.Context, peer string) bool {
 	}
 }
 
-// takeOver takes on m's chat, which runner handed over: this device first
-// catches up with runner's copy, so its turn doesn't answer from a stale
-// one, and takes the lease it names this device in.
+// takeOver takes on m's chat, which runner handed over in the lease forward
+// took: m waits here while this device catches up with runner's copy, so
+// its turn doesn't answer from a stale one. Should it fail to, it gives the
+// chat back rather than hold it behind.
 func (c *Chats) takeOver(ctx context.Context, node *network.Node, runner string, receipt Receipt, m Queued) error {
-	couldntCatchUp := &words.Word{Key: "chat.couldnt_catch_up", Args: words.Args{"device": c.labelOf(runner)}}
-	if receipt.Summary == nil || receipt.Summary.Chat != m.Chat {
-		return couldntCatchUp
+	if err := c.waitHere(ctx, m); err != nil {
+		return err
 	}
-	if err := c.catchUp(ctx, node, runner, *receipt.Summary); err != nil {
-		return couldntCatchUp
+	if receipt.Summary != nil && receipt.Summary.Chat == m.Chat && c.catchUp(ctx, node, runner, *receipt.Summary) == nil {
+		return nil
 	}
-	return c.takeOn(ctx, m)
+	c.handing.Lock()
+	defer c.handing.Unlock()
+	c.unqueueHere(ctx, m.Chat, m.ID)
+	if err := c.handTo(ctx, m.Chat, runner); err != nil {
+		return err
+	}
+	return &words.Word{Key: "chat.couldnt_catch_up", Args: words.Args{"device": c.labelOf(runner)}}
+}
+
+// waitHere queues m here if this device holds its chat, or delivers it to
+// the device that took the chat on since.
+func (c *Chats) waitHere(ctx context.Context, m Queued) error {
+	c.handing.Lock()
+	held := c.holder(ctx, m.Chat) == c.config.Device()
+	var err error
+	if held {
+		err = c.queueSent(ctx, m)
+	}
+	c.handing.Unlock()
+	if held {
+		return err
+	}
+	return c.deliver(ctx, m)
+}
+
+// arrive counts a message on its way to chat, which may be handed here.
+func (c *Chats) arrive(chat string, by int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.arriving[chat] += by; c.arriving[chat] <= 0 {
+		delete(c.arriving, chat)
+		c.ring() // a turn of the chat may be waiting for this
+	}
+}
+
+func (c *Chats) arrivingAt(chat string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.arriving[chat] > 0
 }
 
 // runnerOrQueue queues m here if this device holds its chat, or no device
@@ -245,14 +287,15 @@ func (c *Chats) receive(ctx context.Context, from string, f Forwarded) (Receipt,
 	if err != nil {
 		return Receipt{}, err
 	}
-	if lease.Holder != "" && lease.Holder != c.config.Device() && lease.Holder != from {
-		return Receipt{Lease: lease}, nil
+	if h := c.holder(ctx, chat); h != "" && h != c.config.Device() && h != from {
+		return Receipt{Lease: Lease{Holder: h, Epoch: lease.Epoch}}, nil
 	}
 	busy, err := c.busyWith(ctx, chat)
 	if err != nil {
 		return Receipt{}, err
 	}
-	if busy || !f.CanRun {
+	// A message of this device's own may be on its way to the chat just handed here.
+	if busy || c.arrivingAt(chat) || !f.CanRun {
 		if err := c.queueSent(ctx, f.Message); err != nil {
 			return Receipt{}, err
 		}

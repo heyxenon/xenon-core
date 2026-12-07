@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"hash"
+	"log"
 	"maps"
 	"net/url"
 	"slices"
@@ -18,9 +19,9 @@ import (
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
-// protocol is the version of how the devices keep the chats in sync. A
-// device on an older one forked chats it couldn't merge, so its copies are
-// left alone, and it is told to update.
+// protocol is the version of how the devices keep the chats in sync. The
+// chats of a device on an older one, which split chats it couldn't merge,
+// stay apart from this device's until it updates.
 const protocol = 2
 
 // Copies is what a device tells of every chat it holds, as a link opens or
@@ -48,6 +49,14 @@ type Written struct {
 	Last   time.Time `json:"last"` // the latest one's time
 	Count  int       `json:"count"`
 	Digest string    `json:"digest"` // of their IDs, so two copies with as many events but not the same ones differ
+}
+
+// differs reports whether a peer's events of a writer, which w summarizes,
+// may hold some that this device's, which mine summarizes, lacks: they are
+// not the same ones, and the peer's are as many or more. A peer only behind
+// is left to catch up with this device instead.
+func (w Written) differs(mine Written) bool {
+	return w.Digest != mine.Digest && w.Count >= mine.Count
 }
 
 // summaries summarizes this device's copy of every chat, the deleted ones
@@ -127,7 +136,7 @@ func (c *Chats) summary(ctx context.Context, chat string) (Summary, error) {
 // does when theirs holds a later one, or not the same ones of a writer.
 func (s Summary) lacks(theirs Summary) bool {
 	for device, t := range theirs.Writers {
-		if m := s.Writers[device]; t.Last.After(m.Last) || t.Digest != m.Digest {
+		if m := s.Writers[device]; t.Last.After(m.Last) || t.differs(m) {
 			return true
 		}
 	}
@@ -186,7 +195,7 @@ func (c *Chats) takeChange(ctx context.Context, node *network.Node, peer string,
 	case mine.Deleted:
 		return nil
 	case theirs.Deleted:
-		if err := c.forget(ctx, theirs.Chat); err != nil {
+		if err := c.forgetLocked(ctx, theirs.Chat); err != nil {
 			return err
 		}
 		c.tellList(ctx)
@@ -211,9 +220,9 @@ func (c *Chats) takeChange(ctx context.Context, node *network.Node, peer string,
 
 // pull copies in the events of a chat that peer holds and this device's
 // copy, which mine summarizes, lacks: for each device that wrote it, those
-// after the latest this device holds, then all of them where the two copies
-// still hold different ones, as when one was lost to a damaged database. Copying in skips what
-// is held, so a pull can always be repeated.
+// after the latest this device holds, then all of them where the copies
+// still hold different ones, as when one was lost to a damaged database.
+// Copying in skips what is held, so a pull can always be repeated.
 func (c *Chats) pull(ctx context.Context, node *network.Node, peer string, mine, theirs Summary) error {
 	for device, t := range theirs.Writers {
 		if m := mine.Writers[device]; t.Last.After(m.Last) {
@@ -227,7 +236,7 @@ func (c *Chats) pull(ctx context.Context, node *network.Node, peer string, mine,
 		return err
 	}
 	for device, t := range theirs.Writers {
-		if t.Digest != now.Writers[device].Digest {
+		if t.differs(now.Writers[device]) {
 			if err := c.pullWritten(ctx, node, peer, theirs, device, time.Time{}); err != nil {
 				return err
 			}
@@ -299,7 +308,7 @@ func (c *Chats) add(ctx context.Context, node *network.Node, peer, chat string, 
 	}
 	slices.SortFunc(events, func(a, b *session.Event) int { return a.Timestamp.Compare(b.Timestamp) })
 	entries, err := c.copyIn(ctx, chat, events)
-	if events[0].Timestamp.Before(latest) {
+	if dropped, _ := c.dropForkCopies(ctx, chat); dropped || events[0].Timestamp.Before(latest) {
 		if all, err := c.History(ctx, chat); err == nil {
 			c.config.Tell("history", historyNews{Chat: chat, Entries: all, Whole: true})
 		}
@@ -312,6 +321,53 @@ func (c *Chats) add(ctx context.Context, node *network.Node, peer, chat string, 
 	}
 	c.fetchPictures(ctx, node, peer, chat)
 	return c.unqueueAnswered(ctx, chat)
+}
+
+// dropForkCopies drops from chat the copies an older xenon made of events
+// when it split the chat, under IDs made from the chat's and each event's,
+// of the events it holds again now, by the union: the model would see each
+// tool call twice. A copy of a copy goes too. It reports whether it dropped
+// any.
+func (c *Chats) dropForkCopies(ctx context.Context, chat string) (bool, error) {
+	var ids []string
+	err := c.db.WithContext(ctx).Raw("SELECT id FROM events WHERE app_name = ? AND user_id = ? AND session_id = ?",
+		thinking.AppName, thinking.UserID, chat).Scan(&ids).Error
+	if err != nil {
+		return false, err
+	}
+	held := map[string]bool{}
+	for _, id := range ids {
+		held[id] = true
+	}
+	var copies []string
+	for _, id := range ids {
+		if copied := thinking.DerivedID(chat + "/" + id); held[copied] {
+			copies = append(copies, copied)
+		}
+	}
+	if len(copies) == 0 {
+		return false, nil
+	}
+	log.Printf("chats: %s held %d copies of its own events, which go", chat, len(copies))
+	err = c.db.WithContext(ctx).Exec("DELETE FROM events WHERE app_name = ? AND user_id = ? AND session_id = ? AND id IN ?",
+		thinking.AppName, thinking.UserID, chat, copies).Error
+	return err == nil, err
+}
+
+// dropAllForkCopies drops the fork copies of every chat, once, as the
+// database is brought up to date: later ones come only by the union, which
+// add drops.
+func (c *Chats) dropAllForkCopies(ctx context.Context) error {
+	var chats []string
+	if err := c.db.WithContext(ctx).Raw("SELECT DISTINCT session_id FROM events").Scan(&chats).Error; err != nil {
+		return err
+	}
+	for _, chat := range chats {
+		if _, err := c.dropForkCopies(ctx, chat); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // unqueueAnswered takes off chat's queue the messages it holds, as a turn
@@ -331,6 +387,9 @@ func (c *Chats) unqueueAnswered(ctx context.Context, chat string) error {
 // copyIn stores events, copied from a peer as they are, in chat, and
 // returns what the app shows of them.
 func (c *Chats) copyIn(ctx context.Context, chat string, events []*session.Event) ([]Entry, error) {
+	if gone, err := c.deleted(ctx, chat); err != nil || gone {
+		return nil, err
+	}
 	held, err := c.open(ctx, chat)
 	if err != nil {
 		return nil, err
@@ -344,7 +403,11 @@ func (c *Chats) copyIn(ctx context.Context, chat string, events []*session.Event
 			entries = append(entries, entry)
 		}
 	}
-	return entries, nil
+	// ADK dates the chat by the event stored last, which may be older than others.
+	err = c.db.WithContext(ctx).Exec("UPDATE sessions SET update_time = (SELECT max(timestamp) FROM events "+
+		"WHERE app_name = ? AND user_id = ? AND session_id = ?) WHERE app_name = ? AND user_id = ? AND id = ?",
+		thinking.AppName, thinking.UserID, chat, thinking.AppName, thinking.UserID, chat).Error
+	return entries, err
 }
 
 // open gets chat to add events to, starting it if this device has none of

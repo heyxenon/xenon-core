@@ -14,6 +14,13 @@ A message goes to the holder:
 - **The holder is an iPhone whose xenon iOS paused:** its Bluetooth keyboard
   wakes it first (`Config.Wake`, see control's README).
 
+A chat no device has held yet counts as held by the device that wrote its
+first event, which every copy agrees on, so only one device takes its lease
+on. A device handed a chat holds it while it catches up with the other's
+copy, queueing what comes meanwhile; should it fail to catch up, it hands
+the chat back. Before each turn, a device catches its copy up with each
+peer it is linked to, and runs the turn only if the lease is still its own.
+
 Each change of holder counts up the lease's epoch. A device that hears of a
 newer lease naming another device stops the turn it runs of that chat (its
 open tool calls are answered as interrupted), and hands the chat's messages
@@ -59,10 +66,10 @@ comes with the apps' design PR.
 | `model` | `Who` | `{}`; see Who answers |
 | `sources` | `{}` | `[Source]`: the model this device answers with, if any, for the Model page |
 
-`message` is the message's ID. The apps make one, a UUID, as a message is
-composed, and keep it through edits and failed sends until it is sent:
-sending it again then never gets it answered twice, even for a new chat,
-which is named after its first message. Without one, Go makes one.
+`message` is the message's ID. The apps make one, a UUID, for each chat's
+draft, and a new one whenever its text changes: sending the same text to
+the same chat again after a failed send then never gets it answered twice,
+and an edited message is answered as written. Without one, Go makes one.
 
 `send` can take up to a minute while it reaches the device that runs the
 chat, so call it off the UI thread. Two of its errors need more than

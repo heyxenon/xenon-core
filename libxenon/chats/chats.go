@@ -52,8 +52,9 @@ type Chats struct {
 	queued    chan struct{}   // rung when a message is queued; holds one ring
 	ready     chan struct{}   // closed once Run may start answering
 	readyOnce sync.Once
-	chatLocks sync.Map   // each chat's lock, held while it is caught up with a peer
-	handing   sync.Mutex // held while this device settles who runs a chat's next turn
+	chatLocks sync.Map       // each chat's lock, held while it is caught up with a peer
+	handing   sync.Mutex     // held while this device settles who runs a chat's next turn
+	arriving  map[string]int // by chat, the messages on their way, which deliver sends
 
 	mu        sync.Mutex
 	running   *turn                         // the turn this device runs, or nil
@@ -109,6 +110,7 @@ func Open(c Config) (*Chats, error) {
 		lastTurns: map[string]turnNews{},
 		later:     map[string]map[string]Summary{},
 		outdated:  map[string]bool{},
+		arriving:  map[string]int{},
 	}
 	if err := chats.migrate(); err != nil {
 		chats.Close()
@@ -130,7 +132,15 @@ func (c *Chats) migrate() error {
 		return err
 	}
 	c.events = events
-	return c.db.AutoMigrate(&chatRow{}, &Queued{})
+	// A database from before leases may hold copies an older xenon made.
+	forked := !c.db.Migrator().HasColumn(&chatRow{}, "holder")
+	if err := c.db.AutoMigrate(&chatRow{}, &Queued{}); err != nil {
+		return err
+	}
+	if forked {
+		return c.dropAllForkCopies(context.Background())
+	}
+	return nil
 }
 
 // Close closes chats.db.
@@ -215,22 +225,47 @@ func (c *Chats) Delete(ctx context.Context, chat string) error {
 	return nil
 }
 
-// forget deletes chat's events and queue on this device, once its turn
-// has stopped, and keeps that it was deleted.
+// forget keeps that chat was deleted, then deletes its events and queue on
+// this device once its turn has stopped. Marked first, the chat takes in
+// nothing a peer copies after; under its lock, nothing copied in meanwhile
+// is left behind.
 func (c *Chats) forget(ctx context.Context, chat string) error {
+	if err := c.markDeleted(ctx, chat); err != nil {
+		return err
+	}
+	lock := c.chatLock(chat)
+	lock.Lock()
+	defer lock.Unlock()
+	return c.dropChat(ctx, chat)
+}
+
+// forgetLocked is forget for a caller that holds the chat's lock.
+func (c *Chats) forgetLocked(ctx context.Context, chat string) error {
+	if err := c.markDeleted(ctx, chat); err != nil {
+		return err
+	}
+	return c.dropChat(ctx, chat)
+}
+
+// markDeleted keeps that chat was deleted, then stops its turn here.
+func (c *Chats) markDeleted(ctx context.Context, chat string) error {
+	deleted := chatRow{ID: chat, Deleted: true}
+	keep := clause.OnConflict{DoUpdates: clause.AssignmentColumns([]string{"deleted"})}
+	if err := c.db.WithContext(ctx).Clauses(keep).Create(&deleted).Error; err != nil {
+		return err
+	}
 	stopping, cancel := context.WithTimeout(ctx, turnEndWait)
 	c.stopAndWait(stopping, chat)
 	cancel()
+	return nil
+}
+
+// dropChat deletes chat's queue and events on this device.
+func (c *Chats) dropChat(ctx context.Context, chat string) error {
 	if err := c.db.WithContext(ctx).Delete(&Queued{}, "chat = ?", chat).Error; err != nil {
 		return err
 	}
-	err := c.events.Delete(ctx, &session.DeleteRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat})
-	if err != nil {
-		return err
-	}
-	deleted := chatRow{ID: chat, Deleted: true}
-	keep := clause.OnConflict{DoUpdates: clause.AssignmentColumns([]string{"deleted"})}
-	return c.db.WithContext(ctx).Clauses(keep).Create(&deleted).Error
+	return c.events.Delete(ctx, &session.DeleteRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat})
 }
 
 func (c *Chats) deleted(ctx context.Context, chat string) (bool, error) {

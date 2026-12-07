@@ -570,7 +570,6 @@
     "tools": "{count, plural, one {Used # tool} other {Used # tools}}",
     "unqueue": "Don't send “{message}”",
     "unqueue_failed": "Couldn't stop it being sent: {why}",
-    "update_xenon": "Another device has a newer xenon. Update xenon here to keep your chats in step.",
     "waiting": "Waiting",
     "waiting_from": "Waiting · from {device}",
     "went_wrong": "Something went wrong. Try again.",

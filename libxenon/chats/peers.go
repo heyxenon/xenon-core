@@ -3,6 +3,7 @@ package chats
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"sync"
 	"time"
@@ -41,7 +42,8 @@ func (c *Chats) Join(ctx context.Context, node *network.Node) {
 	}
 	time.AfterFunc(catchUpWait, c.Ready) // in case a peer never links
 
-	node.Handle("chats", heard(ctx, c.catchUpWith))
+	node.Handle("copies", heard(ctx, c.catchUpWith))
+	node.Handle("chats", heard(ctx, c.catchUpTheOldWay))
 	node.Handle("chat", heard(ctx, c.hear))
 	node.Handle("step", heard(ctx, func(_ context.Context, _ string, s step) { c.config.Tell("step", s) }))
 	node.OnLink(c.linked, c.unlinked)
@@ -64,8 +66,11 @@ func heard[T any](ctx context.Context, handle func(ctx context.Context, from str
 // linked sends a peer whose link just opened this device's copy of every
 // chat, to catch up with.
 func (c *Chats) linked(peer string) {
+	// A device on an older xenon waits for a bare list to start answering;
+	// an empty one leaves its chats alone.
+	c.joined().Send(peer, "chats", []Summary{})
 	if all, err := c.summaries(context.Background()); err == nil {
-		c.joined().Send(peer, "chats", Copies{Protocol: protocol, Chats: all})
+		c.joined().Send(peer, "copies", Copies{Protocol: protocol, Chats: all})
 	}
 }
 
@@ -76,15 +81,22 @@ func (c *Chats) unlinked(peer string) {
 	c.caughtUpWith(peer)
 }
 
-// catchUpWith catches up with the copies a peer sent as their link opened,
-// unless it syncs them the old way, which sent a bare list.
-func (c *Chats) catchUpWith(ctx context.Context, peer string, body json.RawMessage) {
-	var theirs Copies
-	json.Unmarshal(body, &theirs)
+// catchUpWith catches up with the copies a peer sent as their link opened.
+func (c *Chats) catchUpWith(ctx context.Context, peer string, theirs Copies) {
 	if !c.outdatedPeer(peer, theirs.Protocol) {
 		c.catchUpAll(ctx, c.joined(), peer, theirs.Chats)
 	}
 	c.caughtUpWith(peer)
+}
+
+// catchUpTheOldWay hears the bare list a device on an older xenon sends as
+// their link opens, which is all it sends, and leaves its chats apart. A
+// device on this xenon sends an empty one first, for those.
+func (c *Chats) catchUpTheOldWay(_ context.Context, peer string, theirs []Summary) {
+	if len(theirs) > 0 {
+		c.outdatedPeer(peer, 0)
+		c.caughtUpWith(peer)
+	}
 }
 
 // outdatedPeer reports whether peer, which tells of the chats in the
@@ -155,7 +167,8 @@ func (c *Chats) nothingWaits(ctx context.Context) error {
 var (
 	errLeaving   error = &words.Word{Key: "chat.device_leaving"}
 	errAnswering error = &words.Word{Key: "leave.busy"}
-	errUpdate    error = &words.Word{Key: "chat.update_xenon"}
+	// For a device on an older xenon, which has no word for it, so plain.
+	errUpdate = errors.New("update xenon to use this device's chats")
 )
 
 // handOver has each peer online catch up with this device, after stopping
