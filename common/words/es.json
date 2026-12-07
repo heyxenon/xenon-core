@@ -240,7 +240,6 @@
         "turn_on_read_windows": "Activar Leer lo que hay en cada ventana"
     },
     "plugins": {
-        "away": "{device} no está conectado",
         "change": "Cambiar",
         "change_ask": "Cambiar {title}: ",
         "draft_gone": "Esa respuesta esperó demasiado, o xenon se reinició, así que no se envió.",
