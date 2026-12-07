@@ -305,13 +305,18 @@ func (c Config) guard(ctx agent.Context, t tool.Tool, args map[string]any) (map[
 	if c.Guard == nil {
 		return nil, nil
 	}
-	return c.Guard(ctx, latestSaid(ctx.Session()), t.Name(), args)
+	// A tool's context has no Session(), so read the chat from the store.
+	got, err := c.Chats.Get(ctx, &session.GetRequest{AppName: AppName, UserID: UserID, SessionID: ctx.SessionID()})
+	if err != nil {
+		return nil, err
+	}
+	return c.Guard(ctx, latestSaid(slices.Collect(got.Session.Events().All())), t.Name(), args)
 }
 
 // latestSaid is the text of the messages the chat got last.
-func latestSaid(s session.Session) string {
+func latestSaid(events []*session.Event) string {
 	var said []string
-	for _, e := range slices.Backward(slices.Collect(s.Events().All())) {
+	for _, e := range slices.Backward(events) {
 		for _, m := range Said(e) {
 			said = append(said, m.Text)
 		}
