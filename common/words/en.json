@@ -312,7 +312,6 @@
     "version": "Version {version}"
   },
   "plugins": {
-    "away": "{device} is away",
     "change": "Change",
     "change_ask": "Change {title}: ",
     "draft_gone": "That reply waited too long, or xenon restarted, so it wasn't sent.",
