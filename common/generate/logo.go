@@ -81,7 +81,7 @@ func (g generated) addLogo(root string) error {
 		res + "drawable/ic_launcher_foreground.xml": launcher{colored, true},
 		res + "drawable/ic_launcher_monochrome.xml": launcher{mono, true},
 		res + "drawable/ic_notification.xml":        launcher{mono, false},
-		res + "mipmap-anydpi/ic_launcher.xml":       nil,
+		res + "mipmap-anydpi-v26/ic_launcher.xml":   nil,
 	} {
 		name := "launcher.xml"
 		if data == nil {
@@ -90,6 +90,10 @@ func (g generated) addLogo(root string) error {
 		if err := g.render(path, name, data); err != nil {
 			return err
 		}
+	}
+	// Android 7.1 (Fire TV) has no adaptive icons, so it takes a plain PNG.
+	if g[res+"mipmap-xxxhdpi/ic_launcher.png"], err = encodePNG(icon, 192); err != nil {
+		return err
 	}
 	// The launcher's background is the icon's own, so the two always match.
 	r, gr, b, _ := icon.At(0, 0).RGBA()
