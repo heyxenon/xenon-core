@@ -10,11 +10,12 @@ import (
 	"net"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"tailscale.com/util/limiter"
+
+	"github.com/heyxenon/xenon/libxenon/internal/asker"
 )
 
 const (
@@ -59,7 +60,7 @@ func (s *server) Routes(routes *http.ServeMux) {
 // {"target":"heyxenon.store:443"}, and answers the stream's ID and the
 // address reached: {"id":"…","remote":"23.164.52.36:443"}.
 func (s *server) serveOpen(w http.ResponseWriter, r *http.Request) {
-	owner := askerOf(r)
+	owner := asker.Of(r)
 	if !s.opens.Allow(owner) {
 		http.Error(w, "Too many streams opened. Try again later.", http.StatusTooManyRequests)
 		return
@@ -222,16 +223,4 @@ func (s *server) dropIdle() {
 	if len(idle) > 0 {
 		log.Printf("closed %d idle streams", len(idle))
 	}
-}
-
-// askerOf is the address of whoever asked: the web server in front adds it
-// last to X-Forwarded-For, as everyone comes in through it.
-func askerOf(r *http.Request) string {
-	forwarded := r.Header.Values("X-Forwarded-For")
-	if len(forwarded) == 0 {
-		host, _, _ := net.SplitHostPort(r.RemoteAddr)
-		return host
-	}
-	last := forwarded[len(forwarded)-1]
-	return strings.TrimSpace(last[strings.LastIndex(last, ",")+1:])
 }

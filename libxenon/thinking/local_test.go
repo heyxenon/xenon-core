@@ -43,10 +43,10 @@ func TestLocalCapsTheReplyAndSaysWhenGone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reply, err := answer(t, a, Message{"m1", "hi"}); err != nil || reply != "hi" {
+	if reply, err := answer(t, a, Message{ID: "m1", Text: "hi"}); err != nil || reply != "hi" {
 		t.Fatalf("got %q, %v; want %q", reply, err, "hi")
 	}
-	_, err = answer(t, a, Message{"m2", "again"})
+	_, err = answer(t, a, Message{ID: "m2", Text: "again"})
 	var said *words.Word
 	if !errors.As(err, &said) || said.Key != "chat.model_gone" {
 		t.Fatalf("a dropped turn ended with %v, want chat.model_gone", err)

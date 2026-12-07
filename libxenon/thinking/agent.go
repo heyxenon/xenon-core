@@ -39,8 +39,6 @@ var (
 	personaSmall string // for local models
 )
 
-var errIdle = &words.Word{Key: "chat.model_silent"}
-
 // ErrStopped is the cause to cancel a turn's context with when a person
 // stops it: unlike any other cause, it keeps the reply's text so far as a
 // stopped reply, and Answer returns it, wrapped if that text wasn't kept.
@@ -148,6 +146,7 @@ func (a *Agent) Warm(ctx context.Context) error {
 type Message struct {
 	ID   string
 	Text string
+	On   string // the device the person wrote it on, when another device answers it
 }
 
 // messageIDKey names a message's ID in the metadata of the part that holds
@@ -161,9 +160,6 @@ const messageIDKey = "messageID"
 func (a *Agent) Answer(ctx context.Context, chat string, messages []Message, onParts func([]*genai.Part)) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	timeout := time.Duration(a.config.SilenceSeconds) * time.Second
-	idle := time.AfterFunc(timeout, func() { cancel(errIdle) })
-	defer idle.Stop()
 
 	events, err := a.events(ctx, chat)
 	if err != nil {
@@ -182,7 +178,6 @@ func (a *Agent) Answer(ctx context.Context, chat string, messages []Message, onP
 	var writing strings.Builder // the text of the reply being written, until it is stored
 	invocation := ""
 	for e, err := range a.runner.Run(ctx, UserID, chat, said, run) {
-		idle.Reset(timeout)
 		if ctx.Err() != nil {
 			break
 		}
@@ -190,7 +185,7 @@ func (a *Agent) Answer(ctx context.Context, chat string, messages []Message, onP
 			return err
 		}
 		if failed(e) {
-			return errors.New(strings.TrimSpace(e.ErrorCode + " " + e.ErrorMessage))
+			return &words.Word{Key: "chat.failed", Args: words.Args{"why": strings.TrimSpace(e.ErrorCode + " " + e.ErrorMessage)}}
 		}
 		if e.Author != AppName || e.Content == nil {
 			continue
@@ -311,18 +306,18 @@ func (c Config) guard(ctx agent.Context, t tool.Tool, args map[string]any) (map[
 	if c.Guard == nil {
 		return nil, nil
 	}
-	// A tool's context has no session, so read the chat from the store.
+	// A tool's context has no Session(), so read the chat from the store.
 	got, err := c.Chats.Get(ctx, &session.GetRequest{AppName: AppName, UserID: UserID, SessionID: ctx.SessionID()})
 	if err != nil {
 		return nil, err
 	}
-	return c.Guard(ctx, latestSaid(got.Session), t.Name(), args)
+	return c.Guard(ctx, latestSaid(slices.Collect(got.Session.Events().All())), t.Name(), args)
 }
 
 // latestSaid is the text of the messages the chat got last.
-func latestSaid(s session.Session) string {
+func latestSaid(events []*session.Event) string {
 	var said []string
-	for _, e := range slices.Backward(slices.Collect(s.Events().All())) {
+	for _, e := range slices.Backward(events) {
 		for _, m := range Said(e) {
 			said = append(said, m.Text)
 		}
@@ -337,7 +332,11 @@ func latestSaid(s session.Session) string {
 // each message in a part of its own that carries the message's ID.
 func Content(now time.Time, messages []Message) *genai.Content {
 	// Timestamp the turn, not the system prompt, so the prompt stays cacheable.
-	parts := []*genai.Part{genai.NewPartFromText(stamp(now))}
+	on := ""
+	if len(messages) > 0 {
+		on = messages[len(messages)-1].On
+	}
+	parts := []*genai.Part{genai.NewPartFromText(stamp(now, on))}
 	for _, m := range messages {
 		parts = append(parts, &genai.Part{Text: m.Text, PartMetadata: map[string]any{messageIDKey: m.ID}})
 	}
@@ -392,8 +391,13 @@ func failed(e *session.Event) bool {
 	return e.ErrorCode != "" || e.ErrorMessage != ""
 }
 
-// stamp is the person's time as a context note, which reads as xenon's
-// rather than as words of theirs to answer or repeat.
-func stamp(now time.Time) string {
-	return "<context>The person's local time is " + now.Format("Monday 2 January 2006, 15:04 MST") + ".</context>"
+// stamp is the person's time, and the device they write on when it isn't
+// this one, as a context note, which reads as xenon's rather than as words
+// of theirs to answer or repeat.
+func stamp(now time.Time, on string) string {
+	note := "The person's local time is " + now.Format("Monday 2 January 2006, 15:04 MST") + "."
+	if on != "" {
+		note += " They are writing on " + on + ", not this device: act on " + on + " through use_device unless they name another device."
+	}
+	return "<context>" + note + "</context>"
 }

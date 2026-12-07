@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"net/url"
 	"slices"
 
 	"google.golang.org/adk/v2/session"
@@ -144,6 +145,9 @@ func (c *Chats) runTurn(t *turn, messages []Queued) error {
 	said := make([]thinking.Message, len(messages))
 	for i, m := range messages {
 		said[i] = thinking.Message{ID: m.ID, Text: m.Text}
+		if m.From != c.config.Device() {
+			said[i].On = m.From
+		}
 	}
 	onParts := func(parts []*genai.Part) {
 		// What only the model needs, such as thought signatures, stays out,
@@ -197,7 +201,7 @@ func (c *Chats) Stop(ctx context.Context, chat string) error {
 	if peer == "" {
 		return nil // no turn of it runs
 	}
-	return c.joined().Call(ctx, peer, "POST", "/chats/"+chat+"/stop", nil, nil)
+	return c.joined().Call(ctx, peer, "POST", "/chats/"+url.PathEscape(chat)+"/stop", nil, nil)
 }
 
 // stopHere stops chat's turn if this device runs it, and reports whether it

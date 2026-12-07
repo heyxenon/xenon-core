@@ -2,12 +2,12 @@ package control
 
 import (
 	"context"
-	"errors"
 
+	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/network"
 )
 
-var errBusy = errors.New("Another device is pressing here now.")
+var errBusy = &words.Word{Key: "control.other_pressing"}
 
 // StopControl ends the control of the device pressing here now, as the
 // person on this device asks.

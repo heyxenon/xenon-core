@@ -122,7 +122,7 @@ type everywhere struct {
 type devicePlugins struct {
 	Device  string           `json:"device"`
 	Online  bool             `json:"online"`
-	Plugins []plugins.Plugin `json:"plugins"`           // none while it is away
+	Plugins []plugins.Plugin `json:"plugins"`           // none when it could not be listed
 	Problem string           `json:"problem,omitempty"` // a Word, as JSON
 }
 
@@ -144,15 +144,13 @@ func (x *Xenon) everywhere(ctx context.Context) (everywhere, error) {
 		all.Problem = (&words.Word{Key: "plugins.others_unknown"}).Error()
 		return all, nil
 	}
-	listed := make([]devicePlugins, len(peers))
-	for i, peer := range peers {
-		listed[i] = devicePlugins{Device: peer.Name, Online: peer.Online, Plugins: []plugins.Plugin{}}
-	}
-	network.AskEach(ctx, len(listed), func(ctx context.Context, i int) {
-		if listed[i].Online {
-			listed[i].list(ctx, node)
+	var listed []devicePlugins // a device that is away has no plugins to list, so it has no group
+	for _, peer := range peers {
+		if peer.Online {
+			listed = append(listed, devicePlugins{Device: peer.Name, Online: true, Plugins: []plugins.Plugin{}})
 		}
-	})
+	}
+	network.AskEach(ctx, len(listed), func(ctx context.Context, i int) { listed[i].list(ctx, node) })
 	all.Devices = append(all.Devices, listed...)
 	return all, nil
 }

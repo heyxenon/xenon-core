@@ -7,6 +7,8 @@ import (
 
 	"github.com/tailscale/hujson"
 
+	"github.com/heyxenon/xenon/libxenon/internal/update"
+	"github.com/heyxenon/xenon/libxenon/internal/usage"
 	"github.com/heyxenon/xenon/libxenon/network"
 	"github.com/heyxenon/xenon/libxenon/providers"
 	"github.com/heyxenon/xenon/libxenon/thinking"
@@ -19,6 +21,8 @@ type Config struct {
 	Thinking thinking.Config    `json:"thinking"`
 	Voice    voice.Config       `json:"voice"`
 	Accounts []providers.Config `json:"accounts"`
+	Update   update.Config      `json:"update"`
+	Usage    usage.Config       `json:"usage"`
 }
 
 //go:embed xenon.jsonc

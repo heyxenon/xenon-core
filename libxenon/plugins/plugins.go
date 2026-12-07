@@ -56,6 +56,7 @@ type Plugin struct {
 	OnSince time.Time `json:"onSince,omitzero"` // when it was last turned on
 	Ran     time.Time `json:"ran,omitzero"`
 	Problem string    `json:"problem,omitempty"` // why its last run failed
+	Next    time.Time `json:"next,omitzero"`     // when its next schedule comes while it is on; only in List, never kept
 }
 
 // Plugins are the plugins kept in Dir.
@@ -106,6 +107,9 @@ func (p *Plugins) List() ([]Plugin, error) {
 		plugin, err := read(file)
 		if err != nil {
 			return nil, err
+		}
+		if plugin.On {
+			plugin.Next = plugin.nextTick(time.Now().In(p.Zone))
 		}
 		list = append(list, plugin)
 	}

@@ -7,7 +7,8 @@
 # -checklinkname=0 there (anet README, "Go 1.23.0 or later").
 set -e
 cd "$(dirname "$0")"
-ldflags="-s -w"
+# USAGE_SECRET is the anonymous usage counts' API secret; without it they are never sent.
+ldflags="-s -w -X github.com/heyxenon/xenon/libxenon/internal/usage.secret=$USAGE_SECRET"
 tags=ts_omit_peerapiserver
 case "$1" in
 android)
@@ -40,7 +41,11 @@ desktop)
 		cp "$(../hearing/build.sh windows-x64)"/* ../../desktop/libs/
 	else
 		go build -tags=$tags -ldflags="$ldflags" -o ../../desktop/libs/xenon-stdio ./cmd/xenon-stdio
-		lib=$(../llama/build.sh linux-x64)
+		# GOARCH=arm64 builds for an arm64 computer from any machine.
+		case $(go env GOARCH) in
+		arm64) lib=$(../llama/build.sh linux-arm64) ;;
+		*) lib=$(../llama/build.sh linux-x64) ;;
+		esac
 		cp "$lib"/llama-server "$lib"/*.so ../../desktop/libs/
 		cp "$(../hearing/build.sh linux-x64)"/* ../../desktop/libs/
 	fi

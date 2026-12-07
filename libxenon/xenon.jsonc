@@ -22,6 +22,11 @@
     "silenceSeconds": 180, // a running turn may hear nothing for this long
     "essentialWindow": 8192, // a window this small gets only the essential tools
     "standardWindow": 32768, // and one up to this, only the standard tools
+    // The servers the Model page offers to fill in.
+    "endpointPresets": [
+      {"name": "Ollama", "url": "http://localhost:11434/v1", "protocol": "openai"},
+      {"name": "LM Studio", "url": "http://localhost:1234/v1", "protocol": "openai"},
+    ],
     // The models offered to run on the device: a GGUF on Hugging Face, its name,
     // the bytes it downloads, and the word for what it's good for.
     "localModels": [
@@ -146,6 +151,12 @@
     },
   },
 
+  // Where newer builds are listed, and the key they are signed with.
+  "update": {
+    "manifestUrl": "https://heyxenon.com/files/latest.json",
+    "publicKey": "8EHDWCTxX9nDFo8mreAirZA7c/5iIhDEEGrx5oJqc4Y=",
+  },
+
   // Accounts the person signs in to with their own subscription (providers/README.md).
   "accounts": [
     {
@@ -180,4 +191,10 @@
       },
     },
   ],
+
+  // Where the usage counts go, while the person shares them (internal/usage).
+  "usage": {
+    "url": "https://www.google-analytics.com/mp/collect",
+    "measurementId": "G-6TBCVNFGMY",
+  },
 }

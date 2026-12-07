@@ -64,7 +64,7 @@ func TestModelSeesToolPictures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := answer(t, a, Message{"m1", "what's on the screen?"}); err != nil {
+	if _, err := answer(t, a, Message{ID: "m1", Text: "what's on the screen?"}); err != nil {
 		t.Fatal(err)
 	}
 

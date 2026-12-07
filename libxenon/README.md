@@ -10,6 +10,7 @@ The Go library behind every xenon app. It joins the device to the network, keeps
 | `thinking/` | the model, cloud or local ([README](thinking/README.md)) |
 | `providers/` | signing in with a subscription instead of a key ([README](providers/README.md)) |
 | `tools/` | the tools the model calls, and the ones a device serves to the others ([README](tools/README.md)) |
+| `permissions/` | asking the person for what the OS hasn't allowed xenon yet, when a tool needs it |
 | `control/` | one device pressing on another ([README](control/README.md)) |
 | `screen/` | watching and sharing screens ([README](screen/README.md)) |
 | `plugins/` | small programs the model writes, set off by a time, a notice, a place and more ([README](plugins/README.md)) |

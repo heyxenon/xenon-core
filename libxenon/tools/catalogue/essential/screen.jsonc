@@ -3,5 +3,5 @@
   "descriptions": {
     "macos": "Read the window in front: a picture, its app, then one line per element with its ref, kind, text and actions.",
   },
-  "platforms": ["android", "macos", "windows", "linux"],
+  "platforms": ["android", "androidtv", "macos", "windows", "linux"],
 }
