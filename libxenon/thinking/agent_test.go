@@ -402,3 +402,48 @@ func TestWarmSendsWhatAQuestionStartsWith(t *testing.T) {
 		t.Fatalf("%d chats kept, %v; want only the one asked in", len(chats.Sessions), err)
 	}
 }
+
+// The model's calls in one response finish in the order it gave them, though
+// the first is the slowest.
+func TestCallsRunInTheModelsOrder(t *testing.T) {
+	var done []int
+	server := mcp.NewServer(&mcp.Implementation{Name: "pc"}, nil)
+	mcp.AddTool(server, &mcp.Tool{Name: "tap"}, func(_ context.Context, _ *mcp.CallToolRequest, in struct{ N int }) (*mcp.CallToolResult, any, error) {
+		time.Sleep(time.Duration(8-in.N) * 5 * time.Millisecond)
+		done = append(done, in.N)
+		return nil, nil, nil
+	})
+	c := testConfig()
+	c.Tools = served{server}
+	a, err := newAgent(c, &tapper{}, nil, 100000, persona)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := answer(t, a, Message{ID: "m1", Text: "draw a house"}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []int{0, 1, 2, 3, 4, 5, 6, 7}; !slices.Equal(done, want) {
+		t.Errorf("taps finished in %v; want %v", done, want)
+	}
+}
+
+// tapper calls tap eight times in one response, then answers.
+type tapper struct{ calls int }
+
+func (t *tapper) Name() string { return "tapper" }
+
+func (t *tapper) GenerateContent(context.Context, *model.LLMRequest, bool) iter.Seq2[*model.LLMResponse, error] {
+	t.calls++
+	if t.calls > 1 {
+		return func(yield func(*model.LLMResponse, error) bool) {
+			yield(&model.LLMResponse{Content: genai.NewContentFromText("Done.", genai.RoleModel), TurnComplete: true}, nil)
+		}
+	}
+	taps := &genai.Content{Role: genai.RoleModel}
+	for n := range 8 {
+		taps.Parts = append(taps.Parts, &genai.Part{FunctionCall: &genai.FunctionCall{ID: fmt.Sprint("tap", n), Name: "tap", Args: map[string]any{"N": n}}})
+	}
+	return func(yield func(*model.LLMResponse, error) bool) {
+		yield(&model.LLMResponse{Content: taps, TurnComplete: true}, nil)
+	}
+}

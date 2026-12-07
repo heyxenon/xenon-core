@@ -14,6 +14,7 @@ import (
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
 	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/platform"
 	"google.golang.org/adk/v2/plugin"
 	"google.golang.org/adk/v2/runner"
 	"google.golang.org/adk/v2/session"
@@ -160,6 +161,8 @@ const messageIDKey = "messageID"
 func (a *Agent) Answer(ctx context.Context, chat string, messages []Message, onParts func([]*genai.Part)) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
+	// Taps and strokes on a device must land in the order the model gave them.
+	ctx = platform.WithTaskRunner(ctx, inOrder)
 
 	events, err := a.events(ctx, chat)
 	if err != nil {
@@ -209,6 +212,13 @@ func (a *Agent) Answer(ctx context.Context, chat string, messages []Message, onP
 		return a.stopped(context.WithoutCancel(ctx), chat, invocation, writing.String())
 	}
 	return context.Cause(ctx) // nil unless cancelled
+}
+
+// inOrder runs a response's tool calls one after another.
+func inOrder(ctx context.Context, tasks []func(context.Context)) {
+	for _, task := range tasks {
+		task(ctx)
+	}
 }
 
 // stopped ends a turn a person stopped, which was writing text: it returns
