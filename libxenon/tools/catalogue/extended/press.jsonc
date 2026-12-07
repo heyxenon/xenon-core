@@ -16,5 +16,6 @@
     "required": ["keys"],
     "additionalProperties": false,
   },
+  "acts": true,
   "platforms": ["androidtv"],
 }

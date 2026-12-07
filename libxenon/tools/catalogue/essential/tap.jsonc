@@ -1,7 +1,7 @@
 {
-  "description": "Tap an element by its ref or label from the latest screen; returns the new screen.",
+  "description": "Tap an element by its ref or label from the latest screen; returns what it did, whether the screen changed, and the screen with a picture.",
   "descriptions": {
-    "macos": "Tap an element by its ref or label from the latest screen, or click its centre; returns the new screen.",
+    "macos": "Tap an element by its ref or label from the latest screen, or click its centre; returns what it did, whether the screen changed, and the screen with a picture.",
   },
   "inputSchema": {
     "type": "object",
@@ -11,5 +11,6 @@
     "required": ["ref"],
     "additionalProperties": false,
   },
+  "acts": true,
   "platforms": ["android", "macos", "windows", "linux"],
 }

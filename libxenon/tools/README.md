@@ -11,3 +11,35 @@ The things the model can do on a device: press, open apps, read the calendar, se
 ```sh
 go test ./tools/...
 ```
+
+## Hands
+
+The tools that act on a screen (`tap`, `tap_at`, `drag`, `type`, `press_key`, `scroll`, `swipe`, `zoom`, `pinch`, `press`, `do`, `open_app`, `focus_window` and `bluetooth_*`) keep one contract on every platform:
+
+1. **Target.** They act on the window of the latest screen, never on one of xenon's own. If another window is in front, they bring the target forward, or stop with "nothing was done".
+2. **Ladder.** They try the ways the OS offers in order, such as typing through the keyboard, then setting the text, then pasting. The next way is tried only when the field read back the same as before over a second and a half, so slow apps never get the text twice.
+3. **Look.** They return the settled screen: elements and a picture. A part of the look that fails goes in `screen_error`; it never fails an action that is done.
+4. **One shape:**
+
+```json
+{"did": "Typed “cats”", "checked": "the field holds “cats”", "in_front": "…", "elements": ["e1 …"], "picture": {…}, "screen_error": "…"}
+```
+
+A failure is one sentence: whether anything was done, what was tried, and what to try next.
+
+Their catalogue entries say `"acts": true`, and Go runs one of them at a time per screen, whoever calls: this device's model, another device's, a plugin (`oneActor` in `server.go`). A Bluetooth tool's screen is its paired device's. A stopped call waits for the app to answer, which it does once it has stopped and let go of held keys and buttons, so the next one doesn't act over it.
+
+### Checking the contract
+
+These cases show whether a platform keeps the contract. They are OS behaviour, so only a real device shows it: run them before a release on one device per platform, asked from a phone's chat so the calls go through `use_device`, not in CI.
+
+1. `screen` returns a picture, even when the elements can't be read.
+2. `type` into a search field that refuses to have its text set (YouTube on Android): `checked` shows the text.
+3. `type` while a xenon window is in front: the text lands in the target, or the result says nothing was done.
+4. `type` with `clear` replaces the text; Notepad's text, saved, is in the file.
+5. `tap` on a ref says whether the screen changed.
+6. `tap` on a stale ref fails with "nothing was done" and "read the screen again".
+7. Two callers' drags land one after the other, never mixed.
+8. `tap_at` and `drag` on a canvas (Paint) draw, and return a picture of the result.
+9. A stopped long drag leaves no button held: the next `tap_at` works.
+10. A look that fails is in `screen_error`, and the action still reports what it did.

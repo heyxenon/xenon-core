@@ -5,7 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"time"
 )
 
 type toolResult struct {
@@ -39,9 +39,19 @@ func (x *Xenon) runOnApp(ctx context.Context, name string, args map[string]any) 
 		return r.Result, nil
 	case <-ctx.Done():
 		go x.send("cancel_tool", map[string]any{"id": id})
+		// The app stops between steps and lets go of held keys; until it has,
+		// the next acting tool would act over this one.
+		select {
+		case <-done:
+		case <-time.After(stopWait):
+		}
 		return nil, ctx.Err()
 	}
 }
+
+// stopWait is how long a cancelled call waits for the app to stop. A test
+// shortens it.
+var stopWait = 3 * time.Second
 
 // result takes the app's answer to a "tool" event: {"id", "result"} or {"id", "error"}.
 func (x *Xenon) result(args string) (string, error) {
@@ -55,8 +65,9 @@ func (x *Xenon) result(args string) (string, error) {
 	x.mu.Lock()
 	done, ok := x.toolCalls[in.ID]
 	x.mu.Unlock()
+	// A stopped call's answer can come after its wait gave up.
 	if !ok {
-		return "", fmt.Errorf("no tool call %q is waiting", in.ID)
+		return "{}", nil
 	}
 	done <- in.toolResult
 	return "{}", nil

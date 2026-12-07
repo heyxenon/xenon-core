@@ -1,5 +1,5 @@
 {
-  "description": "Scroll the window in front: up scrolls content down; screen shows only what is visible.",
+  "description": "Scroll the window in front: up scrolls content down; returns what it did and the screen with a picture, which shows only what is visible.",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -8,5 +8,6 @@
     "required": ["direction"],
     "additionalProperties": false,
   },
+  "acts": true,
   "platforms": ["macos", "windows", "linux"],
 }

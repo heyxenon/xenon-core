@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -69,11 +70,13 @@ type (
 	}
 )
 
-// bluetoothDone is the result of a tool that did what it was asked. A press
-// also has the device's screen as a picture, or Screen says why it has none.
+// bluetoothDone is the result of a press, in the shape every acting tool
+// returns: what it did, then the device's screen as a picture, or why there
+// is none.
 type bluetoothDone struct {
-	Device string `json:"device"`
-	Screen string `json:"screen,omitempty"`
+	Device      string `json:"device"`
+	Did         string `json:"did"`
+	ScreenError string `json:"screen_error,omitempty"`
 }
 
 func (d Device) bluetoothStatus(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
@@ -88,8 +91,9 @@ func (d Device) bluetoothTap(ctx context.Context, _ *mcp.CallToolRequest, in blu
 	x, y := place(in.X), place(in.Y)
 	down := control.Input{Touch: &control.Touch{X: x, Y: y, Down: true}}
 	up := control.Input{Touch: &control.Touch{X: x, Y: y}}
+	did := fmt.Sprintf("Tapped %d, %d", in.X, in.Y)
 	if in.Seconds == 0 {
-		return d.pressed(ctx, in.Device, down, up)
+		return d.pressed(ctx, in.Device, did, down, up)
 	}
 	// A long press needs the finger to stay down, so the lift waits.
 	if err := d.press(ctx, in.Device, down); err != nil {
@@ -99,15 +103,16 @@ func (d Device) bluetoothTap(ctx context.Context, _ *mcp.CallToolRequest, in blu
 		d.press(context.WithoutCancel(ctx), in.Device, up) // the finger lifts even when the call ends
 		return nil, nil, err
 	}
-	return d.pressed(ctx, in.Device, up)
+	return d.pressed(ctx, in.Device, did+fmt.Sprintf(" for %g seconds", in.Seconds), up)
 }
 
 func (d Device) bluetoothSwipe(ctx context.Context, _ *mcp.CallToolRequest, in bluetoothSwipeArgs) (*mcp.CallToolResult, any, error) {
-	return d.pressed(ctx, in.Device, swipe(in)...)
+	did := fmt.Sprintf("Swiped from %d, %d to %d, %d", in.FromX, in.FromY, in.ToX, in.ToY)
+	return d.pressed(ctx, in.Device, did, swipe(in)...)
 }
 
 func (d Device) bluetoothType(ctx context.Context, _ *mcp.CallToolRequest, in bluetoothTypeArgs) (*mcp.CallToolResult, any, error) {
-	return d.pressed(ctx, in.Device, control.Input{Text: in.Text})
+	return d.pressed(ctx, in.Device, fmt.Sprintf("Typed “%s”", in.Text), control.Input{Text: in.Text})
 }
 
 func (d Device) bluetoothKey(ctx context.Context, _ *mcp.CallToolRequest, in bluetoothKeyArgs) (*mcp.CallToolResult, any, error) {
@@ -115,20 +120,24 @@ func (d Device) bluetoothKey(ctx context.Context, _ *mcp.CallToolRequest, in blu
 	if err != nil {
 		return nil, nil, err
 	}
-	return d.pressed(ctx, in.Device, inputs...)
+	return d.pressed(ctx, in.Device, "Pressed "+in.Key, inputs...)
 }
 
 // pressed presses inputs on device, then gives the model its screen once it
-// has settled, so it sees what the press did.
-func (d Device) pressed(ctx context.Context, device string, inputs ...control.Input) (*mcp.CallToolResult, any, error) {
+// has settled, so it sees what the press did. The press is done by then, so
+// a look that fails is noted, never the tool's failure.
+func (d Device) pressed(ctx context.Context, device, did string, inputs ...control.Input) (*mcp.CallToolResult, any, error) {
 	if err := d.press(ctx, device, inputs...); err != nil {
 		return nil, nil, err
 	}
+	done := bluetoothDone{Device: device, Did: did}
 	if err := pause(ctx, settle); err != nil {
-		return nil, nil, err
+		done.ScreenError = err.Error()
+		return pictured(done, nil)
 	}
 	picture, why := d.look(ctx, device)
-	return pictured(bluetoothDone{Device: device, Screen: why}, picture)
+	done.ScreenError = why
+	return pictured(done, picture)
 }
 
 // press presses inputs on device through its Bluetooth keyboard, once this

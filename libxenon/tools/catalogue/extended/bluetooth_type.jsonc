@@ -10,5 +10,6 @@
     "required": ["device", "text"],
     "additionalProperties": false,
   },
+  "acts": true,
   "platforms": ["android", "ios", "macos", "windows", "linux"],
 }
