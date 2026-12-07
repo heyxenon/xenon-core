@@ -108,6 +108,33 @@ func TestTimesRise(t *testing.T) {
 	}
 }
 
+// Two turns that ran at once, as on two devices a network cut kept apart,
+// read one after the other, each whole, by when they started.
+func TestTurnsDontInterleave(t *testing.T) {
+	c, _ := open(t)
+	now := time.Now()
+	var events []*session.Event
+	for i, said := range []string{"a1", "b1", "a2", "b2"} {
+		e := replied(now.Add(time.Duration(i)*time.Second), genai.NewPartFromText(said))
+		e.InvocationID = said[:1]
+		events = append(events, e)
+	}
+	if _, err := c.copyIn(t.Context(), "c1", events); err != nil {
+		t.Fatal(err)
+	}
+	s, err := c.get(t.Context(), "c1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for e := range s.Events().All() {
+		said = append(said, e.Content.Parts[0].Text)
+	}
+	if want := []string{"a1", "a2", "b1", "b2"}; !slices.Equal(said, want) {
+		t.Errorf("the chat reads %q, want %q", said, want)
+	}
+}
+
 // A chat is named by its first message, lists and shows what the person
 // said and what xenon wrote and called, with text written beside a call as
 // a thought, and can be renamed and deleted.

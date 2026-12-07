@@ -231,9 +231,10 @@ func (c *Chats) deleted(ctx context.Context, chat string) (bool, error) {
 	return len(rows) > 0, err
 }
 
-// get reads chat with its last events, or with all of them when last is 0.
+// get reads chat with its last events, or with all of them when last is 0,
+// in turns.
 func (c *Chats) get(ctx context.Context, chat string, last int) (session.Session, error) {
-	got, err := c.events.Get(ctx, &session.GetRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat, NumRecentEvents: last})
+	got, err := c.Service().Get(ctx, &session.GetRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat, NumRecentEvents: last})
 	if errors.Is(err, session.ErrNotFound) {
 		return nil, fmt.Errorf("there is no chat %s (%w)", chat, session.ErrNotFound)
 	}

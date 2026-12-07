@@ -261,9 +261,12 @@ func (c *Chats) copyIn(ctx context.Context, chat string, events []*session.Event
 // open gets chat to add events to, starting it if this device has none of
 // it yet.
 func (c *Chats) open(ctx context.Context, chat string) (session.Session, error) {
-	s, err := c.get(ctx, chat, 1)
+	got, err := c.events.Get(ctx, &session.GetRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat, NumRecentEvents: 1})
+	if err == nil {
+		return got.Session, nil
+	}
 	if !errors.Is(err, session.ErrNotFound) {
-		return s, err
+		return nil, err
 	}
 	made, err := c.events.Create(ctx, &session.CreateRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat})
 	if err != nil {
