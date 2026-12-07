@@ -179,6 +179,7 @@ func (c *Chats) catchUp(ctx context.Context, node *network.Node, peer string, th
 	if err := c.takeChange(ctx, node, peer, mine, theirs); err != nil {
 		return err
 	}
+	c.caughtUp(chat, peer)
 	if c.answeringChat(chat) {
 		return nil // its turn tells the peers once it ends
 	}

@@ -513,7 +513,6 @@
     "away_nothing_answers": "{device} is offline, and nothing answers here yet.",
     "away_unknown": "A device went offline while answering.",
     "being_answered": "That message is being answered already.",
-    "couldnt_catch_up": "Couldn't get this chat from {device}. Send again.",
     "couldnt_finish": "xenon couldn't finish that.",
     "couldnt_reach": "Couldn't reach {device}, which is answering this chat. Send again.",
     "couldnt_list": "Couldn't list the chats.",

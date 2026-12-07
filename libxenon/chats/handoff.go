@@ -29,7 +29,7 @@ type Forwarded struct {
 	Protocol int    `json:"protocol"`
 	Message  Queued `json:"message"`
 	Lease    Lease  `json:"lease"`  // the chat's, as the sender knows it
-	CanRun   bool   `json:"canRun"` // the sender has a model and thinks itself, so it can take the chat on
+	CanRun   bool   `json:"canRun"` // the sender has a model, thinks itself and is caught up, so it can take the chat on
 }
 
 // Receipt is how the device that holds a chat takes a forwarded message:
@@ -108,7 +108,8 @@ func (c *Chats) stillLinked(ctx context.Context, peer string) bool {
 // takeOver takes on m's chat, which runner handed over in the lease forward
 // took: m waits here while this device catches up with runner's copy, so
 // its turn doesn't answer from a stale one. Should it fail to, it gives the
-// chat back rather than hold it behind.
+// chat back rather than hold it behind, and handOn sends runner what waits
+// here for it, m among them, for runner to answer.
 func (c *Chats) takeOver(ctx context.Context, node *network.Node, runner string, receipt Receipt, m Queued) error {
 	if err := c.waitHere(ctx, m); err != nil {
 		return err
@@ -118,11 +119,35 @@ func (c *Chats) takeOver(ctx context.Context, node *network.Node, runner string,
 	}
 	c.handing.Lock()
 	defer c.handing.Unlock()
-	c.unqueueHere(ctx, m.Chat, m.ID)
+	c.giveBack(m.Chat, runner)
 	if err := c.handTo(ctx, m.Chat, runner); err != nil {
 		return err
 	}
-	return &words.Word{Key: "chat.couldnt_catch_up", Args: words.Args{"device": c.labelOf(runner)}}
+	c.ring()
+	return nil
+}
+
+// giveBack keeps that this device gave chat back to peer, not caught up
+// with it, so it doesn't take the chat on again until it is.
+func (c *Chats) giveBack(chat, peer string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gaveBack[chat] = peer
+}
+
+// caughtUp forgets that this device gave chat back to peer.
+func (c *Chats) caughtUp(chat, peer string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gaveBack[chat] == peer {
+		delete(c.gaveBack, chat)
+	}
+}
+
+func (c *Chats) gaveBackChat(chat string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.gaveBack[chat] != ""
 }
 
 // waitHere queues m here if this device holds its chat, or delivers it to
@@ -145,15 +170,30 @@ func (c *Chats) waitHere(ctx context.Context, m Queued) error {
 func (c *Chats) arrive(chat string, by int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.arriving[chat] += by; c.arriving[chat] <= 0 {
-		delete(c.arriving, chat)
-		c.ring() // a turn of the chat may be waiting for this
+	if c.arriving[chat] += by; c.arriving[chat] > 0 {
+		return
+	}
+	delete(c.arriving, chat)
+	if c.awaited[chat] {
+		delete(c.awaited, chat)
+		c.ring() // its turn can start now
 	}
 }
 
 func (c *Chats) arrivingAt(chat string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.arriving[chat] > 0
+}
+
+// waitsForArrival reports whether a message is on its way to chat, and if
+// so has arrive ring once none is.
+func (c *Chats) waitsForArrival(chat string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.arriving[chat] > 0 {
+		c.awaited[chat] = true
+	}
 	return c.arriving[chat] > 0
 }
 
@@ -262,7 +302,7 @@ func (c *Chats) forward(ctx context.Context, node *network.Node, runner string, 
 	if err != nil {
 		return Receipt{}, err
 	}
-	f := Forwarded{Protocol: protocol, Message: m, Lease: lease, CanRun: c.canRun() && c.answeringPeer() == ""}
+	f := Forwarded{Protocol: protocol, Message: m, Lease: lease, CanRun: c.canRun() && c.answeringPeer() == "" && !c.gaveBackChat(m.Chat)}
 	var receipt Receipt
 	if err := node.Call(ctx, runner, "POST", "/chats/"+url.PathEscape(m.Chat)+"/messages", f, &receipt); err != nil {
 		return Receipt{}, err

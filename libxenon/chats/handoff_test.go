@@ -525,3 +525,93 @@ func TestADeleteWinsOverACopyComingIn(t *testing.T) {
 		t.Errorf("the deleted chat took in %d events", len(held))
 	}
 }
+
+// A device catches its copy of a chat up with its peers' before a turn of
+// it starts, so the turn answers from the whole chat.
+func TestATurnStartsCaughtUp(t *testing.T) {
+	control := nettest.Control(t)
+	mac, phone := newWaitingDevice(t, "mac"), newDevice(t, "phone")
+	mac.join(t, control)
+	phone.join(t, control)
+	ctx := t.Context()
+	sent, err := mac.Send(ctx, "", "hi", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := sent.Chat
+	mac.parrot.turnStarts(t)
+	mac.parrot.reply <- struct{}{}
+	<-mac.parrot.replied
+	eventually(t, "the phone holds the chat", func() bool { return len(phone.said(chat)) == 2 })
+	// The phone holds a step the mac hasn't heard of.
+	if err := phone.add(ctx, nil, "", chat, []*session.Event{replied(time.Now().UTC(), genai.NewPartFromText("more"))}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := mac.Send(ctx, chat, "next", ""); err != nil {
+		t.Fatal(err)
+	}
+	mac.parrot.turnStarts(t)
+	if said := mac.said(chat); !slices.Contains(said, "more") {
+		t.Errorf("the mac's turn starts from %q", said)
+	}
+	mac.parrot.reply <- struct{}{}
+	<-mac.parrot.replied
+}
+
+// A message queued for a chat that another device wrote first, and that no
+// device holds yet, isn't answered here: that device holds the chat.
+func TestAChatsFirstWriterHoldsIt(t *testing.T) {
+	mac, pc := newDevice(t, "mac"), newDevice(t, "pc")
+	pc.Ready()
+	ctx := t.Context()
+	sent, err := pc.Send(ctx, "", "hi", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := sent.Chat
+	eventually(t, "the pc answers", func() bool { return len(pc.said(chat)) == 2 })
+	copyChat(t, pc, mac, chat)
+	if err := mac.enqueue(ctx, Queued{ID: "next", Chat: chat, Text: "next", From: mac.name, Arrived: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	if got := mac.next(ctx, nil); got != "" {
+		t.Errorf("the mac would answer %q", got)
+	}
+}
+
+// A device that gives a chat back, not caught up with it, sends the device
+// it gave it to what waits for it, and doesn't take the chat on again: that
+// device answers.
+func TestAChatGivenBackIsAnsweredThere(t *testing.T) {
+	control := nettest.Control(t)
+	mac, phone := newDevice(t, "mac"), newDevice(t, "phone")
+	mac.join(t, control)
+	phone.join(t, control)
+	ctx := t.Context()
+	sent, err := mac.Send(ctx, "", "hi", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := sent.Chat
+	eventually(t, "the phone holds the chat", func() bool { return len(phone.said(chat)) == 2 })
+	eventually(t, "the phone hears the mac runs the chat", func() bool { return phone.holder(ctx, chat) == mac.name })
+	handed := Lease{Holder: phone.name, Epoch: 2}
+	for _, d := range []*device{mac, phone} {
+		if err := d.setLease(ctx, chat, handed); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	m := Queued{ID: "next", Chat: chat, Text: "next", From: phone.name, Arrived: time.Now().UTC()}
+	// With no copy to catch up with, as when catching up fails.
+	if err := phone.takeOver(ctx, phone.node, mac.name, Receipt{Yours: true, Lease: handed}, m); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"hi", "ok", "next", "ok"}
+	back := Lease{Holder: mac.name, Epoch: 3}
+	for _, d := range []*device{mac, phone} {
+		eventually(t, d.name+" holds the mac's answer", func() bool { return slices.Equal(d.said(chat), want) })
+		eventually(t, d.name+" has the mac hold the chat", func() bool { l, _ := d.lease(ctx, chat); return l == back })
+	}
+}

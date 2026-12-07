@@ -18,8 +18,10 @@ A chat no device has held yet counts as held by the device that wrote its
 first event, which every copy agrees on, so only one device takes its lease
 on. A device handed a chat holds it while it catches up with the other's
 copy, queueing what comes meanwhile; should it fail to catch up, it hands
-the chat back. Before each turn, a device catches its copy up with each
-peer it is linked to, and runs the turn only if the lease is still its own.
+the chat back with the messages waiting for it, and doesn't take the chat on
+again until it has caught up. Before each turn starts, a device catches its
+copy up with each peer it is linked to, and runs the turn only if the lease
+is still its own.
 
 Each change of holder counts up the lease's epoch. A device that hears of a
 newer lease naming another device stops the turn it runs of that chat (its

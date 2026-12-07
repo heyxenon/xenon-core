@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log"
-	"maps"
 	"net/url"
 	"slices"
 
@@ -39,7 +38,13 @@ func (c *Chats) Run(ctx context.Context) {
 	passedOver := map[string]bool{}
 	for ctx.Err() == nil {
 		c.handOn(ctx, passedOver)
-		t, messages := c.take(ctx, passedOver)
+		var t *turn
+		var messages []Queued
+		// Caught up before its turn starts, a chat takes in what peers wrote,
+		// or that it was deleted, and which device holds it now.
+		if chat := c.next(ctx, passedOver); chat != "" && c.mayRun(ctx, chat) {
+			t, messages = c.take(ctx, chat)
+		}
 		if t == nil {
 			select {
 			case <-c.queued:
@@ -54,28 +59,31 @@ func (c *Chats) Run(ctx context.Context) {
 	}
 }
 
-// take starts a turn for the chat of the oldest queued message, with every
-// message queued for it, oldest first, leaving out the chats in skip. It
-// returns nil when nothing waits, or when the device is leaving.
-func (c *Chats) take(ctx context.Context, skip map[string]bool) (*turn, []Queued) {
+// next names the chat of the oldest message queued here that this device
+// may answer, leaving out the chats in skip, or "" when there is none.
+func (c *Chats) next(ctx context.Context, skip map[string]bool) string {
+	var chats []string
+	if err := c.db.WithContext(ctx).Model(&Queued{}).Group("chat").Order("min(arrived)").Pluck("chat", &chats).Error; err != nil {
+		return ""
+	}
+	for _, chat := range chats {
+		// A chat another device holds isn't answered here; handOn sends its messages there.
+		if !skip[chat] && !c.waitsForArrival(chat) && !c.heldElsewhere(ctx, chat) {
+			return chat
+		}
+	}
+	return ""
+}
+
+// take starts a turn of chat with every message queued for it, oldest
+// first. It returns nil when the turn can't start now: the device is
+// leaving, the chat is being caught up with a peer or is held elsewhere
+// since, or nothing waits for it any more.
+func (c *Chats) take(ctx context.Context, chat string) (*turn, []Queued) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.leaving {
+	if c.leaving || c.heldElsewhere(ctx, chat) {
 		return nil, nil
-	}
-	// A chat another device holds isn't answered here; handOn sends its messages there.
-	elsewhere := c.db.Model(&chatRow{}).Select("id").Where("holder NOT IN ?", []string{"", c.config.Device()})
-	query := c.db.WithContext(ctx).Where("chat NOT IN (?)", elsewhere).Order("arrived, id")
-	if len(skip) > 0 {
-		query = query.Where("chat NOT IN ?", slices.Collect(maps.Keys(skip)))
-	}
-	var oldest []Queued
-	if err := query.Limit(1).Find(&oldest).Error; err != nil || len(oldest) == 0 {
-		return nil, nil
-	}
-	chat := oldest[0].Chat
-	if c.arriving[chat] > 0 {
-		return nil, nil // being handed here; its delivery rings once it is caught up
 	}
 	gone, err := c.deleted(ctx, chat)
 	if err != nil {
@@ -95,7 +103,7 @@ func (c *Chats) take(ctx context.Context, skip map[string]bool) (*turn, []Queued
 	}
 	defer lock.Unlock()
 	var messages []Queued
-	if err := c.db.WithContext(ctx).Where("chat = ?", chat).Order("arrived, id").Find(&messages).Error; err != nil {
+	if err := c.db.WithContext(ctx).Where("chat = ?", chat).Order("arrived, id").Find(&messages).Error; err != nil || len(messages) == 0 {
 		return nil, nil
 	}
 	t := &turn{chat: chat, ended: make(chan struct{})}
@@ -113,12 +121,6 @@ func (c *Chats) answer(ctx context.Context, t *turn, messages []Queued) bool {
 	ended := func() {
 		t.stop(nil)
 		close(t.ended)
-	}
-	if !c.mayRun(ctx, t.chat) {
-		// Another device holds the chat: handOn sends its messages there.
-		c.setRunning(nil)
-		ended()
-		return true
 	}
 	c.tellTurn(t, Running, nil)
 	c.tellQueue(ctx, t.chat)

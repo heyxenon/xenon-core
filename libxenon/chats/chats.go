@@ -52,9 +52,11 @@ type Chats struct {
 	queued    chan struct{}   // rung when a message is queued; holds one ring
 	ready     chan struct{}   // closed once Run may start answering
 	readyOnce sync.Once
-	chatLocks sync.Map       // each chat's lock, held while it is caught up with a peer
-	handing   sync.Mutex     // held while this device settles who runs a chat's next turn
-	arriving  map[string]int // by chat, the messages on their way, which deliver sends
+	chatLocks sync.Map          // each chat's lock, held while it is caught up with a peer
+	handing   sync.Mutex        // held while this device settles who runs a chat's next turn
+	arriving  map[string]int    // by chat, the messages on their way, which deliver sends
+	awaited   map[string]bool   // the chats whose turn waits for their messages on the way
+	gaveBack  map[string]string // by chat, the peer this device gave it back to, not caught up with it
 
 	mu        sync.Mutex
 	running   *turn                         // the turn this device runs, or nil
@@ -111,6 +113,8 @@ func Open(c Config) (*Chats, error) {
 		later:     map[string]map[string]Summary{},
 		outdated:  map[string]bool{},
 		arriving:  map[string]int{},
+		awaited:   map[string]bool{},
+		gaveBack:  map[string]string{},
 	}
 	if err := chats.migrate(); err != nil {
 		chats.Close()
@@ -132,15 +136,19 @@ func (c *Chats) migrate() error {
 		return err
 	}
 	c.events = events
-	// A database from before leases may hold copies an older xenon made.
-	forked := !c.db.Migrator().HasColumn(&chatRow{}, "holder")
 	if err := c.db.AutoMigrate(&chatRow{}, &Queued{}); err != nil {
 		return err
 	}
-	if forked {
-		return c.dropAllForkCopies(context.Background())
+	// A database an older xenon wrote may hold the copies it made when it
+	// split a chat. An empty table marks that they were dropped.
+	const dropped = "fork_copies_dropped"
+	if c.db.Migrator().HasTable(dropped) {
+		return nil
 	}
-	return nil
+	if err := c.dropAllForkCopies(context.Background()); err != nil {
+		return err
+	}
+	return c.db.Exec("CREATE TABLE " + dropped + " (done INTEGER)").Error
 }
 
 // Close closes chats.db.

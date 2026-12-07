@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"sync"
@@ -579,6 +580,30 @@ func TestACompactionLeavesOutMergedEvents(t *testing.T) {
 			want := []session.EventRef{{InvocationID: "elsewhere", Timestamp: merged.Timestamp}}
 			if len(c.ExcludedEvents) != 1 || c.ExcludedEvents[0].InvocationID != "elsewhere" || !c.ExcludedEvents[0].Timestamp.Equal(merged.Timestamp) {
 				t.Errorf("the compaction leaves out %+v, not %+v", c.ExcludedEvents, want)
+			}
+		}
+	}
+
+	// A later compaction over the same time takes the first on: it covers
+	// the merged event, and lists only that.
+	again := session.NewEvent(ctx, "")
+	again.Author = "user"
+	again.Actions.Compaction = &session.EventCompaction{StartTimestamp: first.Timestamp, EndTimestamp: last.Timestamp,
+		CompactedContent: genai.NewContentFromText("they said hi twice", genai.RoleModel)}
+	if err := mac.Service().AppendEvent(ctx, got.Session, again); err != nil {
+		t.Fatal(err)
+	}
+	got, err = mac.Service().Get(ctx, &session.GetRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for e := range got.Session.Events().All() {
+		if e.ID == again.ID {
+			if covers := e.CustomMetadata["covers"]; !reflect.DeepEqual(covers, []any{"merged"}) {
+				t.Errorf("the later compaction lists %v", covers)
+			}
+			if left := e.Actions.Compaction.ExcludedEvents; len(left) > 0 {
+				t.Errorf("the later compaction leaves out %+v", left)
 			}
 		}
 	}
