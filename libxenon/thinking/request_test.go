@@ -30,7 +30,7 @@ func TestRequestIsTheRealRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := answer(t, a, Message{"m1", "hi"}); err != nil {
+	if _, err := answer(t, a, Message{ID: "m1", Text: "hi"}); err != nil {
 		t.Fatal(err)
 	}
 	<-bodies
@@ -52,7 +52,7 @@ func TestRequestIsTheRealRequest(t *testing.T) {
 	if string(first) != string(second) {
 		t.Fatalf("two Requests differ:\n%s\n%s", first, second)
 	}
-	if _, err := answer(t, a, Message{"m2", "and the kitchen"}); err != nil {
+	if _, err := answer(t, a, Message{ID: "m2", Text: "and the kitchen"}); err != nil {
 		t.Fatal(err)
 	}
 	if real := <-bodies; string(real) != string(first) {
