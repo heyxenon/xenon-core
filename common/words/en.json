@@ -625,7 +625,7 @@
     "element_gone": "{element} is gone. Read the screen again.",
     "enter_needs_android_11": "Enter needs Android 11 or newer.",
     "event_refused": "The person didn't allow the event.",
-    "field_refused_text": "The field refused the text.",
+    "field_refused_text": "The field took no text, whether set, typed through the keyboard or pasted. It may need a tap first.",
     "files_own_folder": "This iPhone only lets xenon use its own folder.",
     "focus_refused": "The item {key} of the focus refused it.",
     "focus_stuck": "The focus can't move further {key}.",
