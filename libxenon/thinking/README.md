@@ -38,7 +38,7 @@ llama-server   a child process; on iPhone the app runs it. Reached through <dir>
 | File | Job |
 |---|---|
 | `agent.go` | `Agent`: one model's llmagent and runner over the chats store; `Answer` runs a turn; `Warm` reads the prompt in ahead. A turn cut short (stopped, failed, or killed with the app) answers each tool call it left open with `{"error":"interrupted"}`, under an ID made from the call's, so the chat stays what the model is sent; a cut turn's tools never run again by themselves. |
-| `compact.go` | Compaction between turns: once a turn's request reached `compactTokens`, or `compactAt` of the window if sooner, the turns but the latest are summarized into one compaction, which notes the events it covers so events merged in later from another device still reach the model. Only a turn that alone nears the window compacts while it runs |
+| `compact.go` | Compaction between turns: once the turns before the latest reached `compactTokens`, or `compactAt` of the window if sooner, they are summarized into one compaction, which takes the previous one on and notes the events it newly covers, so events merged in later from another device still reach the model. Only a turn that alone nears the window compacts while it runs |
 | `local.go` | `Local`: an `Agent` for the model a `local.Server` runs, its reply capped, with `persona-small.md`; `gone` turns a broken connection into `chat.model_gone` |
 | `request.go` | `Request`: the exact body a turn would send the model on this device, from a dry run on a copy of the chat kept in memory; `capture`, in `Local`'s client, keeps it instead of sending it. Voice drafts the reply with it (`voice/README.md#answering-early`) |
 | `model.go` | `Models`: catwalk's providers that take a key; `find`, `modelFor` |
