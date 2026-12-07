@@ -8,7 +8,7 @@ The Mac updates through Sparkle, which checks its own signed appcast with the sa
 
 ## The list
 
-`https://heyxenon.com/files/latest.json`, set in `xenon.json` with the public key:
+`https://heyxenon.com/files/latest.json`, set in `xenon.jsonc` with the public key:
 
 ```json
 {"body": {"android": {"version": "0.2", "build": 7, "url": "https://heyxenon.com/files/xenon-0.2.apk", "size": 123, "sha256": "…"}},
@@ -19,7 +19,7 @@ The Mac updates through Sparkle, which checks its own signed appcast with the sa
 
 ## Signing a release
 
-One ed25519 key signs the list and the Mac's Sparkle appcast. Its public half is `update.publicKey` in `xenon.json` and `SUPublicEDKey` in `apple/project.yml`. The private half stays with whoever releases, outside this repository.
+One ed25519 key signs the list and the Mac's Sparkle appcast. Its public half is `update.publicKey` in `xenon.jsonc` and `SUPublicEDKey` in `apple/project.yml`. The private half stays with whoever releases, outside this repository.
 
 The release tool in xenon's private ops repository, `ops/publish-update <xenon checkout> <website files folder> <platform>…`, hashes the built files in the website's files folder, signs `latest.json` and, for the Mac, writes the signed `appcast.xml`. Upload the files first and `latest.json` and `appcast.xml` last.
 

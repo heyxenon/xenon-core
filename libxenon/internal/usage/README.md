@@ -4,7 +4,7 @@ Anonymous usage sharing. It is **off** until the person turns on "Share anonymou
 
 ## What is sent
 
-Each event goes straight to Google Analytics (the address in `xenon.json`, `usage`). Google Analytics receives your IP address and a rough location. Each event carries:
+Each event goes straight to Google Analytics (the address in `xenon.jsonc`, `usage`). Google Analytics receives your IP address and a rough location. Each event carries:
 
 - a random id made on the install, which ties one install's counts together and is not linked to a person, account or device name;
 - the app's platform (such as `android`), device kind (such as `phone`), app version and language tag (such as `en-IN`), and the country in that tag;

@@ -10,16 +10,6 @@ import (
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
-// margin is memory left free for reading a picture, which --fit doesn't count on the CPU alone.
-const margin = 256 << 20
-
-// npuRoom is memory an NPU try keeps out of what it tells --fit: what
-// llama.cpp holds on the CPU side, which --fit doesn't count, and room for the
-// person's other apps. --fit already counts the weights and the picture
-// reader, so the files' size isn't taken off as well; the S26 keeps 1.3-1.6 GB
-// free with a 4B loaded (s26-npu-window.md).
-const npuRoom = 1 << 30
-
 var errNoRoom = &words.Word{Key: "model.no_room"}
 
 // memory is how much memory this device has free now, and all it has; 0
@@ -30,15 +20,15 @@ var memory = meminfo
 // now, through its flags and the environment it adds to llama-server's.
 // --fit reads a graphics card's free memory itself, but it takes all of the
 // CPU's memory to be free and an NPU's to be none, so Fit tells the NPU how
-// much there is, less npuRoom, and tells --fit how much of the CPU's memory to
+// much there is, less c's NPURoomMB, and tells --fit how much of the CPU's memory to
 // leave. On the CPU --fit also leaves out the picture file and the copy of the
 // model it rearranges for speed, so the files' size stands in for those. There Fit
-// also leaves margin free for reading a picture: Qwen3.5 0.8B's picture
-// reader takes 78 MiB for a 1024-token screenshot. margin stays small, as iOS
+// also leaves c's MarginMB free for reading a picture, which stays small, as iOS
 // keeps back what the system needs and Android closes background apps to
 // make room. Short of room, --fit gives its smallest window and the system
 // makes room, so only a model the device can't hold at all is refused.
-func Fit(files int64, cpu bool) (flags, env []string, err error) {
+func Fit(c Config, files int64, cpu bool) (flags, env []string, err error) {
+	margin, npuRoom := c.MarginMB<<20, c.NPURoomMB<<20
 	free, total := memory()
 	if free == 0 {
 		return nil, nil, nil
@@ -81,4 +71,10 @@ func meminfo() (free, total int64) {
 		}
 	}
 	return free, total
+}
+
+// Total is all the memory this device has, or 0 where the system doesn't say.
+func Total() int64 {
+	_, total := memory()
+	return total
 }

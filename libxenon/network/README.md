@@ -114,7 +114,7 @@ leaves no copy behind.
 | `Peers()` | peers.go | the other devices, online or not, each with the State it told (empty while offline) |
 | `AskCode()`, `Add()`, `Remove()` | joinservice.go | a code for a device without a browser to show; adding the device showing one; removing another device |
 
-`Config` (`config.go`) comes from `xenon.json` (`controlUrl`, `joinSeconds`, `peerPort`, and
+`Config` (`config.go`) comes from `xenon.jsonc` (`controlUrl`, `joinSeconds`, `peerPort`, and
 `joinUrl` and `memberUrl`, the join service from outside and inside the network), except
 `Hostname`, `Dir`, `Secrets` and the first `State`, which the app sets.
 

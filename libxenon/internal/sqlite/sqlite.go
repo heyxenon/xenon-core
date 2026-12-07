@@ -2,9 +2,14 @@
 package sqlite
 
 import (
+	"errors"
+	"log"
 	"net/url"
 	"path/filepath"
+	"syscall"
 
+	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/ncruces/go-sqlite3"
 	"github.com/ncruces/go-sqlite3/gormlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -20,8 +25,33 @@ func Open(path string) (*gorm.DB, error) {
 	// gormlite reaches files through Go's os package; drivers built on modernc
 	// make raw calls such as lstat, which Android kills on x86_64. A lookup that
 	// finds nothing, as for every new chat, isn't worth a log line.
-	return gorm.Open(gormlite.Open(uri(path)), &gorm.Config{Logger: logger.Discard})
+	db, err := gorm.Open(gormlite.Open(uri(path)), &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		return nil, err
+	}
+	c := db.Callback()
+	err = errors.Join(
+		c.Create().After("*").Register("xenon:full", full),
+		c.Query().After("*").Register("xenon:full", full),
+		c.Update().After("*").Register("xenon:full", full),
+		c.Delete().After("*").Register("xenon:full", full),
+		c.Row().After("*").Register("xenon:full", full),
+		c.Raw().After("*").Register("xenon:full", full),
+	)
+	return db, err
 }
+
+// Full tells a full disk as a word the person can read, not the error with
+// the path it wrote, which goes to the log; any other error stays as it is.
+func Full(err error) error {
+	if errors.Is(err, sqlite3.FULL) || errors.Is(err, syscall.ENOSPC) {
+		log.Printf("disk full: %v", err)
+		return &words.Word{Key: "common.no_space"}
+	}
+	return err
+}
+
+func full(db *gorm.DB) { db.Error = Full(db.Error) }
 
 // uri has no host, so a Windows path stays file:C:/… rather than file:/C:/….
 func uri(path string) string {

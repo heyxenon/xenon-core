@@ -21,7 +21,7 @@ import (
 // -ldflags "-X .../internal/usage.secret=…". Without it nothing is sent.
 var secret string
 
-// Config is xenon.json's "usage": where the counts go.
+// Config is xenon.jsonc's "usage": where the counts go.
 type Config struct {
 	URL           string `json:"url"`
 	MeasurementID string `json:"measurementId"`

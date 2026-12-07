@@ -33,6 +33,7 @@ import (
 	"github.com/heyxenon/xenon/libxenon/screen"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 	"github.com/heyxenon/xenon/libxenon/tools"
+	"github.com/heyxenon/xenon/libxenon/voice"
 )
 
 // Host is what the app gives Go to hear from it.
@@ -54,6 +55,13 @@ type Host interface {
 	// OpenURL shows a sign-in page in a browser, which the app may close on
 	// the event "account".
 	OpenURL(url string) error
+	// Speech plays the next sound of xenon's natural voice: 24 kHz mono
+	// float32 little-endian, in order with the events "speak" and "hush".
+	Speech(pcm []byte)
+	// Played is how much of what xenon said the person has heard since the
+	// last "hush": the samples of Speech played, and the characters of what
+	// the events "speak" said.
+	Played() int64
 	secrets.Store
 }
 
@@ -70,12 +78,14 @@ type Xenon struct {
 	accounts []*providers.Account
 	tools    *tools.Tools
 	plugins  *plugins.Plugins
-	thinking thinking.Config // xenon.json's, which every model's agent starts from
-	update   update.Config   // xenon.json's, where newer builds are listed
+	thinking thinking.Config // xenon.jsonc's, which every model's agent starts from
+	voice    voice.Config    // xenon.jsonc's
+	update   update.Config   // xenon.jsonc's, where newer builds are listed
 	zone     string          // the device's time zone, e.g. "Asia/Kolkata"
 	dir      string          // the device's folder, where local models are kept
 	libs     string          // where the app ships llama-server, if it does
 	local    localModel      // the model this device runs, if it runs one
+	hearing  *hearing        // the mic and talk mode
 
 	usage        *usage.Usage // counts how xenon is used, while the person shares
 	usageDevices usageDevices
@@ -141,7 +151,7 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, update: c.Update, zone: d.Zone, dir: d.Dir, libs: d.Libs, joinWithCode: d.JoinWithCode, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}}
+	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, voice: c.Voice, update: c.Update, zone: d.Zone, dir: d.Dir, libs: d.Libs, joinWithCode: d.JoinWithCode, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}}
 	// Beside the network folder, which leaving the network deletes: the choice and the install's id outlive it.
 	x.usage = usage.Open(usage.Options{
 		Config: c.Usage,
@@ -156,7 +166,8 @@ func New(settings string, host Host) (*Xenon, error) {
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
 	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Hears: d.Hears, NoticeReply: d.NoticeReply, Tell: x.tellPlugins, Tools: ownTools{x}, Think: x.think, Self: x.deviceName, ThinksHere: x.thinksHere, Call: x.callPeer}
-	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.send, Wake: x.wake})
+	x.hearing = newHearing(x)
+	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.tell, Wake: x.wake})
 	if err != nil {
 		cancel()
 		return nil, err
@@ -329,6 +340,7 @@ func (x *Xenon) Start() error {
 	x.tools.Routes(routes)
 	x.plugins.Routes(routes)
 	x.chats.Join(x.ctx, node)
+	x.hearing.join(node)
 	node.Handle(pluginsKind, x.pluginsChangedElsewhere)
 	if err := node.Serve(routes); err != nil {
 		node.Close()
@@ -484,6 +496,13 @@ func (x *Xenon) Call(name, args string) (string, error) {
 			return "", err
 		}
 		return "{}", a.SignOut()
+	}
+	if do := voiceCall(name, x.hearing); do != nil {
+		return do(args)
+	}
+	if name == "stop" {
+		x.hearing.talk.Hush()
+		x.hearing.caller.Hush()
 	}
 	if do := chatCall(x.ctx, name, x.chats); do != nil {
 		return do(args)

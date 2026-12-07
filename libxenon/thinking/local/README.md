@@ -25,11 +25,12 @@ The socket, a file in the app's own folder: no TCP port, no key.
 
 | File | Job | Names |
 |---|---|---|
-| `local.go` | start llama-server on one chip after another until one answers; the client that reaches it; restore and save the warmed prompt; close it; say why it ended | `Provider`, `Settings`, `Server`, `turn`, `Start`, `chipKept`, `keptOn`, `keep`, `launch`, `waitUntilAnswering`, `Client`, `call`, `healthy`, `window`, `restore`, `Save`, `slot`, `Close`, `Why`, `endedBy` |
-| `flags.go` | llama-server's command line, and every fixed value in it | `socketName`, `port`, `slots`, `cacheRAM`, `checkpoints`, `savedPrompt`, `keptChip`, `phoneWindow`, `pictureTokens`, `healthPoll`, `listTimeout`, `startTimeout`, `flags`, `size` |
+| `local.go` | start llama-server on one chip after another until one answers; start the natural voice on one of its own; the client that reaches it; restore and save the warmed prompt; close it; say why it ended | `Provider`, `Settings`, `Server`, `turn`, `Start`, `chipKept`, `keptOn`, `keep`, `launch`, `StartVoice`, `open`, `waitUntilAnswering`, `waitUntilLoaded`, `Client`, `call`, `healthy`, `window`, `restore`, `Save`, `slot`, `Close`, `Why`, `endedBy` |
+| `flags.go` | llama-server's command line, the natural voice's too, from xenon.jsonc's `local` and the names it uses | `socketName`, `voiceSocket`, `port`, `savedPrompt`, `keptChip`, `flags`, `size`, `voiceFlags` |
+| `config.go` | xenon.jsonc's `local` | `Config`, `seconds` |
 | `process.go` | run llama-server as a child process or through the app; name its build; ask it for its chips | `programs`, `Settings.run`, `child`, `Settings.build`, `program`, `command`, `exitWhy`, `listed` |
 | `process_linux.go`, `process_windows.go`, `process_other.go` | how the child starts on each system (see [device/README.md](device/README.md#per-os)) | `startChild`; on Windows `job` |
-| `download.go` | Hugging Face: download a model once, search, list quantizations | `hub`, `quant`, `Files`, `file`, `Download`, `filesIn`, `fetch`, `isPicture`, `counter`, `get`, `getJSON`, `repoFiles`, `SearchModels`, `Quants` |
+| `download.go` | Hugging Face: download a model once, search, list quantizations; `Get`, one file checked by its SHA-256, which voice downloads with too | `hub`, `quant`, `Files`, `file`, `Download`, `filesIn`, `fetch`, `Get`, `isPicture`, `counter`, `get`, `getJSON`, `repoFiles`, `SearchModels`, `Quants` |
 | `device/` | memory, phone window, threads, chips | [device/README.md](device/README.md) |
 
 ## Types
@@ -43,10 +44,11 @@ local.Settings  local.go:31           how llama-server runs
   Folder   string   the folder the app ships llama-server in (the app's "libs", bind's Xenon.libs)
   Dir      string   a short folder of the app's own for its socket: d.Dir, on iPhone os.TempDir()
   Think    bool     --reasoning on
+  Config   Config   xenon.jsonc's local: the flags' values and the timeouts
   Serve    func(args, port) (ended <-chan string, stop func())
                     iPhone only: the app runs llama-server; ended gets exitWhy's words
 
-local.Server  local.go:39             one running llama-server
+local.Server  local.go:40             one running llama-server
   Window   int              tokens it holds: n_ctx from GET /props
   Ended    <-chan struct{}  closed once llama-server ended: closed, killed or crashed
   client   *http.Client     dials <Dir>/llama.sock; Client() returns it
@@ -57,34 +59,40 @@ local.Server  local.go:39             one running llama-server
 
 
 Private: `file` (`download.go:34`: `Name`, `Size`, `LFS.SHA256` of a repo file) and `turn`
-(`local.go:51`: one llama-server at a time).
+(`local.go:53`: one llama-server at a time).
 
 ## Start
 
 ```
-Start(ctx, files, settings)                                     local.go:57
+Start(ctx, files, settings)                                     local.go:59
   keptOn: <model folder>/chip.json, if the same llama-server (path,
     size, time: Settings.build) wrote it -> that chip is tried first   local.go:99
   only if it fails, or there is none: listed: llama-server --list-devices,
-    at most listTimeout                                         process.go:115
+    at most listTimeoutSeconds                                  process.go:117
   device.Chips(listed, Serve != nil), without the kept one      local.go:64
-  each try: launch                                              local.go:120
+  each try: launch                                              local.go:121
     take turn: the llama-server before has ended and given its memory back
-    flags: device.Fit, device.Threads, --fit-ctx-max            flags.go:64
-    remove a stale llama.sock; run (env from Fit added):
+    flags: device.Fit, device.Threads, --fit-ctx-max            flags.go:36
+    open: remove a stale llama.sock; run (env from Fit added):
       program, command, child, startChild; or Serve             process.go:24
-    a goroutine waits for the end: why set, turn back, Ended closed     local.go:155
+      a goroutine waits for the end: why set, turn back, Ended closed   local.go:187
     waitUntilAnswering: GET /health every healthPoll,
-      at most startTimeout; then GET /props -> Window           local.go:165
+      at most startTimeoutSeconds; then GET /props -> Window    local.go:198
       failed: closed, and the next try
     loaded: keep writes chip.json with this chip                local.go:77
     restore: POST /slots/0?action=restore {"filename":"prompt.slot"},
-      only if the file is there; refused -> deleted             local.go:233
+      only if the file is there; refused -> deleted             local.go:275
     context.AfterFunc(ctx, Close)                               local.go:79
 
 Save, once warmed: POST /slots/0?action=save {"filename":"prompt.slot.part"},
-  renamed to prompt.slot once written in full                   local.go:245
-Close: stop(), then wait for Ended                              local.go:262
+  renamed to prompt.slot once written in full                   local.go:287
+Close: stop(), then wait for Ended                              local.go:304
+
+StartVoice(ctx, files, voice, settings): the natural voice (Pocket TTS) on a llama-server
+  of its own, outside turn, on <Dir>/voice.sock                  local.go:152
+  voiceFlags: -m backbone --mmproj voices --tts-voice <voice> -np 1 --poll 0,
+    and on Android --device none -t <device.Threads>             flags.go:75
+  open, waitUntilLoaded (at most startTimeoutSeconds), then context.AfterFunc(ctx, Close)
 ```
 
 ## How the window is chosen
@@ -106,13 +114,13 @@ free, 679 MiB of files. The sum in llama-server is a sketch; the window is what 
 
 ```
 Go            device.Fit          --fit-target 7680 - (3233 - 256 - 679) = 5382     device/memory.go:45
-              flags               --fit-ctx-max 32768 (a phone)                     flags.go:82
+              flags               --fit-ctx-max 32768 (a phone)                     flags.go:55
               run                 llama-server starts; launch returns at once       process.go:24
 llama-server  --fit               room = 7680 - 5382 = 2298 MiB
               dry run at 32768    weights + window + work buffers, about 1.2 GB <= 2298: keep 32768
               load                /health answers 503 until loaded, then 200
-Go            waitUntilAnswering  GET /health every 100 ms                          local.go:165
-              window              GET /props -> n_ctx 32768 -> Server.Window         local.go:212
+Go            waitUntilAnswering  GET /health every 100 ms                          local.go:214
+              window              GET /props -> n_ctx 32768 -> Server.Window         local.go:254
               thinking.Local      reply cap min(1024, 32768/4) = 1024; Use: tools and compaction
 ```
 
@@ -181,34 +189,36 @@ first question       read 40 tokens, 0.26    read 87 tokens, 0.28
 
 | Flag | Value | From | Why |
 |---|---|---|---|
-| `--host` | `<Settings.Dir>/llama.sock` | `socketName`, `flags.go:19` | a socket in the app's own folder: only this user, and on a phone only this app, reaches it, never the network or the tailnet, so it needs no key |
-| `--port` | `8080` | `port`, `flags.go:22` | no port with a socket; the iPhone's in-app server is stopped by it |
+| `--host` | `<Settings.Dir>/llama.sock` | `socketName`, `flags.go:18` | a socket in the app's own folder: only this user, and on a phone only this app, reaches it, never the network or the tailnet, so it needs no key |
+| `--port` | `8080` | `port`, `flags.go:24` | no port with a socket; the iPhone's in-app server is stopped by it |
 | `-m` | `Files.Model` | | |
-| `--jinja` | | `flags.go:74` | |
+| `--jinja` | | `flags.go:47` | |
 | `--reasoning` | `on` / `off` | `Settings.Think` | |
-| `-np` | `1` | `slots`, `flags.go:24` | one person talks to it |
-| `--cache-ram` | `0` | `cacheRAM`, `flags.go:26` | no copies of other talks, as there is only the one |
-| `--ctx-checkpoints` | `4` | `checkpoints`, `flags.go:30` | llama.cpp keeps 32, about 19 MiB each on Qwen3.5, so about 600 MiB |
-| `--slot-save-path` | the model's folder | `flags.go:76` | `prompt.slot` (`savedPrompt`, `flags.go:33`) is never another model's |
+| `-np` | `1` | `local.slots` | one person talks to it |
+| `--cache-ram` | `0` | `local.cacheRam` | no copies of other talks, as there is only the one |
+| `--ctx-checkpoints` | `4` | `local.checkpoints` | llama.cpp keeps 32, about 19 MiB each on Qwen3.5, so about 600 MiB |
+| `--slot-save-path` | the model's folder | `flags.go:49` | `prompt.slot` (`savedPrompt`, `flags.go:27`) is never another model's |
 | `--device`, `-ngl`, `--no-mmproj-offload` | | `device.Chips` | |
 | `--fit-target`, env `GGML_HEXAGON_MBUF` | | `device.Fit` | |
 | `-t` | | `device.Threads`, Android | |
-| `--fit-ctx-max` | `32768` | `phoneWindow`, `flags.go:41`, Android and iPhone | the largest window `--fit` may pick: an agent chat with a few screenshots fits, more takes memory from the person's other apps; `--fit` still picks less when memory is short (`shared/llama/patches/fit-ctx-max.patch`) |
-| `--mmproj` | `Files.Picture` | `flags.go:85` | only when there is a picture file |
-| `--image-max-tokens` | `1024` | `pictureTokens`, `flags.go:45` | Qwen-VL needs about 1024 to find things on a screen (llama.cpp issue 16842); a full-size screenshot doesn't fit a 5.5 GB phone |
+| `--fit-ctx-max` | `32768` | `local.phoneWindow`, Android and iPhone | the largest window `--fit` may pick: an agent chat with a few screenshots fits, more takes memory from the person's other apps; `--fit` still picks less when memory is short (`shared/llama/patches/fit-ctx-max.patch`) |
+| `--mmproj` | `Files.Picture` | `flags.go:58` | only when there is a picture file |
+| `--image-max-tokens` | `1024` | `local.pictureTokens` | Qwen-VL needs about 1024 to find things on a screen (llama.cpp issue 16842); a full-size screenshot doesn't fit a 5.5 GB phone |
 | env `LD_LIBRARY_PATH`, `ADSP_LIBRARY_PATH` | `Folder`; Android adds `/system/lib64:/vendor/lib64` | `command`, `process.go:90` | llama-server's libraries are in `Folder`; on Android the NPU's code also loads the phone's own |
 
-Not flags: `healthPoll` 100 ms (`flags.go:48`) between `/health` asks; `listTimeout` 10 s
-(`flags.go:55`), under a second on every device measured, minutes with a stuck GPU driver;
-`startTimeout` 3 min (`flags.go:58`) per try, 32 s at most measured (an iPhone's first Metal
-setup). The two timeouts are vars so tests can shorten them.
+`local.*` is in xenon.jsonc, under `thinking`. Not flags, from there too:
+- **`healthPollSeconds`** 0.1 between `/health` asks while the model loads, so it answers soon after.
+- **`listTimeoutSeconds`** 10 for listing the chips: under a second on every device measured, minutes
+  with a stuck GPU driver.
+- **`startTimeoutSeconds`** 180 per try: 32 s at most measured (an iPhone's first Metal setup).
+  Tests shorten both timeouts through `Settings.Config`.
 
 ## Tests
 
 - `local_test.go` `TestQuant`: the quantization in GGUF file names, e.g. `UD-Q4_K_XL`, `MXFP4`.
-- `local_test.go` `TestListHangs`: the stand-in llama-server hangs listing chips; Start uses the CPU after `listTimeout`.
+- `local_test.go` `TestListHangs`: the stand-in llama-server hangs listing chips; Start uses the CPU after `listTimeoutSeconds`.
 - `local_test.go` `TestNoChip`: no chip listed, as on the A33; the CPU at once.
-- `local_test.go` `TestGPUNeverAnswers`: the test binary as llama-server (`asLlamaServer`) lists a chip, then never answers on its own pick, as with a stuck GPU driver; Start moves on to the CPU after `startTimeout` (2 s in the tests).
+- `local_test.go` `TestGPUNeverAnswers`: the test binary as llama-server (`asLlamaServer`) lists a chip, then never answers on its own pick, as with a stuck GPU driver; Start moves on to the CPU after `startTimeoutSeconds` (2 s in the tests).
 - `local_test.go` `TestChipKept`: the first start goes GPU (hangs), then the CPU; the next goes to the kept CPU at once, without asking for the chips; after an app update (a new llama-server) the GPU is tried again.
 - `device/`: `TestChips`, `TestFit`, `TestThreads`, with the values in [device/README.md](device/README.md#examples).
 - `bind/local_test.go` `TestLocalModelLifecycle`: stopped at launch, start, GPU to CPU fallback, answers a message off the network on the socket past a stale `llama.sock`, kill reads as memory (on Windows as a crash), restore, a refused `prompt.slot`, stop, and the word `send` gets while stopped, starting and killed.

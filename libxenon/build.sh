@@ -24,15 +24,21 @@ apple)
 	mkdir -p ../../apple/Vendor/llama-macos
 	cp "$lib"/llama-server "$lib"/*.dylib ../../apple/Vendor/llama-macos/
 	cp -R "$(../llama/build.sh ios)"/llama.xcframework ../../apple/Vendor/
+	# Hearing's libraries, which Go opens from the Frameworks folder too.
+	rm -rf ../../apple/Vendor/hearing-macos ../../apple/Vendor/SherpaOnnxC.xcframework ../../apple/Vendor/onnxruntime.xcframework
+	mkdir -p ../../apple/Vendor/hearing-macos
+	cp "$(../hearing/build.sh macos-arm64)"/* ../../apple/Vendor/hearing-macos/
+	cp -R "$(../hearing/build.sh ios)"/*.xcframework ../../apple/Vendor/
 	;;
 desktop)
 	# Windows loads the Go code as a library; Linux runs it as a process of
 	# its own (see cmd/xenon-stdio for why). llama-server for local models runs
-	# beside it.
+	# beside it, and hearing's libraries are beside it too.
 	if [ "$(go env GOOS)" = windows ]; then
 		go build -buildmode=c-shared -tags=$tags -ldflags="$ldflags" -o ../../desktop/libs/xenon.dll ./cmd/xenon-c
 		lib=$(../llama/build.sh windows-x64)
 		cp "$lib"/llama-server.exe "$lib"/*.dll ../../desktop/libs/
+		cp "$(../hearing/build.sh windows-x64)"/* ../../desktop/libs/
 	else
 		go build -tags=$tags -ldflags="$ldflags" -o ../../desktop/libs/xenon-stdio ./cmd/xenon-stdio
 		# GOARCH=arm64 builds for an arm64 computer from any machine.
@@ -41,6 +47,7 @@ desktop)
 		*) lib=$(../llama/build.sh linux-x64) ;;
 		esac
 		cp "$lib"/llama-server "$lib"/*.so ../../desktop/libs/
+		cp "$(../hearing/build.sh linux-x64)"/* ../../desktop/libs/
 	fi
 	;;
 *) echo "usage: $0 android|apple|desktop" >&2; exit 2 ;;

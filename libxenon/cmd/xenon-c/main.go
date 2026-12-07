@@ -63,6 +63,7 @@ type host struct {
 }
 
 func (h host) Event(topic, body string) {
+	h.Told(topic, body) // the speaker is Go's here
 	t, b := C.CString(topic), C.CString(body)
 	defer C.free(unsafe.Pointer(t))
 	defer C.free(unsafe.Pointer(b))

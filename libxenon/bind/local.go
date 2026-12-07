@@ -11,6 +11,7 @@ import (
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 	"github.com/heyxenon/xenon/libxenon/thinking"
 	"github.com/heyxenon/xenon/libxenon/thinking/local"
+	"github.com/heyxenon/xenon/libxenon/voice"
 )
 
 // A model on this device is stopped until it is chosen or started, and
@@ -26,6 +27,7 @@ type localModel struct {
 	mu     sync.Mutex         // one start, stop or end at a time; taken before x.mu, never under it
 	cancel context.CancelFunc // while it starts or runs; cancelling closes llama-server
 	server *local.Server      // while it runs
+	ahead  *voice.Ahead       // while it runs: talk reads the person's words into it
 	ended  chan string        // iPhone: why the app's llama-server ended, under x.mu
 }
 
@@ -87,13 +89,17 @@ func (x *Xenon) stopLocal() {
 	if x.local.cancel != nil {
 		x.local.cancel() // which closes llama-server
 	}
-	x.local.cancel, x.local.server = nil, nil
+	x.local.cancel, x.local.server, x.local.ahead = nil, nil, nil
 }
 
 // load runs m on this device and has it answer, unless it was stopped
 // meanwhile. Until it answers, why it doesn't is a word.
 func (x *Xenon) load(ctx context.Context, m thinking.Model) {
 	agent, server, err := x.runLocal(ctx, m)
+	var ahead *voice.Ahead
+	if err == nil {
+		ahead = voice.NewAhead(ctx, server.Client(), agent.Request, x.voice)
+	}
 	x.local.mu.Lock()
 	defer x.local.mu.Unlock()
 	if ctx.Err() != nil {
@@ -108,13 +114,25 @@ func (x *Xenon) load(ctx context.Context, m thinking.Model) {
 		x.tellLocal(x.chosen(), nil, err)
 		return
 	}
-	x.local.server = server
+	x.local.server, x.local.ahead = server, ahead
 	x.tellLocal(x.chosen(), agent, nil)
 	go x.watch(server)
 	go func() {
 		agent.Warm(ctx)
 		server.Save(ctx)
 	}()
+}
+
+// ahead is the model this device runs, while it answers this device's
+// chats, for talk to read the person's words into.
+func (x *Xenon) ahead() *voice.Ahead {
+	x.local.mu.Lock()
+	ahead := x.local.ahead
+	x.local.mu.Unlock()
+	if answerer := x.answererName(); answerer != "" && answerer != x.deviceName() {
+		return nil
+	}
+	return ahead
 }
 
 // runLocal downloads m if it isn't here yet, saying how far along it is,
@@ -127,7 +145,7 @@ func (x *Xenon) runLocal(ctx context.Context, m thinking.Model) (*thinking.Agent
 	if err != nil {
 		return nil, nil, err
 	}
-	s := local.Settings{Folder: x.libs, Dir: x.dir, Think: m.Think}
+	s := local.Settings{Folder: x.libs, Dir: x.dir, Think: m.Think, Config: x.thinking.Local}
 	if runtime.GOOS == "ios" {
 		s.Serve, s.Dir = x.serveOnApp, os.TempDir()
 	}

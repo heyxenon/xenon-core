@@ -38,8 +38,8 @@ type links struct {
 	open     map[string]*link // by device name
 	dialing  map[string]bool
 	handlers map[string]func(from string, body json.RawMessage)
-	opened   func(device string) // OnLink's
-	closed   func(device string)
+	opened   []func(device string) // OnLink's
+	closed   []func(device string)
 }
 
 // link is the WebSocket to one device, and the messages waiting to go on it.
@@ -64,12 +64,13 @@ func (n *Node) Handle(kind string, handle func(from string, body json.RawMessage
 }
 
 // OnLink calls opened with each device a link opens to, before any of its
-// messages is handled, and closed once that link closes. Call it before
-// Serve.
+// messages is handled, and closed once that link closes. Each caller of it
+// is told. Call it before Serve.
 func (n *Node) OnLink(opened, closed func(device string)) {
 	n.links.mu.Lock()
 	defer n.links.mu.Unlock()
-	n.links.opened, n.links.closed = opened, closed
+	n.links.opened = append(n.links.opened, opened)
+	n.links.closed = append(n.links.closed, closed)
 }
 
 // Send sends device v as a message of kind, after every message sent to it
@@ -195,8 +196,10 @@ func (n *Node) useLink(device string, conn *websocket.Conn) {
 	n.links.mu.Lock()
 	opened := n.links.opened
 	n.links.mu.Unlock()
-	if opened != nil {
-		opened(device)
+	for _, f := range opened {
+		if f != nil {
+			f(device)
+		}
 	}
 	in := make(chan message, linkBacklog)
 	go n.read(conn, in)
@@ -279,7 +282,9 @@ func (n *Node) dropLink(device string, l *link) {
 	}
 	n.forgetState(device)
 	n.table.mu.Unlock()
-	if closed != nil {
-		closed(device)
+	for _, f := range closed {
+		if f != nil {
+			f(device)
+		}
 	}
 }

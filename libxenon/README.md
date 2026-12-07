@@ -18,7 +18,7 @@ The Go library behind every xenon app. It joins the device to the network, keeps
 | `cmd/` | the programs: `xenon-stdio` and `xenon-c` host the library for desktop, `xenon-join` and `xenon-relay` run on the server |
 | `internal/` | helpers no app needs to see |
 
-`xenon.json` holds the settings the apps ship with.
+`xenon.jsonc` holds the settings the apps ship with.
 
 Build for an app with `./build.sh android`, `apple` or `desktop`. Android and Apple produce a library with gomobile, Windows a C library, and Linux a `xenon-stdio` process.
 

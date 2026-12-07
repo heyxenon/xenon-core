@@ -22,7 +22,7 @@ func TestThreads(t *testing.T) {
 		for cpu, capacity := range strings.Fields(c.capacities) {
 			sys["sys/devices/system/cpu/cpu"+strconv.Itoa(cpu)+"/cpu_capacity"] = &fstest.MapFile{Data: []byte(capacity + "\n")}
 		}
-		if got := Threads(sys); got != c.want {
+		if got := Threads(phone, sys); got != c.want {
 			t.Errorf("threads on the %s = %d, want %d", c.phone, got, c.want)
 		}
 	}

@@ -6,7 +6,7 @@ secrets, and calls the provider's models with it. Each device signs in on its ow
 
 ## A provider entry
 
-Each provider is an entry in `accounts` in `xenon.json`, read into `Config` (`provider.go`), which
+Each provider is an entry in `accounts` in `xenon.jsonc`, read into `Config` (`provider.go`), which
 says what each field is. Every provider signs in with OAuth and PKCE, coming back to `127.0.0.1`,
 and reads the person's email from the OpenID Connect ID token. ChatGPT's entry, shortened:
 

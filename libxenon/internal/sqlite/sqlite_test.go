@@ -1,6 +1,14 @@
 package sqlite
 
-import "testing"
+import (
+	"fmt"
+	"syscall"
+	"testing"
+
+	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/ncruces/go-sqlite3"
+	"gorm.io/gorm"
+)
 
 func TestURI(t *testing.T) {
 	for _, c := range []struct{ path, want string }{
@@ -11,5 +19,19 @@ func TestURI(t *testing.T) {
 		if got, want := uri(c.path), c.want+"?"+settings; got != want {
 			t.Errorf("uri(%q) = %q, want %q", c.path, got, want)
 		}
+	}
+}
+
+func TestFull(t *testing.T) {
+	for _, err := range []error{sqlite3.FULL, fmt.Errorf("write chats.db-wal: %w", syscall.ENOSPC)} {
+		db := &gorm.DB{Error: err}
+		full(db)
+		if w, ok := db.Error.(*words.Word); !ok || w.Key != "common.no_space" {
+			t.Errorf("full(%v) = %v, want the word common.no_space", err, db.Error)
+		}
+	}
+	db := &gorm.DB{Error: sqlite3.BUSY}
+	if full(db); db.Error != sqlite3.BUSY {
+		t.Errorf("full(BUSY) = %v, want it as it was", db.Error)
 	}
 }

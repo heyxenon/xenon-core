@@ -9,17 +9,15 @@ import (
 	"strings"
 )
 
-// backgroundCores is the fewest cores Android gives an app behind Home on the phones measured.
-const backgroundCores = 3
-
 // Threads is how many threads llama-server uses on Android: the fast cores
-// the app may run on, at most backgroundCores, or backgroundCores where the
+// the app may run on, at most c's BackgroundCores, or that many where the
 // system doesn't say. Behind Home, Android moves the app onto a few slow
 // cores, and more threads than cores wait on each other until the answer all
 // but stops; in front, slow cores hold the fast ones back. Behind Home the
 // phones measured gave it 3 cores (an A33, a Pixel 10) or 4; the app isn't
 // allowed to read Android's own lists of them.
-func Threads(sys fs.FS) int {
+func Threads(c Config, sys fs.FS) int {
+	backgroundCores := c.BackgroundCores
 	allowed, err := allowedCPUs(sys)
 	if err != nil {
 		return backgroundCores

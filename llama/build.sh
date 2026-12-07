@@ -12,8 +12,8 @@
 # Each build is kept in the cache by its release, this script and its patches,
 # so a machine builds a flavour once. README.md has the rest.
 set -eu
-LLAMA=b12818
-LLAMA_COMMIT=a386950136a817a6e0368446922a48431920103c
+LLAMA=b12977
+LLAMA_COMMIT=1579b02545274244eb159d204218d8dfab37baf0
 IMAGE=ghcr.io/snapdragon-toolchain/arm64-android@sha256:e39e5e9c0957550a92c0de756b7556d81196c7c7f7328ed80de252bfb4878adf
 UBUNTU=ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
 MINGW=mstorsjo/llvm-mingw:20261104@sha256:b2a697af8fc50c5cc56011143453d02168ccfcff635d12ca76a1c363f5f6b0c6

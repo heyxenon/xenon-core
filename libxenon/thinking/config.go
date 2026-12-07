@@ -9,10 +9,11 @@ import (
 	"google.golang.org/adk/v2/session"
 
 	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon/libxenon/thinking/local"
 )
 
 // Config holds the thinking settings: Chats, Zone, Model and Accounts come
-// from the app, per device, and the rest from xenon.json.
+// from the app, per device, and the rest from xenon.jsonc.
 type Config struct {
 	CompactTokens   int     `json:"compactTokens"`   // compact once a chat is this long
 	CompactAt       float64 `json:"compactAt"`       // or this fraction of the context window, if smaller
@@ -26,6 +27,7 @@ type Config struct {
 	// LocalModels are the models xenon offers to run on the device, from a
 	// small phone up to a computer with a graphics card.
 	LocalModels []LocalModel `json:"localModels"`
+	Local       local.Config `json:"local"` // how llama-server runs them
 	// EndpointPresets are the servers the Model page offers to fill in, such as Ollama.
 	EndpointPresets []Endpoint `json:"endpointPresets"`
 

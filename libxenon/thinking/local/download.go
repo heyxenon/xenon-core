@@ -150,10 +150,17 @@ func fetch(ctx context.Context, repo string, f file, dir string, read func(int64
 		read(f.Size)
 		return nil
 	}
+	return Get(ctx, hub+"/"+repo+"/resolve/main/"+f.Name, f.LFS.SHA256, path, read)
+}
+
+// Get downloads url into path, calling read with each block's size, and
+// keeps it only if its SHA-256 is sum, when sum is given. It writes to a
+// ".part" file first, so a download cut short is never taken for the file.
+func Get(ctx context.Context, url, sum, path string, read func(int64)) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	resp, err := get(ctx, hub+"/"+repo+"/resolve/main/"+f.Name)
+	resp, err := get(ctx, url)
 	if err != nil {
 		return err
 	}
@@ -162,16 +169,17 @@ func fetch(ctx context.Context, repo string, f file, dir string, read func(int64
 	if err != nil {
 		return err
 	}
-	sum := sha256.New()
-	_, err = io.Copy(io.MultiWriter(out, sum), io.TeeReader(resp.Body, counter(read)))
+	hash := sha256.New()
+	_, err = io.Copy(io.MultiWriter(out, hash), io.TeeReader(resp.Body, counter(read)))
 	if closeErr := out.Close(); err == nil {
 		err = closeErr
 	}
-	if err == nil && f.LFS.SHA256 != "" && hex.EncodeToString(sum.Sum(nil)) != f.LFS.SHA256 {
+	if err == nil && sum != "" && hex.EncodeToString(hash.Sum(nil)) != sum {
 		os.Remove(path + ".part")
-		err = &words.Word{Key: "model.damaged", Args: words.Args{"file": f.Name}}
+		err = &words.Word{Key: "model.damaged", Args: words.Args{"file": filepath.Base(path)}}
 	}
 	if err != nil {
+		os.Remove(path + ".part") // a retry writes it whole again, so a cut one only takes the space
 		return err
 	}
 	return os.Rename(path+".part", path)

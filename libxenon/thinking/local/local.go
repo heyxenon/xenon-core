@@ -24,7 +24,7 @@ const Provider = "local"
 
 // Settings say how llama-server runs. Folder is the folder the app ships it
 // in, Dir a short folder of the app's own for its socket, and Think has the
-// model think before it answers. Serve, when set, has the app run
+// model think before it answers; Config is xenon.jsonc's. Serve, when set, has the app run
 // llama-server itself, as iOS allows no child processes. It returns a
 // channel that gets why llama-server ended, as exitWhy says, and a func that
 // stops it.
@@ -32,6 +32,7 @@ type Settings struct {
 	Folder string
 	Dir    string
 	Think  bool
+	Config Config
 	Serve  func(args []string, port int) (ended <-chan string, stop func()) `json:"-"`
 }
 
@@ -44,6 +45,7 @@ type Server struct {
 	saved  string       // the file llama-server keeps the warmed-up prompt in
 	why    string       // set before Ended closes
 	stop   func()
+	config Config
 }
 
 // turn lets one llama-server run at a time, so the one before has ended and
@@ -61,7 +63,7 @@ func Start(ctx context.Context, f Files, s Settings) (*Server, error) {
 		if kept != nil && !yield(kept) {
 			return
 		}
-		for _, chip := range device.Chips(listed(ctx, s.Folder), s.Serve != nil) {
+		for _, chip := range device.Chips(listed(ctx, s.Folder, seconds(s.Config.ListTimeoutSeconds)), s.Serve != nil) {
 			if !slices.Equal(chip, kept) && !yield(chip) {
 				return
 			}
@@ -114,9 +116,8 @@ func keep(file, llama string, chip []string) {
 // launch runs llama-server on chip and returns without waiting for it to
 // load: Start waits for that in waitUntilAnswering, which can time out or
 // see it crash. It waits its turn first, so the llama-server before has
-// ended and given its memory back before flags reads how much is free. It
-// deletes the socket a crashed xenon's llama-server left behind. Once
-// llama-server ends, launch gives the turn back and closes Ended.
+// ended and given its memory back before flags reads how much is free. Once
+// llama-server ends, launch gives the turn back.
 func launch(ctx context.Context, f Files, s Settings, chip []string) (*Server, error) {
 	// Wait for the turn: after a Stop and a quick Start, or a chip that
 	// failed, the llama-server before may still be ending.
@@ -133,14 +134,46 @@ func launch(ctx context.Context, f Files, s Settings, chip []string) (*Server, e
 		<-turn
 		return nil, err
 	}
-	// llama-server can't listen where a socket file is already there. No
-	// llama-server uses this one: the turn is ours.
-	os.Remove(socket)
-	// A child process, or on the iPhone the app's own llama-server; ended
-	// gets why it ended, and stop ends it.
-	ended, stop, err := s.run(args, env)
+	// No llama-server uses this socket: the turn is ours.
+	server, err := s.open(socket, args, env, func() { <-turn })
 	if err != nil {
 		<-turn
+		return nil, err
+	}
+	server.saved = filepath.Join(filepath.Dir(f.Model), savedPrompt)
+	return server, nil
+}
+
+// StartVoice runs Pocket TTS, the natural voice, on a llama-server of its
+// own, speaking in voice, and waits until it has loaded: f.Model is its
+// backbone and f.Picture the mmproj that holds its voices. It listens on a
+// socket of its own, so it never takes the chat model's slot, and it doesn't
+// wait for turn, which is for the chat model. Cancelling ctx closes it.
+func StartVoice(ctx context.Context, f Files, voice string, s Settings) (*Server, error) {
+	socket := filepath.Join(s.Dir, voiceSocket)
+	server, err := s.open(socket, voiceFlags(f, voice, s.Config, socket), nil, func() {})
+	if err != nil {
+		return nil, err
+	}
+	loading, cancel := context.WithTimeout(ctx, seconds(s.Config.StartTimeoutSeconds))
+	defer cancel()
+	if err := server.waitUntilLoaded(ctx, loading); err != nil {
+		return nil, err
+	}
+	context.AfterFunc(ctx, server.Close)
+	return server, nil
+}
+
+// open runs llama-server with args, listening on socket, and returns at
+// once. It deletes the socket a crashed xenon's llama-server left behind.
+// Once llama-server ends, it calls ended and closes Ended.
+func (s Settings) open(socket string, args, env []string, ended func()) (*Server, error) {
+	// llama-server can't listen where a socket file is already there.
+	os.Remove(socket)
+	// A child process, or on the iPhone the app's own llama-server; why
+	// gets why it ended, and stop ends it.
+	why, stop, err := s.run(args, env)
+	if err != nil {
 		return nil, err
 	}
 	done := make(chan struct{})
@@ -148,12 +181,12 @@ func launch(ctx context.Context, f Files, s Settings, chip []string) (*Server, e
 	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return new(net.Dialer).DialContext(ctx, "unix", socket)
 	}
-	server := &Server{Ended: done, client: &http.Client{Transport: &http.Transport{DialContext: dial}}, saved: filepath.Join(filepath.Dir(f.Model), savedPrompt), stop: stop}
-	// Once it ends: keep why, let the next llama-server start, and tell
-	// those waiting on Ended (waitUntilAnswering, Close, bind's watch).
+	server := &Server{Ended: done, client: &http.Client{Transport: &http.Transport{DialContext: dial}}, stop: stop, config: s.Config}
+	// Once it ends: keep why, call ended, and tell those waiting on Ended
+	// (waitUntilLoaded, Close, bind's watch).
 	go func() {
-		server.why = <-ended
-		<-turn
+		server.why = <-why
+		ended()
 		close(done)
 	}()
 	return server, nil
@@ -161,10 +194,23 @@ func launch(ctx context.Context, f Files, s Settings, chip []string) (*Server, e
 
 // waitUntilAnswering waits until the model has loaded and answers, then
 // reads its context window into Window. If either fails or takes longer than
-// startTimeout, it closes llama-server.
+// its StartTimeoutSeconds, it closes llama-server.
 func (s *Server) waitUntilAnswering(ctx context.Context) error {
-	loading, cancel := context.WithTimeout(ctx, startTimeout)
+	loading, cancel := context.WithTimeout(ctx, seconds(s.config.StartTimeoutSeconds))
 	defer cancel()
+	if err := s.waitUntilLoaded(ctx, loading); err != nil {
+		return err
+	}
+	var err error
+	if s.Window, err = s.window(loading); err != nil {
+		s.Close()
+	}
+	return err
+}
+
+// waitUntilLoaded waits until llama-server has loaded its model, as long as
+// loading lets it; if loading ends first, it closes llama-server.
+func (s *Server) waitUntilLoaded(ctx, loading context.Context) error {
 	for !s.healthy(loading) {
 		select {
 		case <-s.Ended:
@@ -175,14 +221,10 @@ func (s *Server) waitUntilAnswering(ctx context.Context) error {
 				return ctx.Err()
 			}
 			return &words.Word{Key: "model.never_answered"}
-		case <-time.After(healthPoll):
+		case <-time.After(seconds(s.config.HealthPollSeconds)):
 		}
 	}
-	var err error
-	if s.Window, err = s.window(loading); err != nil {
-		s.Close()
-	}
-	return err
+	return nil
 }
 
 // Client is the HTTP client that reaches llama-server, through its socket.

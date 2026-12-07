@@ -163,6 +163,7 @@ type app struct {
 }
 
 func (a *app) Event(topic, body string) {
+	a.Told(topic, body) // the speaker is Go's here
 	a.send(event{topic, body})
 }
 

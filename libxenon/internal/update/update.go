@@ -22,7 +22,7 @@ import (
 	"github.com/heyxenon/xenon/libxenon/internal/words"
 )
 
-// Config is xenon.json's "update": where the signed list of releases is and
+// Config is xenon.jsonc's "update": where the signed list of releases is and
 // the key it is signed with.
 type Config struct {
 	ManifestURL string `json:"manifestUrl"`

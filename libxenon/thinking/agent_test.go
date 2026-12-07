@@ -182,6 +182,27 @@ func TestOnlyTextStreams(t *testing.T) {
 	}
 }
 
+// A tool call is guarded against the chat's latest message.
+func TestGuardHearsTheLatestMessage(t *testing.T) {
+	c := testConfig()
+	c.Tools = phoneTools(t)
+	var said, called string
+	c.Guard = func(_ context.Context, s, tool string, _ map[string]any) (map[string]any, error) {
+		said, called = s, tool
+		return nil, nil
+	}
+	a, err := newAgent(c, &teller{}, nil, 100000, persona)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := answer(t, a, Message{ID: "m1", Text: "what is on screen?"}); err != nil {
+		t.Fatal(err)
+	}
+	if said != "what is on screen?" || called != "screen" {
+		t.Errorf("guard got %q for %q; want %q for %q", said, called, "what is on screen?", "screen")
+	}
+}
+
 // teller streams a sentence and a call to screen in one piece, then gives
 // them whole; once it has the screen, it answers.
 type teller struct{ calls int }
