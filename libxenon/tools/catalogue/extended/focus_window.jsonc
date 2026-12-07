@@ -8,5 +8,6 @@
     "required": ["window"],
     "additionalProperties": false,
   },
+  "acts": true,
   "platforms": ["macos", "windows", "linux"],
 }

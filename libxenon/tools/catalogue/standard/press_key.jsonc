@@ -1,7 +1,7 @@
 {
-  "description": "Press a key or a shortcut in the window in front, such as enter, esc, tab, F5 or ctrl+s; returns the screen.",
+  "description": "Press a key or a shortcut in the window in front, such as enter, esc, tab, F5 or ctrl+s; returns what it did and the screen with a picture.",
   "descriptions": {
-    "android": "Press a system key: back, home, recents, or enter; returns the screen.",
+    "android": "Press a system key: back, home, recents, or enter; returns what it did and the screen with a picture.",
   },
   "inputSchema": {
     "type": "object",
@@ -11,5 +11,6 @@
     "required": ["key"],
     "additionalProperties": false,
   },
+  "acts": true,
   "platforms": ["android", "macos", "windows", "linux"],
 }

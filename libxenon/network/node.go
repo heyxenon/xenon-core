@@ -126,6 +126,8 @@ func join(ctx context.Context, c Config, heard func(ipn.Notify)) (*Node, error) 
 		ts.Close()
 		return nil, err
 	}
+	// A request cancelled while dialing would leave its connection idle, and ts.Close then waits 5 s for it.
+	lc = &local.Client{Dial: lc.Dial, Transport: &http.Transport{DialContext: lc.Dial, DisableKeepAlives: true}}
 
 	ip4, _ := ts.TailscaleIPs()
 	life, end := context.WithCancel(context.Background())

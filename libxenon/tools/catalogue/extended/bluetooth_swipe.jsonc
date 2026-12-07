@@ -13,5 +13,6 @@
     "required": ["device", "from_x", "from_y", "to_x", "to_y"],
     "additionalProperties": false,
   },
+  "acts": true,
   "platforms": ["android", "ios", "macos", "windows", "linux"],
 }

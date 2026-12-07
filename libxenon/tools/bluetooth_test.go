@@ -55,7 +55,7 @@ func TestBluetoothPressShowsScreen(t *testing.T) {
 	if err != nil || res.IsError {
 		t.Fatal(err, res)
 	}
-	if got := firstText(res); got != `{"device":"ipad","screen":"not shown"}` {
+	if got := firstText(res); got != `{"device":"ipad","did":"Pressed home","screen_error":"not shown"}` {
 		t.Errorf("the ipad's press gave %s", got)
 	}
 }

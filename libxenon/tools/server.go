@@ -19,6 +19,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -50,6 +51,7 @@ type entry struct {
 	Descriptions map[network.Platform]string `json:"descriptions"` // where a platform's words differ
 	Platforms    []network.Platform          `json:"platforms"`
 	WaitSeconds  int                         `json:"waitSeconds"` // how long Go waits for the app's answer, if not a minute
+	Acts         bool                        `json:"acts"`        // it acts on a screen, so it runs alone on its device
 	Size         Size                        `json:"-"`
 }
 
@@ -120,7 +122,7 @@ func Server(d Device) (*Tools, error) {
 		}
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "xenon"}, nil)
-	s.AddReceivingMiddleware(plainArguments, unlisted, logged)
+	s.AddReceivingMiddleware(plainArguments, unlisted, logged, oneActor())
 	folder := files.Folder{Dir: d.Files, Allow: d.allow, Open: d.open}
 	mcp.AddTool(s, files.ReceiveTool, folder.Receive)
 	goTools := d.goTools(folder)
@@ -271,6 +273,54 @@ func logged(next mcp.MethodHandler) mcp.MethodHandler {
 		}
 		return res, err
 	}
+}
+
+// oneActor runs one acting tool at a time per screen, whoever calls it: this
+// device's model, another device's, a plugin. Two hands on one screen undo
+// each other's work. A Bluetooth tool acts on its paired device's screen, so
+// it waits only for others on that device.
+func oneActor() mcp.Middleware {
+	var mu sync.Mutex
+	screens := map[string]chan struct{}{}
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			call, ok := req.(*mcp.CallToolRequest)
+			if !ok || !acts(call.Params.Name) {
+				return next(ctx, method, req)
+			}
+			mu.Lock()
+			screen := screenOf(call)
+			acting, ok := screens[screen]
+			if !ok {
+				acting = make(chan struct{}, 1)
+				screens[screen] = acting
+			}
+			mu.Unlock()
+			select {
+			case acting <- struct{}{}:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			defer func() { <-acting }()
+			return next(ctx, method, req)
+		}
+	}
+}
+
+// screenOf names the screen a call acts on: a Bluetooth tool's device, else this device's, "".
+func screenOf(call *mcp.CallToolRequest) string {
+	if !strings.HasPrefix(call.Params.Name, "bluetooth_") {
+		return ""
+	}
+	var args struct{ Device string }
+	json.Unmarshal(call.Params.Arguments, &args)
+	return "bluetooth " + args.Device
+}
+
+// acts says whether the tool named acts on a screen.
+func acts(name string) bool {
+	e, ok := entryNamed(name)
+	return ok && e.Acts
 }
 
 // Names lists the tools of the given sizes.

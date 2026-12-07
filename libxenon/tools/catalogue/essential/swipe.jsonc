@@ -1,5 +1,5 @@
 {
-  "description": "Swipe across the screen: up scrolls content down; returns the screen.",
+  "description": "Swipe across the screen: up scrolls content down; returns what it did and the screen with a picture.",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -12,5 +12,6 @@
     "required": ["direction"],
     "additionalProperties": false,
   },
+  "acts": true,
   "platforms": ["android"],
 }

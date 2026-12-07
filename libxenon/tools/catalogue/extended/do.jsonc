@@ -22,5 +22,6 @@
     "required": ["steps"],
     "additionalProperties": false,
   },
+  "acts": true,
   "platforms": ["android", "macos", "windows", "linux"],
 }

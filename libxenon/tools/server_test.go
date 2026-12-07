@@ -139,3 +139,68 @@ func TestAppToolNeeds(t *testing.T) {
 		t.Fatalf("went ahead: %v after %d runs", err, runs.Load())
 	}
 }
+
+// Acting tools run one at a time on a device, whoever calls them; the other
+// tools don't wait for them.
+func TestOneActor(t *testing.T) {
+	var running atomic.Int32
+	var overlapped atomic.Bool
+	release := make(chan struct{})
+	answer := func(ctx context.Context, name string, _ map[string]any) (map[string]any, error) {
+		if name == "device_state" {
+			return map[string]any{}, nil
+		}
+		if running.Add(1) > 1 {
+			overlapped.Store(true)
+		}
+		defer running.Add(-1)
+		<-release
+		return map[string]any{}, nil
+	}
+	s, err := Server(Device{Platform: network.Android, AppTools: []string{"tap_at", "device_state"}, RunOnApp: answer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func() *mcp.ClientSession {
+		session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), s, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return session
+	}
+	done := make(chan string)
+	for range 3 {
+		session := open()
+		go func() {
+			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "tap_at", Arguments: map[string]any{"x": 1, "y": 1}})
+			if err != nil {
+				done <- err.Error()
+				return
+			}
+			done <- firstText(res)
+		}()
+	}
+	for running.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	if got := call(t, open(), "device_state", map[string]any{}); got != "" {
+		t.Errorf("device_state failed: %s", got)
+	}
+	close(release)
+	for range 3 {
+		<-done
+	}
+	if overlapped.Load() {
+		t.Error("two acting tools ran at once")
+	}
+}
+
+// A Bluetooth tool waits only for others acting on its paired device.
+func TestScreenOf(t *testing.T) {
+	for name, want := range map[string]string{"tap_at": "", "bluetooth_tap": "bluetooth ipad"} {
+		call := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: name, Arguments: json.RawMessage(`{"device":"ipad"}`)}}
+		if got := screenOf(call); got != want {
+			t.Errorf("screenOf(%s) = %q, want %q", name, got, want)
+		}
+	}
+}

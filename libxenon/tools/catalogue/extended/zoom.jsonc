@@ -1,14 +1,15 @@
 {
-  "description": "Zoom at a place in the window in front, as a pinch does.",
+  "description": "Zoom at a place in the window in front, as a pinch does; returns what it did and the screen with a picture.",
   "inputSchema": {
     "type": "object",
     "properties": {
-      "x": {"type": "integer", "minimum": 0, "maximum": 1000, "description": "Where to zoom, across."},
-      "y": {"type": "integer", "minimum": 0, "maximum": 1000, "description": "Where to zoom, down."},
+      "x": {"type": "integer", "minimum": 0, "maximum": 1000, "description": "Where to zoom, 0 to 1000 across the latest picture."},
+      "y": {"type": "integer", "minimum": 0, "maximum": 1000, "description": "Where to zoom, 0 to 1000 down the latest picture."},
       "direction": {"type": "string", "enum": ["in", "out"], "description": "in to zoom closer, out to zoom away."},
     },
     "required": ["x", "y", "direction"],
     "additionalProperties": false,
   },
+  "acts": true,
   "platforms": ["macos", "windows", "linux"],
 }
