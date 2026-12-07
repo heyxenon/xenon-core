@@ -25,13 +25,13 @@ func TestURI(t *testing.T) {
 func TestFull(t *testing.T) {
 	for _, err := range []error{sqlite3.FULL, fmt.Errorf("write chats.db-wal: %w", syscall.ENOSPC)} {
 		db := &gorm.DB{Error: err}
-		full(db)
+		failed(db)
 		if w, ok := db.Error.(*words.Word); !ok || w.Key != "common.no_space" {
-			t.Errorf("full(%v) = %v, want the word common.no_space", err, db.Error)
+			t.Errorf("failed(%v) = %v, want the word common.no_space", err, db.Error)
 		}
 	}
 	db := &gorm.DB{Error: sqlite3.BUSY}
-	if full(db); db.Error != sqlite3.BUSY {
-		t.Errorf("full(BUSY) = %v, want it as it was", db.Error)
+	if failed(db); db.Error != sqlite3.BUSY {
+		t.Errorf("failed(BUSY) = %v, want it as it was", db.Error)
 	}
 }

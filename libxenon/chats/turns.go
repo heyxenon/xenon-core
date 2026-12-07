@@ -255,13 +255,14 @@ func (c *Chats) runningAny() bool {
 	return c.running != nil
 }
 
-// stopRunning stops the turn this device runs, if any, and waits for it to
-// end, as long as ctx lets it: what it stores as it stops is then here.
-func (c *Chats) stopRunning(ctx context.Context) {
+// stopAndWait stops the turn this device runs of chat, or of any chat when
+// chat is "", and waits for it to end, as long as ctx lets it: what it
+// stores as it stops is then here.
+func (c *Chats) stopAndWait(ctx context.Context, chat string) {
 	c.mu.Lock()
 	t := c.running
 	c.mu.Unlock()
-	if t == nil {
+	if t == nil || chat != "" && t.chat != chat {
 		return
 	}
 	t.stop(thinking.ErrStopped)

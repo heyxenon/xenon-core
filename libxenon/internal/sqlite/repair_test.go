@@ -20,7 +20,7 @@ func TestRepair(t *testing.T) {
 		schema(t, db, "DELETE FROM sqlite_master WHERE name = 'sqlite_autoindex_t_1'", "UPDATE sqlite_master SET sql = '"+bare+"' WHERE name = 't'")
 	})
 	session(t, path, func(db *gorm.DB) {
-		run(t, db, "INSERT INTO t VALUES ('a', 'new')")
+		run(t, db, "INSERT INTO t VALUES ('a', 'new')", "PRAGMA user_version = 0") // as a damaged database's first error marks it
 		schema(t, db, fmt.Sprintf("INSERT INTO sqlite_master VALUES ('index', 'sqlite_autoindex_t_1', 't', %d, NULL)", index), "UPDATE sqlite_master SET sql = '"+keyed+"' WHERE name = 't'")
 	})
 	session(t, path, func(db *gorm.DB) {

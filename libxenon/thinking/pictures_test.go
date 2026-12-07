@@ -3,6 +3,8 @@ package thinking
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"iter"
 	"slices"
 	"testing"
@@ -54,25 +56,59 @@ func (l *looker) GenerateContent(_ context.Context, req *model.LLMRequest, _ boo
 }
 
 // The phone's app answers screen with a picture, and the model gets it as an
-// image after the tool's result.
+// image after the tool's result, in that request and in the next turn's.
 func TestModelSeesToolPictures(t *testing.T) {
 	jpeg := []byte{0xff, 0xd8, 0xff}
 	c := testConfig()
-	c.Tools = phoneTools(t)
+	c.Tools, c.Pictures = phoneTools(t), t.TempDir()
 	llm := &looker{}
 	a, err := newAgent(c, llm, nil, 100000, persona)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := answer(t, a, Message{ID: "m1", Text: "what's on the screen?"}); err != nil {
-		t.Fatal(err)
+	for _, m := range []Message{{ID: "m1", Text: "what's on the screen?"}, {ID: "m2", Text: "and now?"}} {
+		if _, err := answer(t, a, m); err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(llm.last, func(c *genai.Content) bool { return c.Parts[0].FunctionResponse != nil })
+		if i < 0 {
+			t.Fatalf("the model got no tool result after %q", m.Text)
+		}
+		parts := llm.last[i].Parts
+		if len(parts) != 2 {
+			t.Fatalf("the model got %+v after the tool ran", parts)
+		}
+		if image := parts[1].InlineData; image == nil || image.MIMEType != "image/jpeg" || !bytes.Equal(image.Data, jpeg) {
+			t.Errorf("the model got %+v, not the picture", parts[1])
+		}
 	}
+}
 
-	parts := llm.last[len(llm.last)-1].Parts
-	if len(parts) != 2 || parts[0].FunctionResponse == nil {
-		t.Fatalf("the model got %+v after the tool ran", parts)
+// Of many pictures, a request shows the newest, and the oldest drop out in
+// steps.
+func TestPicturesShownDropOutInSteps(t *testing.T) {
+	dir := t.TempDir()
+	p := pictures{dir}
+	var contents []*genai.Content
+	var shown []int
+	for i := range 12 {
+		data := []byte{byte(i)}
+		sum := sha256.Sum256(data)
+		hash := hex.EncodeToString(sum[:])
+		if err := KeepPicture(dir, hash, data); err != nil {
+			t.Fatal(err)
+		}
+		output := "{}\n[picture " + hash + " image/jpeg]"
+		contents = append(contents, &genai.Content{Role: genai.RoleUser, Parts: []*genai.Part{{FunctionResponse: &genai.FunctionResponse{Response: map[string]any{"output": output}}}}})
+		req := &model.LLMRequest{Contents: slices.Clone(contents)}
+		p.show(nil, req)
+		n := 0
+		for _, c := range req.Contents {
+			n += len(c.Parts) - 1
+		}
+		shown = append(shown, n)
 	}
-	if image := parts[1].InlineData; image == nil || image.MIMEType != "image/jpeg" || !bytes.Equal(image.Data, jpeg) {
-		t.Errorf("the model got %+v, not the picture", parts[1])
+	if want := []int{1, 2, 3, 4, 5, 6, 2, 3, 4, 5, 6, 2}; !slices.Equal(shown, want) {
+		t.Errorf("shown %v pictures, want %v", shown, want)
 	}
 }

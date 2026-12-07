@@ -14,8 +14,8 @@ const (
 	// catchUpWait bounds catching up with one peer.
 	catchUpWait = time.Minute
 
-	// turnEndWait bounds how long a device leaving the network waits for
-	// the turn it stopped to end.
+	// turnEndWait bounds how long a device waits for a turn it stopped to
+	// end, as it leaves the network or deletes the chat.
 	turnEndWait = 10 * time.Second
 )
 
@@ -142,7 +142,7 @@ func (c *Chats) handOver(ctx context.Context, anyway bool) error {
 		}
 	}
 	stopping, cancel := context.WithTimeout(ctx, turnEndWait)
-	c.stopRunning(stopping) // so the peers take what it stores as it ends
+	c.stopAndWait(stopping, "") // so the peers take what it stores as it ends
 	cancel()
 	node := c.joined()
 	var online []string

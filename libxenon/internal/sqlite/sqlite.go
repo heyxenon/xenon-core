@@ -3,6 +3,7 @@ package sqlite
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"net/url"
 	"path/filepath"
@@ -33,17 +34,47 @@ func Open(path string) (*gorm.DB, error) {
 	}
 	c := db.Callback()
 	err = errors.Join(
-		c.Create().After("*").Register("xenon:full", full),
-		c.Query().After("*").Register("xenon:full", full),
-		c.Update().After("*").Register("xenon:full", full),
-		c.Delete().After("*").Register("xenon:full", full),
-		c.Row().After("*").Register("xenon:full", full),
-		c.Raw().After("*").Register("xenon:full", full),
+		c.Create().After("*").Register("xenon:failed", failed),
+		c.Query().After("*").Register("xenon:failed", failed),
+		c.Update().After("*").Register("xenon:failed", failed),
+		c.Delete().After("*").Register("xenon:failed", failed),
+		c.Row().After("*").Register("xenon:failed", failed),
+		c.Raw().After("*").Register("xenon:failed", failed),
 	)
-	if err := repair(db); err != nil {
-		log.Printf("sqlite: couldn't repair %s: %v", filepath.Base(path), err)
+	if err := checkOnce(db); err != nil {
+		log.Printf("sqlite: couldn't check %s: %v", filepath.Base(path), err)
 	}
 	return db, err
+}
+
+// checkedVersion is the user_version of a database checked since it could
+// last have been damaged.
+const checkedVersion = 1
+
+// checkOnce checks the database, and repairs it, unless it was checked
+// since it could last have been damaged: integrity_check reads the whole
+// file, too slow for every open.
+func checkOnce(db *gorm.DB) error {
+	var version int
+	if err := db.Raw("PRAGMA user_version").Scan(&version).Error; err != nil || version >= checkedVersion {
+		return err
+	}
+	if err := repair(db); err != nil {
+		return err
+	}
+	return db.Exec(fmt.Sprintf("PRAGMA user_version = %d", checkedVersion)).Error
+}
+
+// failed tells a full disk as a word, and has a database that said it is
+// damaged checked as it next opens.
+func failed(db *gorm.DB) {
+	if errors.Is(db.Error, sqlite3.CORRUPT) {
+		log.Printf("sqlite: damaged: %v", db.Error)
+		if conn, err := db.DB(); err == nil {
+			conn.Exec("PRAGMA user_version = 0") // past gorm, so this callback can't come again
+		}
+	}
+	db.Error = Full(db.Error)
 }
 
 // Full tells a full disk as a word the person can read, not the error with
@@ -55,8 +86,6 @@ func Full(err error) error {
 	}
 	return err
 }
-
-func full(db *gorm.DB) { db.Error = Full(db.Error) }
 
 // uri has no host, so a Windows path stays file:C:/… rather than file:/C:/….
 func uri(path string) string {

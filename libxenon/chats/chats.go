@@ -134,6 +134,11 @@ func (c *Chats) Close() error {
 	return db.Close()
 }
 
+// Pictures is the folder that keeps the pictures the chats' tools returned.
+func (c *Chats) Pictures() string {
+	return filepath.Join(c.config.Dir, "pictures")
+}
+
 // Service is where the agent keeps the chats.
 func (c *Chats) Service() session.Service {
 	return stamped{Service: c.events, chats: c}
@@ -202,10 +207,12 @@ func (c *Chats) Delete(ctx context.Context, chat string) error {
 	return nil
 }
 
-// forget deletes chat's events and queue on this device, stopping its
-// turn, and keeps that it was deleted.
+// forget deletes chat's events and queue on this device, once its turn
+// has stopped, and keeps that it was deleted.
 func (c *Chats) forget(ctx context.Context, chat string) error {
-	c.stopHere(chat)
+	stopping, cancel := context.WithTimeout(ctx, turnEndWait)
+	c.stopAndWait(stopping, chat)
+	cancel()
 	if err := c.db.WithContext(ctx).Delete(&Queued{}, "chat = ?", chat).Error; err != nil {
 		return err
 	}

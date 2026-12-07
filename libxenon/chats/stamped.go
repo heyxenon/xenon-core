@@ -22,12 +22,14 @@ type stamped struct {
 }
 
 func (s stamped) AppendEvent(ctx context.Context, chat session.Session, e *session.Event) error {
-	// In UTC, so every device keeps and tells a time the same way.
-	e.Timestamp = after(chat.Events(), e.Timestamp).UTC()
-	if e.CustomMetadata == nil {
-		e.CustomMetadata = map[string]any{}
+	if !thinking.Interrupted(e) { // made alike on every device, from the call it answers
+		// In UTC, so every device keeps and tells a time the same way.
+		e.Timestamp = after(chat.Events(), e.Timestamp).UTC()
+		if e.CustomMetadata == nil {
+			e.CustomMetadata = map[string]any{}
+		}
+		e.CustomMetadata[deviceKey] = s.chats.config.Device()
 	}
-	e.CustomMetadata[deviceKey] = s.chats.config.Device()
 	if err := s.Service.AppendEvent(ctx, chat, e); err != nil {
 		return err
 	}

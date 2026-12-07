@@ -37,12 +37,12 @@ llama-server   a child process; on iPhone the app runs it. Reached through <dir>
 
 | File | Job |
 |---|---|
-| `agent.go` | `Agent`: one model's llmagent and runner over the chats store; `Answer` runs a turn; `Warm` reads the prompt in ahead |
+| `agent.go` | `Agent`: one model's llmagent and runner over the chats store; `Answer` runs a turn; `Warm` reads the prompt in ahead. A turn cut short (stopped, failed, or killed with the app) answers each tool call it left open with `{"error":"interrupted"}`, under an ID made from the call's, so the chat stays what the model is sent; a cut turn's tools never run again by themselves. Compaction runs after a turn, every `compactTurns` turns; only a turn that alone fills `compactAt` of the window compacts while it runs |
 | `local.go` | `Local`: an `Agent` for the model a `local.Server` runs, its reply capped, with `persona-small.md`; `gone` turns a broken connection into `chat.model_gone` |
 | `request.go` | `Request`: the exact body a turn would send the model on this device, from a dry run on a copy of the chat kept in memory; `capture`, in `Local`'s client, keeps it instead of sending it. Voice drafts the reply with it (`voice/README.md#answering-early`) |
 | `model.go` | `Models`: catwalk's providers that take a key; `find`, `modelFor` |
 | `config.go` | `Config` (xenon.jsonc's `thinking`, with `localModels`, plus per-device fields), `toolsFor`, `Model` |
-| `pictures.go` | keeps the images tool results carry and adds them to the next model call |
+| `pictures.go` | keeps each image a tool returns as a file named by its hash (`chats`' `pictures` folder), leaves a note of it in the stored result, and shows the model the newest of them on every request, rebuilt from the chat |
 
 ## What exists when
 

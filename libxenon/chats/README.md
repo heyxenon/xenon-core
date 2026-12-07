@@ -146,7 +146,7 @@ Word     {"word", "args"?}
 |---|---|
 | `running` | The turn is answering. |
 | `done` | It answered. |
-| `stopped` | Someone stopped it, or its device lost it while away. What it stored stays, and the reply it was writing, if any, comes first as an entry with `"stopped":true` (with `error` set if that couldn't be kept); when the chat's last entry is that one, it already says the turn stopped. |
+| `stopped` | Someone stopped it, its device lost it while away, or the app closed while it ran a tool: such a turn isn't run again by itself, and the model learns the tool was interrupted with the next message. What it stored stays, and the reply it was writing, if any, comes first as an entry with `"stopped":true` (with `error` set if that couldn't be kept); when the chat's last entry is that one, it already says the turn stopped. |
 | `failed` | It ended with `error`. When the model refused or failed, its messages stay in the history, and the next message's turn answers them too. When there was no model, they stay in the queue. |
 | `away` | The device running it went off the network. When it comes back, the next state is how that turn is, or `stopped` if the device lost it. Meanwhile another device may take the chat on. |
 

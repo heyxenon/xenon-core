@@ -3,8 +3,12 @@ package thinking
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/base32"
 	"errors"
+	"log"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -68,7 +72,7 @@ func New(c Config) (*Agent, error) {
 // newAgent takes the model's context window, which sizes compaction and
 // picks the tools the model gets.
 func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window int, prompt string) (*Agent, error) {
-	kept := &pictures{}
+	kept := pictures{c.Pictures}
 	client := mcp.NewClient(&mcp.Implementation{Name: AppName}, nil)
 	client.AddSendingMiddleware(kept.keep)
 	tools, err := mcptoolset.New(mcptoolset.Config{Client: client, Transport: c.Tools})
@@ -98,8 +102,10 @@ func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window 
 		SessionService:    c.Chats,
 		AutoCreateSession: true,
 		Compaction: &compaction.Config{
-			// Every request resends the chat, so compact early even with a large window.
-			TokenThreshold:     min(c.CompactTokens, int(float64(window)*c.CompactAt)),
+			// After a turn, so a running turn's history stays as its thoughts were made on.
+			CompactionInterval: c.CompactTurns,
+			// Only a turn that alone nears the window compacts as it runs, rather than fail.
+			TokenThreshold:     int(float64(window) * c.CompactAt),
 			EventRetentionSize: c.KeptEvents,
 		},
 	})
@@ -157,7 +163,8 @@ const messageIDKey = "messageID"
 // Answer runs a turn of chat that answers messages, storing only those the
 // chat doesn't hold, so a failed turn runs again and an answered one returns
 // at once, and streams each reply's text and thoughts to onParts; cancel ctx
-// to stop it, and don't overlap calls.
+// to stop it, and don't overlap calls. A turn cut short leaves no tool call
+// without an answer, and its tools never run again by themselves.
 func (a *Agent) Answer(ctx context.Context, chat string, messages []Message, onParts func([]*genai.Part)) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -168,8 +175,15 @@ func (a *Agent) Answer(ctx context.Context, chat string, messages []Message, onP
 	if err != nil {
 		return err
 	}
+	closed, err := a.closeOpenCalls(ctx, chat, events)
+	if err != nil {
+		return err
+	}
 	fresh := unstored(events, messages)
-	if len(fresh) == 0 && answered(events) {
+	if len(fresh) == 0 && (closed || answered(events)) {
+		if closed {
+			return ErrStopped // a turn cut short mid-tool; the next message's turn goes on from it
+		}
 		return nil
 	}
 	// With nothing new to store, the turn answers what the chat holds.
@@ -177,25 +191,41 @@ func (a *Agent) Answer(ctx context.Context, chat string, messages []Message, onP
 	if len(fresh) > 0 {
 		said = Content(time.Now().In(a.config.Zone), fresh)
 	}
+	writing, invocation, err := a.run(ctx, chat, said, onParts)
+	if err != nil || ctx.Err() != nil {
+		a.closeLeftOpen(context.WithoutCancel(ctx), chat)
+	}
+	if err != nil {
+		return err
+	}
+	if errors.Is(context.Cause(ctx), ErrStopped) {
+		return a.stopped(context.WithoutCancel(ctx), chat, invocation, writing)
+	}
+	return context.Cause(ctx) // nil unless cancelled
+}
+
+// run runs the model on chat, with said as the person's new words if any,
+// until it answers or ctx ends. It returns the text of the reply it was
+// writing when ctx ended, and the turn's invocation.
+func (a *Agent) run(ctx context.Context, chat string, said *genai.Content, onParts func([]*genai.Part)) (writing, invocation string, err error) {
 	run := agent.RunConfig{StreamingMode: agent.StreamingModeSSE, MaxLLMCalls: a.config.Steps}
-	var writing strings.Builder // the text of the reply being written, until it is stored
-	invocation := ""
+	var text strings.Builder // the text of the reply being written, until it is stored
 	for e, err := range a.runner.Run(ctx, UserID, chat, said, run) {
 		if ctx.Err() != nil {
 			break
 		}
 		if err != nil {
-			return err
+			return "", invocation, err
 		}
 		if failed(e) {
-			return &words.Word{Key: "chat.failed", Args: words.Args{"why": strings.TrimSpace(e.ErrorCode + " " + e.ErrorMessage)}}
+			return "", invocation, &words.Word{Key: "chat.failed", Args: words.Args{"why": strings.TrimSpace(e.ErrorCode + " " + e.ErrorMessage)}}
 		}
 		if e.Author != AppName || e.Content == nil {
 			continue
 		}
 		invocation = e.InvocationID
 		if !e.Partial {
-			writing.Reset() // the reply is stored, whole
+			text.Reset() // the reply is stored, whole
 			continue
 		}
 		pieces := textAndThoughts(e.Content.Parts)
@@ -204,14 +234,112 @@ func (a *Agent) Answer(ctx context.Context, chat string, messages []Message, onP
 		}
 		for _, p := range pieces {
 			if !p.Thought {
-				writing.WriteString(p.Text)
+				text.WriteString(p.Text)
 			}
 		}
 	}
-	if errors.Is(context.Cause(ctx), ErrStopped) {
-		return a.stopped(context.WithoutCancel(ctx), chat, invocation, writing.String())
+	return text.String(), invocation, nil
+}
+
+// closeLeftOpen closes the tool calls a turn cut short left open; should
+// that fail, the chat's next turn closes them.
+func (a *Agent) closeLeftOpen(ctx context.Context, chat string) {
+	events, err := a.events(ctx, chat)
+	if err == nil {
+		_, err = a.closeOpenCalls(ctx, chat, events)
 	}
-	return context.Cause(ctx) // nil unless cancelled
+	if err != nil {
+		log.Printf("thinking: couldn't close the open tool calls of %s: %v", chat, err)
+	}
+}
+
+// closeOpenCalls stores an interrupted answer to each tool call in events
+// that has none, as a turn cut short leaves them, and reports whether there
+// were any. Each answer is the same on every device, so two that close one
+// call store one event.
+func (a *Agent) closeOpenCalls(ctx context.Context, chat string, events []*session.Event) (bool, error) {
+	open := openCalls(events)
+	if len(open) == 0 {
+		return false, nil
+	}
+	got, err := a.config.Chats.Get(ctx, &session.GetRequest{AppName: AppName, UserID: UserID, SessionID: chat})
+	if err != nil {
+		return false, err
+	}
+	for _, c := range open {
+		if err := a.config.Chats.AppendEvent(ctx, got.Session, interrupted(c.event, c.call)); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// openCall is a tool call in the event that made it.
+type openCall struct {
+	event *session.Event
+	call  *genai.FunctionCall
+}
+
+// openCalls lists the tool calls in events that no event answers.
+func openCalls(events []*session.Event) []openCall {
+	answered := map[string]bool{}
+	for _, e := range events {
+		if e.Content != nil {
+			for _, p := range e.Content.Parts {
+				if p.FunctionResponse != nil {
+					answered[p.FunctionResponse.ID] = true
+				}
+			}
+		}
+	}
+	var open []openCall
+	for _, e := range events {
+		if e.Content == nil {
+			continue
+		}
+		for _, p := range e.Content.Parts {
+			if call := p.FunctionCall; call != nil && call.ID != "" && !answered[call.ID] {
+				open = append(open, openCall{e, call})
+			}
+		}
+	}
+	return open
+}
+
+// interruptedKey marks, in an event's custom metadata, the answer to a tool
+// call that a turn cut short left open.
+const interruptedKey = "interrupted"
+
+// interrupted is the answer to call, in event, that its turn left open: in
+// the call's turn, right after it, and as stored by the device that stored
+// the call, with an ID made from the call's.
+func interrupted(event *session.Event, call *genai.FunctionCall) *session.Event {
+	e := session.NewEvent(context.Background(), event.InvocationID)
+	e.ID = DerivedID(call.ID + "/interrupted")
+	e.Author, e.Branch, e.IsolationScope = event.Author, event.Branch, event.IsolationScope
+	e.Timestamp = event.Timestamp.Add(time.Microsecond)
+	e.CustomMetadata = maps.Clone(event.CustomMetadata)
+	if e.CustomMetadata == nil {
+		e.CustomMetadata = map[string]any{}
+	}
+	e.CustomMetadata[interruptedKey] = true
+	answer := &genai.FunctionResponse{ID: call.ID, Name: call.Name, Response: map[string]any{"error": "interrupted"}}
+	e.Content = &genai.Content{Role: genai.RoleUser, Parts: []*genai.Part{{FunctionResponse: answer}}}
+	return e
+}
+
+// Interrupted reports whether e answers a tool call its turn left open.
+// It is stored as it was made, with its time and device.
+func Interrupted(e *session.Event) bool {
+	is, _ := e.CustomMetadata[interruptedKey].(bool)
+	return is
+}
+
+// DerivedID is an ID made from seed, the same on every device, and looking
+// like the random ones.
+func DerivedID(seed string) string {
+	sum := sha256.Sum256([]byte(seed))
+	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(sum[:16])
 }
 
 // inOrder runs a response's tool calls one after another.
