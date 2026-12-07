@@ -18,7 +18,9 @@ import (
 // settings apply to every database; the driver reads them only from a file: URI.
 const settings = "_pragma=busy_timeout(5000)" + // a writer waits up to 5 seconds for another rather than failing
 	"&_txlock=immediate" + // a transaction takes the write lock as it begins, so a second writer waits instead of failing as it upgrades
-	"&_timefmt=unixepoch_micro" // times sort as stored; text times with their fractions cut short don't
+	"&_timefmt=unixepoch_micro" + // times sort as stored; text times with their fractions cut short don't
+	"&_pragma=journal_mode(wal)" + // on f2fs a rollback journal uses the driver's untested batch atomic writes, the likely cause of a corrupt chats.db on a Pixel
+	"&_pragma=synchronous(normal)" // with WAL, a power cut may lose the last commits but never corrupts
 
 // Open opens the database at path, making it if there is none.
 func Open(path string) (*gorm.DB, error) {
@@ -38,6 +40,9 @@ func Open(path string) (*gorm.DB, error) {
 		c.Row().After("*").Register("xenon:full", full),
 		c.Raw().After("*").Register("xenon:full", full),
 	)
+	if err := repair(db); err != nil {
+		log.Printf("sqlite: couldn't repair %s: %v", filepath.Base(path), err)
+	}
 	return db, err
 }
 
