@@ -133,6 +133,7 @@ func (c *Chats) answer(ctx context.Context, t *turn, messages []Queued) bool {
 	c.tellTurn(t, state, err)
 	c.tellQueue(ctx, t.chat)
 	c.tellList(ctx)
+	c.catchUpAfterTurn(ctx, t.chat)
 	return taken
 }
 

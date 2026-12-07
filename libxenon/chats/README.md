@@ -131,12 +131,34 @@ Word     {"word", "args"?}
   comes after its turn ended.
 - **Turn events can skip.** Another device's quick turn may arrive as `done`
   with no `running` before it.
-- **`whole:true` comes after a fork.** Two devices that wrote a chat while
-  out of reach of each other settle it the same way. The chat keeps the way
-  that came first. The other way becomes a new chat titled `"<title>
-  (<device>)"`, or `"<title> (copy)"` when the device isn't known, which
-  arrives in `chats`.
+- **`whole:true` comes when a turn from another device sorts in before
+  what was shown,** as when two devices answered a chat while a network cut
+  kept them apart. A chat never splits or loses an entry: see Keeping the
+  copies alike.
 - **`queue` lists each message once**, on whichever device it waits.
+
+## Keeping the copies alike
+
+A chat is the set of events every device wrote to it, each with an ID made
+once, by ADK or from what it answers. Copies merge by union, so two copies
+that each gained events while apart both end up with all of them, and none
+is ever rewritten or deleted but with the whole chat.
+
+- **Order.** Entries come turn by turn: each turn's together, in the order
+  they were written, and the turns by when each started. It hangs on the
+  events alone, so every device shows the same order.
+- **What a copy holds** is told as, for each device that wrote to the
+  chat, the time of its latest event and how many there are. A device that
+  lacks some asks for that device's events after its own latest, or for
+  all of them when it holds fewer than the other copy: a copy that lost
+  events, as to a damaged database, gets them back from a peer.
+- **Pictures** that tools returned are kept by their hash, and a device that
+  copies in a chat fetches the newest ones it may still show.
+- **A device on an older xenon** syncs chats the old way, so its copies are
+  left alone and a message it forwards is refused with `chat.update_xenon`;
+  sending to a chat it runs fails with `chat.peer_outdated`.
+- **A chat deleted** on any device stays deleted everywhere, and a turn of
+  it running elsewhere stops. **A title** is the one given last.
 
 ## Turn states
 

@@ -13,7 +13,6 @@ import (
 
 	"github.com/heyxenon/xenon/libxenon/internal/nettest"
 	"github.com/heyxenon/xenon/libxenon/internal/words"
-	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
 // A message sent while a turn of the chat runs on another device waits
@@ -192,9 +191,7 @@ func TestAMessageWaitingBehindAFailedTurn(t *testing.T) {
 			eventually(t, d.name+" hears nothing waits", func() bool { return len(d.app.queueOf(chat)) == 0 })
 		}
 	}
-	if got := pc.app.turnOf(ring.Chat); got != "pixel failed" {
-		t.Errorf("the pc hears the ring's turn %q", got)
-	}
+	eventually(t, "the pc hears the ring's turn failed", func() bool { return pc.app.turnOf(ring.Chat) == "pixel failed" })
 }
 
 // A device with no model refuses a message sent to it in its own name.
@@ -260,7 +257,7 @@ func TestASecondMessageIsHandedOverToo(t *testing.T) {
 }
 
 // A device an idle chat is handed to catches up with the other's copy
-// before it answers, so the chat doesn't fork.
+// before it answers, so its turn answers from the whole chat.
 func TestTakingOverCatchesUpFirst(t *testing.T) {
 	control := nettest.Control(t)
 	mac, phone := newDevice(t, "mac"), newDevice(t, "phone")
@@ -274,7 +271,7 @@ func TestTakingOverCatchesUpFirst(t *testing.T) {
 	chat := sent.Chat
 	eventually(t, "the phone holds the chat", func() bool { return len(phone.said(chat)) == 2 })
 	// The mac holds a step the phone hasn't heard of.
-	if err := mac.add(ctx, chat, []*session.Event{replied(time.Now().UTC(), genai.NewPartFromText("more"))}); err != nil {
+	if err := mac.add(ctx, nil, "", chat, []*session.Event{replied(time.Now().UTC(), genai.NewPartFromText("more"))}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -414,29 +411,6 @@ func TestARunnerThatSaysNoIsntTakenOver(t *testing.T) {
 	}
 	mac.setLeaving(false)
 	mac.parrot.reply <- struct{}{}
-}
-
-// A way that split off, whose chat was written to since, keeps what it went
-// on to hold, added at the end of that chat.
-func TestSplitOffKeepsWhatCameAfter(t *testing.T) {
-	pc := newDevice(t, "pc")
-	now := time.Now().UTC()
-	way := []*session.Event{
-		asked(now, thinking.Message{ID: "m1", Text: "hi"}),
-		replied(now.Add(time.Second), genai.NewPartFromText("l1")),
-		replied(now.Add(2*time.Second), genai.NewPartFromText("l2")),
-	}
-	// Written to the split-off chat meanwhile, and after l2 by the clock.
-	since := replied(now.Add(3*time.Second), genai.NewPartFromText("x1"))
-	if err := pc.add(t.Context(), "split", []*session.Event{way[0], way[1], since}); err != nil {
-		t.Fatal(err)
-	}
-	if err := pc.splitOff(t.Context(), "split", "hi (pc)", time.Time{}, way); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := pc.said("split"), []string{"hi", "l1", "x1", "l2"}; !slices.Equal(got, want) {
-		t.Errorf("the split-off chat holds %q, want %q", got, want)
-	}
 }
 
 // A message sent to a device whose own model can't answer gets why.

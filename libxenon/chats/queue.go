@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
 // Queued is a message waiting for its chat's next turn.
@@ -54,7 +55,7 @@ func (c *Chats) Send(ctx context.Context, chat, text, message string) (Sent, err
 	if chat == "" {
 		// Named after its first message, so sending that message again
 		// doesn't start a second chat.
-		chat = hashedID("chat/" + message)
+		chat = thinking.DerivedID("chat/" + message)
 	}
 	if gone, err := c.deleted(ctx, chat); err != nil || gone {
 		return Sent{}, cmp.Or(err, errDeleted)

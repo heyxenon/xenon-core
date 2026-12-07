@@ -13,6 +13,7 @@ import (
 // Routes adds to routes what the other devices call on this one for the chats.
 func (c *Chats) Routes(routes *http.ServeMux) {
 	routes.HandleFunc("GET /chats/{chat}/events", c.serveEvents)
+	routes.HandleFunc("GET /chats/{chat}/pictures/{hash}", c.servePicture)
 	routes.HandleFunc("POST /chats/{chat}/messages", c.serveMessage)
 	routes.HandleFunc("POST /chats/{chat}/stop", c.serveStop)
 	routes.HandleFunc("DELETE /chats/{chat}/queue/{message}", c.serveUnqueue)
@@ -20,15 +21,20 @@ func (c *Chats) Routes(routes *http.ServeMux) {
 }
 
 func (c *Chats) serveEvents(w http.ResponseWriter, r *http.Request) {
-	var since time.Time
-	if s := r.URL.Query().Get("since"); s != "" {
+	query := r.URL.Query()
+	if !query.Has("writer") {
+		http.Error(w, errUpdate.Error(), http.StatusBadRequest)
+		return
+	}
+	var after time.Time
+	if s := query.Get("after"); s != "" {
 		var err error
-		if since, err = time.Parse(time.RFC3339Nano, s); err != nil {
+		if after, err = time.Parse(time.RFC3339Nano, s); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 	}
-	events, err := c.eventsSince(r.Context(), r.PathValue("chat"), since)
+	events, err := c.eventsBy(r.Context(), r.PathValue("chat"), query.Get("writer"), after)
 	network.Reply(w, events, err)
 }
 
@@ -37,6 +43,10 @@ func (c *Chats) serveMessage(w http.ResponseWriter, r *http.Request) {
 	if err := network.Decode(w, r, &f); err != nil || f.Message.Chat != r.PathValue("chat") ||
 		f.Message.ID == "" || strings.TrimSpace(f.Message.Text) == "" {
 		http.Error(w, (&words.Word{Key: "chat.not_a_message"}).Error(), http.StatusBadRequest)
+		return
+	}
+	if c.outdatedPeer(network.Caller(r), f.Protocol) {
+		http.Error(w, errUpdate.Error(), http.StatusBadRequest)
 		return
 	}
 	receipt, err := c.receive(r.Context(), network.Caller(r), f)
@@ -53,14 +63,14 @@ func (c *Chats) serveUnqueue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *Chats) servePull(w http.ResponseWriter, r *http.Request) {
-	var theirs []Summary
-	if err := network.Decode(w, r, &theirs); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	var theirs Copies
+	if network.Decode(w, r, &theirs) != nil || c.outdatedPeer(network.Caller(r), theirs.Protocol) {
+		http.Error(w, errUpdate.Error(), http.StatusBadRequest)
 		return
 	}
 	ctx, cancel := detached(r)
 	defer cancel()
-	network.Reply(w, struct{}{}, c.catchUpAll(ctx, c.joined(), network.Caller(r), theirs))
+	network.Reply(w, struct{}{}, c.catchUpAll(ctx, c.joined(), network.Caller(r), theirs.Chats))
 }
 
 // detached is a context for catching up with the caller of r that lasts

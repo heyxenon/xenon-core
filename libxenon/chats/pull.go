@@ -3,6 +3,7 @@ package chats
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/url"
 	"slices"
 	"sync"
@@ -14,15 +15,34 @@ import (
 	"github.com/heyxenon/xenon/libxenon/thinking"
 )
 
+// protocol is the version of how the devices keep the chats in sync. A
+// device on an older one forked chats it couldn't merge, so its copies are
+// left alone, and it is told to update.
+const protocol = 2
+
+// Copies is what a device tells of every chat it holds, as a link opens or
+// as it leaves the network.
+type Copies struct {
+	Protocol int       `json:"protocol"`
+	Chats    []Summary `json:"chats"`
+}
+
 // Summary is what a device tells of its copy of a chat, so another can see
-// what its own copy lacks.
+// what its own copy lacks. A chat is the union of the events every device
+// wrote to it: two copies hold the same once they hold, for each device,
+// as many events up to the same latest one.
 type Summary struct {
-	Chat     string    `json:"chat"`
-	Title    string    `json:"title"`
-	TitledAt time.Time `json:"titledAt"` // zero while its first message titles it
-	Deleted  bool      `json:"deleted"`
-	Last     string    `json:"last"` // the ID of its last event, or "" when it has none
-	LastAt   time.Time `json:"lastAt"`
+	Chat     string             `json:"chat"`
+	Title    string             `json:"title"`
+	TitledAt time.Time          `json:"titledAt"` // zero while its first message titles it
+	Deleted  bool               `json:"deleted"`
+	Writers  map[string]Written `json:"writers,omitempty"` // by the device that wrote them, "" for one before it joined
+}
+
+// Written is what a copy of a chat holds of the events one device wrote.
+type Written struct {
+	Last  time.Time `json:"last"` // the latest one's time
+	Count int       `json:"count"`
 }
 
 // summaries summarizes this device's copy of every chat, the deleted ones
@@ -63,17 +83,42 @@ func (c *Chats) summary(ctx context.Context, chat string) (Summary, error) {
 	if len(rows) > 0 {
 		s.Title, s.TitledAt, s.Deleted = rows[0].Title, rows[0].TitledAt, rows[0].Deleted
 	}
-	last, err := c.get(ctx, chat, 1)
-	if errors.Is(err, session.ErrNotFound) {
-		return s, nil
+	var writers []struct {
+		Writer string
+		Last   int64 // in microseconds, as the store keeps times
+		Count  int
 	}
+	err := c.db.WithContext(ctx).Raw("SELECT coalesce(json_extract(custom_metadata, '$.device'), '') AS writer, max(timestamp) AS last, count(*) AS count "+
+		"FROM events WHERE app_name = ? AND user_id = ? AND session_id = ? GROUP BY writer", thinking.AppName, thinking.UserID, chat).Scan(&writers).Error
 	if err != nil {
 		return Summary{}, err
 	}
-	if events := last.Events(); events.Len() > 0 {
-		s.Last, s.LastAt = events.At(0).ID, events.At(0).Timestamp
+	for _, w := range writers {
+		if s.Writers == nil {
+			s.Writers = map[string]Written{}
+		}
+		s.Writers[w.Writer] = Written{Last: time.UnixMicro(w.Last).UTC(), Count: w.Count}
 	}
 	return s, nil
+}
+
+// lacks reports whether this copy lacks events that theirs holds.
+func (s Summary) lacks(theirs Summary) bool {
+	for device, t := range theirs.Writers {
+		if m := s.Writers[device]; t.Last.After(m.Last) || t.Count > m.Count {
+			return true
+		}
+	}
+	return false
+}
+
+// same reports whether two summaries tell of copies alike. Deleted copies
+// are alike whatever title each kept, as there is nothing left to take.
+func (s Summary) same(other Summary) bool {
+	if s.Deleted || other.Deleted {
+		return s.Deleted == other.Deleted
+	}
+	return maps.Equal(s.Writers, other.Writers) && s.Title == other.Title && s.TitledAt.Equal(other.TitledAt)
 }
 
 // catchUpAll brings this device's copy of every chat up to date with
@@ -128,55 +173,69 @@ func (c *Chats) takeChange(ctx context.Context, node *network.Node, peer string,
 	if err := c.takeTitle(ctx, mine, theirs); err != nil {
 		return err
 	}
-	if theirs.Last == "" || theirs.Last == mine.Last {
+	if !mine.lacks(theirs) {
 		return nil
-	}
-	if held, err := c.holds(ctx, theirs.Chat, theirs.Last, theirs.LastAt); err != nil || held {
-		return err // the peer is behind this device
 	}
 	if c.answeringChat(theirs.Chat) {
-		return errAnswering // its turn would store after events it didn't answer from
+		// Its turn would store after events it didn't answer from.
+		c.catchUpLater(peer, theirs)
+		return errAnswering
 	}
-	return c.pullEvents(ctx, node, peer, mine, theirs)
+	return c.pull(ctx, node, peer, mine, theirs)
 }
 
-// same reports whether two summaries tell of copies alike. Deleted copies
-// are alike whatever title each kept, as there is nothing left to take.
-func (s Summary) same(other Summary) bool {
-	if s.Deleted || other.Deleted {
-		return s.Deleted == other.Deleted
+// pull copies in the events of a chat that peer holds and this device's
+// copy, which mine summarizes, lacks: for each device that wrote it, those
+// after the latest this device holds, then all of them where some earlier
+// one is missing, as one lost to a damaged database. Copying in skips what
+// is held, so a pull can always be repeated.
+func (c *Chats) pull(ctx context.Context, node *network.Node, peer string, mine, theirs Summary) error {
+	for device, t := range theirs.Writers {
+		if m := mine.Writers[device]; t.Last.After(m.Last) {
+			if err := c.pullWritten(ctx, node, peer, theirs, device, m.Last); err != nil {
+				return err
+			}
+		}
 	}
-	return s.Last == other.Last && s.Title == other.Title && s.TitledAt.Equal(other.TitledAt)
-}
-
-// chatLock is the lock held while chat is caught up with a peer. A turn of
-// the chat doesn't start while it is held.
-func (c *Chats) chatLock(chat string) *sync.Mutex {
-	lock, _ := c.chatLocks.LoadOrStore(chat, &sync.Mutex{})
-	return lock.(*sync.Mutex)
-}
-
-// takeTitle takes the peer's title of a chat if it was given later than
-// this device's, or if this device has none.
-func (c *Chats) takeTitle(ctx context.Context, mine, theirs Summary) error {
-	if !theirs.TitledAt.After(mine.TitledAt) && (mine.Title != "" || theirs.Title == "") {
-		return nil
-	}
-	if err := c.setTitle(ctx, theirs.Chat, theirs.Title, theirs.TitledAt); err != nil {
+	now, err := c.summary(ctx, theirs.Chat)
+	if err != nil {
 		return err
 	}
-	c.tellList(ctx)
+	for device, t := range theirs.Writers {
+		if t.Count > now.Writers[device].Count {
+			if err := c.pullWritten(ctx, node, peer, theirs, device, time.Time{}); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
-// holds reports whether this device's copy of chat holds the event with
-// the ID and time given.
-func (c *Chats) holds(ctx context.Context, chat, event string, at time.Time) (bool, error) {
-	events, err := c.eventsSince(ctx, chat, at)
-	if err != nil {
-		return false, err
+// pullWritten copies in the events of a chat that device wrote after the
+// time given, as peer holds them, up to the latest that theirs tells of:
+// later ones have steps still on their way over the link, which the app
+// must hear first.
+func (c *Chats) pullWritten(ctx context.Context, node *network.Node, peer string, theirs Summary, device string, after time.Time) error {
+	var events []*session.Event
+	query := url.Values{"writer": {device}}
+	if !after.IsZero() {
+		query.Set("after", after.UTC().Format(time.RFC3339Nano))
 	}
-	return slices.ContainsFunc(events, func(e *session.Event) bool { return e.ID == event }), nil
+	if err := node.Call(ctx, peer, "GET", "/chats/"+url.PathEscape(theirs.Chat)+"/events?"+query.Encode(), nil, &events); err != nil {
+		return err
+	}
+	last := theirs.Writers[device].Last
+	events = slices.DeleteFunc(events, func(e *session.Event) bool { return e.Timestamp.After(last) })
+	return c.add(ctx, node, peer, theirs.Chat, events)
+}
+
+// eventsBy lists the events of chat that device wrote after the time given,
+// or all of them when it is zero.
+func (c *Chats) eventsBy(ctx context.Context, chat, device string, after time.Time) ([]*session.Event, error) {
+	events, err := c.eventsSince(ctx, chat, after)
+	return slices.DeleteFunc(events, func(e *session.Event) bool {
+		return deviceOf(e) != device || !e.Timestamp.After(after)
+	}), err
 }
 
 // eventsSince lists chat's events from the time given on, or all of them
@@ -192,55 +251,60 @@ func (c *Chats) eventsSince(ctx context.Context, chat string, since time.Time) (
 	return slices.Collect(got.Session.Events().All()), nil
 }
 
-// pullEvents copies in the events of a chat that peer has after this
-// device's last one, which mine summarizes. If the peer doesn't have that
-// event, the two wrote the chat apart, and fork settles it.
-func (c *Chats) pullEvents(ctx context.Context, node *network.Node, peer string, mine, told Summary) error {
-	theirs, err := fetchEvents(ctx, node, peer, told, mine.LastAt)
+// add copies in those of events, copied from peer as they are, that chat
+// doesn't hold yet, and the pictures they show. It tells the app what it
+// shows of them, the whole history when one sorts before what the chat
+// held, and takes off the queue the messages they answer.
+func (c *Chats) add(ctx context.Context, node *network.Node, peer, chat string, events []*session.Event) error {
+	held, err := c.eventsSince(ctx, chat, time.Time{})
 	if err != nil {
 		return err
 	}
-	if mine.Last == "" {
-		return c.add(ctx, mine.Chat, theirs) // this device has none of the chat yet
+	has := map[string]bool{}
+	var latest time.Time
+	for _, e := range held {
+		has[e.ID] = true
+		if e.Timestamp.After(latest) {
+			latest = e.Timestamp
+		}
 	}
-	i := slices.IndexFunc(theirs, func(e *session.Event) bool { return e.ID == mine.Last })
-	if i < 0 {
-		return c.fork(ctx, node, peer, told)
-	}
-	return c.add(ctx, mine.Chat, theirs[i+1:])
-}
-
-// add adds events copied from a peer at the end of chat, and tells the app
-// what it shows of them.
-func (c *Chats) add(ctx context.Context, chat string, events []*session.Event) error {
+	events = slices.DeleteFunc(events, func(e *session.Event) bool { return has[e.ID] })
 	if len(events) == 0 {
 		return nil
 	}
+	slices.SortFunc(events, func(a, b *session.Event) int { return a.Timestamp.Compare(b.Timestamp) })
 	entries, err := c.copyIn(ctx, chat, events)
-	if len(entries) > 0 {
+	if events[0].Timestamp.Before(latest) {
+		if all, err := c.History(ctx, chat); err == nil {
+			c.config.Tell("history", historyNews{Chat: chat, Entries: all, Whole: true})
+		}
+	} else if len(entries) > 0 {
 		c.config.Tell("history", historyNews{Chat: chat, Entries: entries})
 	}
 	c.tellList(ctx)
+	if err != nil {
+		return err
+	}
+	c.fetchPictures(ctx, node, peer, chat)
+	return c.unqueueAnswered(ctx, chat)
+}
+
+// unqueueAnswered takes off chat's queue the messages it holds, as a turn
+// on another device answered them.
+func (c *Chats) unqueueAnswered(ctx context.Context, chat string) error {
+	queue, err := c.localQueue(ctx, chat)
+	if err != nil || len(queue) == 0 {
+		return err
+	}
+	taken, err := c.unqueueStored(ctx, chat, queue)
+	if taken {
+		c.tellQueue(ctx, chat)
+	}
 	return err
 }
 
-// fetchEvents gets the events of a chat that peer has from the time given
-// on, up to the last that told summarizes: later ones have steps still on
-// their way over the link, which the app must hear first.
-func fetchEvents(ctx context.Context, node *network.Node, peer string, told Summary, since time.Time) ([]*session.Event, error) {
-	var events []*session.Event
-	path := "/chats/" + url.PathEscape(told.Chat) + "/events?since=" + since.UTC().Format(time.RFC3339Nano)
-	if err := node.Call(ctx, peer, "GET", path, nil, &events); err != nil {
-		return nil, err
-	}
-	if i := slices.IndexFunc(events, func(e *session.Event) bool { return e.ID == told.Last }); i >= 0 {
-		events = events[:i+1]
-	}
-	return events, nil
-}
-
-// copyIn stores events, copied from a peer as they are, at the end of chat,
-// and returns what the app shows of those it stored.
+// copyIn stores events, copied from a peer as they are, in chat, and
+// returns what the app shows of them.
 func (c *Chats) copyIn(ctx context.Context, chat string, events []*session.Event) ([]Entry, error) {
 	held, err := c.open(ctx, chat)
 	if err != nil {
@@ -273,4 +337,48 @@ func (c *Chats) open(ctx context.Context, chat string) (session.Session, error) 
 		return nil, err
 	}
 	return made.Session, nil
+}
+
+// catchUpLater keeps what peer told of a chat this device runs a turn of,
+// to catch up with once the turn ends.
+func (c *Chats) catchUpLater(peer string, theirs Summary) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.later[theirs.Chat] == nil {
+		c.later[theirs.Chat] = map[string]Summary{}
+	}
+	c.later[theirs.Chat][peer] = theirs
+}
+
+// catchUpAfterTurn catches up with what the peers told of chat while this
+// device ran a turn of it.
+func (c *Chats) catchUpAfterTurn(ctx context.Context, chat string) {
+	c.mu.Lock()
+	told := c.later[chat]
+	delete(c.later, chat)
+	node := c.node
+	c.mu.Unlock()
+	for peer, theirs := range told {
+		c.catchUp(ctx, node, peer, theirs)
+	}
+}
+
+// chatLock is the lock held while chat is caught up with a peer. A turn of
+// the chat doesn't start while it is held.
+func (c *Chats) chatLock(chat string) *sync.Mutex {
+	lock, _ := c.chatLocks.LoadOrStore(chat, &sync.Mutex{})
+	return lock.(*sync.Mutex)
+}
+
+// takeTitle takes the peer's title of a chat if it was given later than
+// this device's, or if this device has none.
+func (c *Chats) takeTitle(ctx context.Context, mine, theirs Summary) error {
+	if !theirs.TitledAt.After(mine.TitledAt) && (mine.Title != "" || theirs.Title == "") {
+		return nil
+	}
+	if err := c.setTitle(ctx, theirs.Chat, theirs.Title, theirs.TitledAt); err != nil {
+		return err
+	}
+	c.tellList(ctx)
+	return nil
 }

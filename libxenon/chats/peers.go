@@ -3,6 +3,7 @@ package chats
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"sync"
 	"time"
 
@@ -64,7 +65,7 @@ func heard[T any](ctx context.Context, handle func(ctx context.Context, from str
 // chat, to catch up with.
 func (c *Chats) linked(peer string) {
 	if all, err := c.summaries(context.Background()); err == nil {
-		c.joined().Send(peer, "chats", all)
+		c.joined().Send(peer, "chats", Copies{Protocol: protocol, Chats: all})
 	}
 }
 
@@ -75,10 +76,36 @@ func (c *Chats) unlinked(peer string) {
 	c.caughtUpWith(peer)
 }
 
-// catchUpWith catches up with the copies a peer sent as their link opened.
-func (c *Chats) catchUpWith(ctx context.Context, peer string, theirs []Summary) {
-	c.catchUpAll(ctx, c.joined(), peer, theirs)
+// catchUpWith catches up with the copies a peer sent as their link opened,
+// unless it syncs them the old way, which sent a bare list.
+func (c *Chats) catchUpWith(ctx context.Context, peer string, body json.RawMessage) {
+	var theirs Copies
+	json.Unmarshal(body, &theirs)
+	if !c.outdatedPeer(peer, theirs.Protocol) {
+		c.catchUpAll(ctx, c.joined(), peer, theirs.Chats)
+	}
 	c.caughtUpWith(peer)
+}
+
+// outdatedPeer reports whether peer, which tells of the chats in the
+// protocol version given, syncs them the old way, and keeps which it does.
+func (c *Chats) outdatedPeer(peer string, version int) bool {
+	old := version < protocol
+	c.mu.Lock()
+	was := c.outdated[peer]
+	c.outdated[peer] = old
+	c.mu.Unlock()
+	if old && !was {
+		log.Printf("chats: %s runs an older xenon; its chats stay apart until it updates", peer)
+	}
+	return old
+}
+
+// isOutdated reports whether peer last told of the chats the old way.
+func (c *Chats) isOutdated(peer string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.outdated[peer]
 }
 
 // caughtUpWith makes the chats Ready once no peer online at Join is left
@@ -128,6 +155,7 @@ func (c *Chats) nothingWaits(ctx context.Context) error {
 var (
 	errLeaving   error = &words.Word{Key: "chat.device_leaving"}
 	errAnswering error = &words.Word{Key: "leave.busy"}
+	errUpdate    error = &words.Word{Key: "chat.update_xenon"}
 )
 
 // handOver has each peer online catch up with this device, after stopping
@@ -162,7 +190,7 @@ func (c *Chats) handOver(ctx context.Context, anyway bool) error {
 	var mu sync.Mutex
 	var errs []error
 	each(online, func(peer string) {
-		if err := node.Call(ctx, peer, "POST", "/chats/pull", all, nil); err != nil {
+		if err := node.Call(ctx, peer, "POST", "/chats/pull", Copies{Protocol: protocol, Chats: all}, nil); err != nil {
 			mu.Lock()
 			errs = append(errs, err)
 			mu.Unlock()

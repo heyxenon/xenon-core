@@ -28,8 +28,9 @@ const (
 
 // Forwarded is a message a device sends the device that runs its chat.
 type Forwarded struct {
-	Message Queued `json:"message"`
-	CanRun  bool   `json:"canRun"` // the sender has a model and thinks itself, so it can take the chat on
+	Protocol int    `json:"protocol"`
+	Message  Queued `json:"message"`
+	CanRun   bool   `json:"canRun"` // the sender has a model and thinks itself, so it can take the chat on
 }
 
 // Receipt is how the device that runs a chat takes a forwarded message: it
@@ -54,7 +55,10 @@ func (c *Chats) deliver(ctx context.Context, m Queued) error {
 		return c.takeOnFor(ctx, m, runner) // off the network, no other device can be reached
 	}
 	c.config.Wake(ctx, runner)
-	f := Forwarded{Message: m, CanRun: c.canRun() && c.answeringPeer() == ""}
+	if c.isOutdated(runner) {
+		return &words.Word{Key: "chat.peer_outdated", Args: words.Args{"device": c.labelOf(runner)}}
+	}
+	f := Forwarded{Protocol: protocol, Message: m, CanRun: c.canRun() && c.answeringPeer() == ""}
 	receipt, err := c.forward(ctx, node, runner, f)
 	if err == nil && receipt.Runner != "" && receipt.Runner != runner {
 		// The runner handed the chat on already: try the one it names, once.
@@ -70,7 +74,7 @@ func (c *Chats) deliver(ctx context.Context, m Queued) error {
 		return err // the runner is there, and said no
 	case err != nil:
 		// The runner is away, or so slow it may as well be. Should it have
-		// queued m after all, both answer it, and the chat forks.
+		// queued m after all, both answer it.
 		return c.takeOnFor(ctx, m, runner)
 	case receipt.Queued:
 		return nil
