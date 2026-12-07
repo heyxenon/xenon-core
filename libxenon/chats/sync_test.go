@@ -307,7 +307,8 @@ func TestChatsWrittenApartMerge(t *testing.T) {
 }
 
 // A copy that lost an event, as to a damaged database, gets it back from a
-// peer that holds it.
+// peer that holds it, and two copies with as many events but not the same
+// ones each end with all of them.
 func TestALostEventComesBack(t *testing.T) {
 	control := nettest.Control(t)
 	mac, pc := newDevice(t, "mac"), newDevice(t, "pc")
@@ -326,6 +327,19 @@ func TestALostEventComesBack(t *testing.T) {
 	}
 	mac.tellPeers(chat)
 	eventually(t, "pc gets the lost event back", func() bool { return slices.Equal(pc.said(chat), want) })
+
+	// As many events of each writer on both, but not the same ones: both end with all of them.
+	if err := pc.db.Exec("UPDATE events SET id = 'other' WHERE id = ?", eventAt(t, pc, chat, 0)).Error; err != nil {
+		t.Fatal(err)
+	}
+	mac.tellPeers(chat)
+	pc.tellPeers(chat)
+	for _, d := range []*device{mac, pc} {
+		eventually(t, d.name+" holds both", func() bool {
+			events, _ := d.eventsSince(t.Context(), chat, time.Time{})
+			return len(events) == 3
+		})
+	}
 }
 
 // copyChat copies chat from one device to another as it is.

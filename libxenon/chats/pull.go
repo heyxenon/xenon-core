@@ -2,7 +2,10 @@ package chats
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
+	"hash"
 	"maps"
 	"net/url"
 	"slices"
@@ -42,8 +45,9 @@ type Summary struct {
 
 // Written is what a copy of a chat holds of the events one device wrote.
 type Written struct {
-	Last  time.Time `json:"last"` // the latest one's time
-	Count int       `json:"count"`
+	Last   time.Time `json:"last"` // the latest one's time
+	Count  int       `json:"count"`
+	Digest string    `json:"digest"` // of their IDs, so two copies with as many events but not the same ones differ
 }
 
 // summaries summarizes this device's copy of every chat, the deleted ones
@@ -85,29 +89,45 @@ func (c *Chats) summary(ctx context.Context, chat string) (Summary, error) {
 		s.Title, s.TitledAt, s.Deleted = rows[0].Title, rows[0].TitledAt, rows[0].Deleted
 		s.Lease = Lease{Holder: rows[0].Holder, Epoch: rows[0].Epoch}
 	}
-	var writers []struct {
+	var events []struct {
 		Writer string
-		Last   int64 // in microseconds, as the store keeps times
-		Count  int
+		ID     string
+		Time   int64 // in microseconds, as the store keeps times
 	}
-	err := c.db.WithContext(ctx).Raw("SELECT coalesce(json_extract(custom_metadata, '$.device'), '') AS writer, max(timestamp) AS last, count(*) AS count "+
-		"FROM events WHERE app_name = ? AND user_id = ? AND session_id = ? GROUP BY writer", thinking.AppName, thinking.UserID, chat).Scan(&writers).Error
+	err := c.db.WithContext(ctx).Raw("SELECT coalesce(json_extract(custom_metadata, '$.device'), '') AS writer, id, timestamp + 0 AS time "+
+		"FROM events WHERE app_name = ? AND user_id = ? AND session_id = ? ORDER BY writer, id", thinking.AppName, thinking.UserID, chat).Scan(&events).Error
 	if err != nil {
 		return Summary{}, err
 	}
-	for _, w := range writers {
+	digests := map[string]hash.Hash{}
+	for _, e := range events {
 		if s.Writers == nil {
 			s.Writers = map[string]Written{}
 		}
-		s.Writers[w.Writer] = Written{Last: time.UnixMicro(w.Last).UTC(), Count: w.Count}
+		w := s.Writers[e.Writer]
+		w.Count++
+		if t := time.UnixMicro(e.Time).UTC(); t.After(w.Last) {
+			w.Last = t
+		}
+		s.Writers[e.Writer] = w
+		if digests[e.Writer] == nil {
+			digests[e.Writer] = sha256.New()
+		}
+		digests[e.Writer].Write([]byte(e.ID + "\n"))
+	}
+	for writer, d := range digests {
+		w := s.Writers[writer]
+		w.Digest = base64.RawURLEncoding.EncodeToString(d.Sum(nil))
+		s.Writers[writer] = w
 	}
 	return s, nil
 }
 
-// lacks reports whether this copy lacks events that theirs holds.
+// lacks reports whether this copy may lack events that theirs holds: it
+// does when theirs holds a later one, or not the same ones of a writer.
 func (s Summary) lacks(theirs Summary) bool {
 	for device, t := range theirs.Writers {
-		if m := s.Writers[device]; t.Last.After(m.Last) || t.Count > m.Count {
+		if m := s.Writers[device]; t.Last.After(m.Last) || t.Digest != m.Digest {
 			return true
 		}
 	}
@@ -191,8 +211,8 @@ func (c *Chats) takeChange(ctx context.Context, node *network.Node, peer string,
 
 // pull copies in the events of a chat that peer holds and this device's
 // copy, which mine summarizes, lacks: for each device that wrote it, those
-// after the latest this device holds, then all of them where some earlier
-// one is missing, as one lost to a damaged database. Copying in skips what
+// after the latest this device holds, then all of them where the two copies
+// still hold different ones, as when one was lost to a damaged database. Copying in skips what
 // is held, so a pull can always be repeated.
 func (c *Chats) pull(ctx context.Context, node *network.Node, peer string, mine, theirs Summary) error {
 	for device, t := range theirs.Writers {
@@ -207,7 +227,7 @@ func (c *Chats) pull(ctx context.Context, node *network.Node, peer string, mine,
 		return err
 	}
 	for device, t := range theirs.Writers {
-		if t.Count > now.Writers[device].Count {
+		if t.Digest != now.Writers[device].Digest {
 			if err := c.pullWritten(ctx, node, peer, theirs, device, time.Time{}); err != nil {
 				return err
 			}

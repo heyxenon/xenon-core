@@ -162,10 +162,12 @@ is ever rewritten or deleted but with the whole chat.
   they were written, and the turns by when each started. It hangs on the
   events alone, so every device shows the same order.
 - **What a copy holds** is told as, for each device that wrote to the
-  chat, the time of its latest event and how many there are. A device that
-  lacks some asks for that device's events after its own latest, or for
-  all of them when it holds fewer than the other copy: a copy that lost
-  events, as to a damaged database, gets them back from a peer.
+  chat, the time of its latest event, how many there are, and a digest of
+  their IDs. A device that lacks some asks for that device's events after
+  its own latest, or for all of them when the digests still differ: a copy
+  that lost events, as to a damaged database, gets them back from a peer,
+  and two copies with as many events but not the same ones both end with
+  all of them.
 - **Pictures** that tools returned are kept by their hash, and a device that
   copies in a chat fetches the newest ones it may still show.
 - **A device on an older xenon** syncs chats the old way, so its copies are
