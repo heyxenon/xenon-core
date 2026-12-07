@@ -515,6 +515,7 @@
     "being_answered": "That message is being answered already.",
     "couldnt_catch_up": "Couldn't get this chat from {device}. Send again.",
     "couldnt_finish": "xenon couldn't finish that.",
+    "couldnt_reach": "Couldn't reach {device}, which is answering this chat. Send again.",
     "couldnt_list": "Couldn't list the chats.",
     "couldnt_stop": "Couldn't stop it.",
     "couldnt_unqueue": "Couldn't take that message back.",

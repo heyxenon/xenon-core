@@ -62,7 +62,6 @@ type Chats struct {
 	behind    map[string]bool               // the peers online at Join not caught up with yet
 	statuses  map[string]map[string]Status  // what each peer says it runs of each chat
 	lastTurns map[string]turnNews           // how this device's last turn of each chat is
-	handed    map[string]handover           // the chats this device handed to a peer
 	later     map[string]map[string]Summary // what peers told of a chat while this device ran a turn of it
 	outdated  map[string]bool               // the peers whose xenon syncs chats the old way
 }
@@ -83,6 +82,8 @@ type chatRow struct {
 	Title    string
 	TitledAt time.Time // when someone renamed it; zero while its first message titles it
 	Deleted  bool
+	Holder   string // its lease's
+	Epoch    int64
 }
 
 func (chatRow) TableName() string { return "chats" }
@@ -106,7 +107,6 @@ func Open(c Config) (*Chats, error) {
 		ready:     make(chan struct{}),
 		statuses:  map[string]map[string]Status{},
 		lastTurns: map[string]turnNews{},
-		handed:    map[string]handover{},
 		later:     map[string]map[string]Summary{},
 		outdated:  map[string]bool{},
 	}
@@ -256,7 +256,12 @@ func (c *Chats) get(ctx context.Context, chat string, last int) (session.Session
 // a title already. It reports whether it had none: a chat just started.
 func (c *Chats) titleByFirstMessage(ctx context.Context, chat, message string) bool {
 	first := chatRow{ID: chat, Title: title(message)}
-	created := c.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&first)
+	untitled := clause.OnConflict{
+		Columns:   []clause.Column{{Name: "id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"title"}),
+		Where:     clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "chats.title = ''"}}},
+	}
+	created := c.db.WithContext(ctx).Clauses(untitled).Create(&first)
 	return created.Error == nil && created.RowsAffected > 0
 }
 

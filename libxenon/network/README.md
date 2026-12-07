@@ -62,7 +62,8 @@ the link closes ──► forget its state and what it runs ──► dial again
 
 - One link carries one device's messages in order, one writer each, so a reply's last words can't
   arrive after the reply itself, nor an older state after a newer one. A device takes a chat's
-  entries only up to the last that the message it handles told of.
+  entries only up to the last that the message it handles told of. A Summary carries the chat's
+  lease, so every device hears who runs the chat.
 - A device that falls 256 messages behind loses its link, and gets everything again once it opens.
 - Each side pings the link every 5 s and closes it when 10 s pass without an answer: a device whose
   app was killed or reinstalled leaves a link that looks open, and nobody would open a new one.
@@ -73,7 +74,7 @@ What stays HTTP, because it asks and waits for an answer, or carries a lot:
 |---|---|
 | `GET /chats/{chat}/events?writer=&after=`, `GET /chats/{chat}/pictures/{hash}` | a chat's entries and pictures can be large |
 | `POST /chats/pull` | a device leaving waits for each other device to copy its chats, or why not |
-| `POST /chats/{chat}/messages`, `POST /chats/{chat}/stop`, `DELETE /chats/{chat}/queue/{message}` | the device running the chat answers yes or why not |
+| `POST /chats/{chat}/messages`, `POST /chats/{chat}/stop`, `DELETE /chats/{chat}/queue/{message}` | the device running the chat answers yes or why not; a message and its answer carry the chat's lease `{holder, epoch}` |
 | `POST /screen` | a WebRTC offer, answered by the device that shares |
 | `GET /press/{target}` | its own WebSocket, to a device or through its buddy |
 | `/mcp` | the model's tools, in MCP's own protocol |

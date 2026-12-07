@@ -63,7 +63,9 @@ func (c *Chats) take(ctx context.Context, skip map[string]bool) (*turn, []Queued
 	if c.leaving {
 		return nil, nil
 	}
-	query := c.db.WithContext(ctx).Order("arrived, id")
+	// A chat another device holds isn't answered here; handOn sends its messages there.
+	elsewhere := c.db.Model(&chatRow{}).Select("id").Where("holder NOT IN ?", []string{"", c.config.Device()})
+	query := c.db.WithContext(ctx).Where("chat NOT IN (?)", elsewhere).Order("arrived, id")
 	if len(skip) > 0 {
 		query = query.Where("chat NOT IN ?", slices.Collect(maps.Keys(skip)))
 	}
@@ -107,6 +109,9 @@ func (c *Chats) take(ctx context.Context, skip map[string]bool) (*turn, []Queued
 func (c *Chats) answer(ctx context.Context, t *turn, messages []Queued) bool {
 	defer close(t.ended)
 	defer t.stop(nil)
+	if err := c.claim(ctx, t.chat); err != nil { // as for messages queued before any device held it
+		log.Printf("chats: couldn't take the lease of %s: %v", t.chat, err)
+	}
 	c.tellTurn(t, Running, nil)
 	c.tellQueue(ctx, t.chat)
 

@@ -34,10 +34,7 @@ func TestMessagesGoToTheChatsRunner(t *testing.T) {
 	if got := mac.parrot.turnStarts(t); got != "turn on the lights" {
 		t.Fatalf("the mac answers %q", got)
 	}
-	eventually(t, "the phone hears the mac runs the chat", func() bool {
-		runner, _ := phone.runnerOf(ctx, chat)
-		return runner == mac.name
-	})
+	eventually(t, "the phone hears the mac runs the chat", func() bool { return phone.holder(ctx, chat) == mac.name })
 	if _, err := phone.Send(ctx, chat, "in the hall", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +68,8 @@ func TestMessagesGoToTheChatsRunner(t *testing.T) {
 	eventually(t, "the mac hears the phone's turn is done", func() bool { return mac.app.turnOf(chat) == phone.name+" done" })
 }
 
-// A device that can't reach the device that runs a chat takes the chat on.
+// A device that can't reach the device that runs a chat, and whose link to
+// it is down, takes the chat over.
 func TestTakingOverFromADeviceThatIsAway(t *testing.T) {
 	control := nettest.Control(t)
 	mac, phone := newDevice(t, "mac"), newDevice(t, "phone")
@@ -206,33 +204,9 @@ func TestADeviceWithNoModelSaysSo(t *testing.T) {
 	}
 }
 
-// A device sent a message for a chat by the device it thinks runs the chat
-// takes the chat on: that device handed it over, and this one hasn't taken
-// it on yet.
-func TestTakingOnAChatHandedOver(t *testing.T) {
-	mac, phone := newDevice(t, "mac"), newDevice(t, "phone")
-	mac.Ready() // both off the network
-	phone.Ready()
-	ctx := t.Context()
-	sent, err := mac.Send(ctx, "", "hi", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	chat := sent.Chat
-	eventually(t, "the mac answers", func() bool { return len(mac.said(chat)) == 2 })
-	copyChat(t, mac, phone, chat)
-
-	m := Queued{ID: "m2", Chat: chat, Text: "from the mac", From: mac.name}
-	answer, err := phone.receive(ctx, mac.name, Forwarded{Message: m, CanRun: true})
-	if err != nil || !answer.Queued {
-		t.Fatalf("the phone answered %+v, %v", answer, err)
-	}
-	want := []string{"hi", "ok", "from the mac", "ok"}
-	eventually(t, "the phone answers", func() bool { return slices.Equal(phone.said(chat), want) })
-}
-
-// A second message from the device a chat was just handed to goes back to
-// it too, rather than start a second writer here.
+// A device that holds an idle chat hands it to the device a message comes
+// from; a second message from it, sent before it took the chat on, is
+// handed over too, with the same lease rather than a newer one.
 func TestASecondMessageIsHandedOverToo(t *testing.T) {
 	mac := newDevice(t, "mac")
 	mac.Ready()
@@ -247,7 +221,7 @@ func TestASecondMessageIsHandedOverToo(t *testing.T) {
 	for _, id := range []string{"m2", "m3"} {
 		m := Queued{ID: id, Chat: chat, Text: "from the phone", From: "phone"}
 		answer, err := mac.receive(ctx, "phone", Forwarded{Message: m, CanRun: true})
-		if err != nil || !answer.Yours || answer.Summary == nil {
+		if err != nil || !answer.Yours || answer.Summary == nil || answer.Lease != (Lease{Holder: "phone", Epoch: 2}) {
 			t.Fatalf("%s got %+v, %v", id, answer, err)
 		}
 	}
@@ -283,36 +257,6 @@ func TestTakingOverCatchesUpFirst(t *testing.T) {
 		eventually(t, d.name+" holds the phone's turn after the mac's step", func() bool { return slices.Equal(d.said(chat), want) })
 		if list, _ := d.List(ctx); len(list) != 1 {
 			t.Errorf("%s lists %d chats, so the chat forked", d.name, len(list))
-		}
-	}
-}
-
-// A chat handed to a peer counts as the peer's for a few seconds only, so
-// two devices that each think the other has it don't stay stuck.
-func TestAHandOffWearsOff(t *testing.T) {
-	mac := newDevice(t, "mac")
-	mac.Ready()
-	ctx := t.Context()
-	sent, err := mac.Send(ctx, "", "hi", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	chat := sent.Chat
-	// Idle once the turn ends, a little after its reply is stored.
-	eventually(t, "the mac's turn is done", func() bool { return mac.app.turnOf(chat) == mac.name+" done" })
-	last, _, _ := mac.lastEvent(ctx, chat)
-	for _, tc := range []struct {
-		handed time.Time
-		runner string
-	}{
-		{time.Now(), "phone"},
-		{time.Now().Add(-2 * handedOffFor), mac.name},
-	} {
-		mac.mu.Lock()
-		mac.handed[chat] = handover{to: "phone", last: last, at: tc.handed}
-		mac.mu.Unlock()
-		if runner, _ := mac.runnerOf(ctx, chat); runner != tc.runner {
-			t.Errorf("handed over at %v, the runner is %q, not %q", tc.handed, runner, tc.runner)
 		}
 	}
 }
@@ -398,10 +342,7 @@ func TestARunnerThatSaysNoIsntTakenOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	mac.parrot.turnStarts(t)
-	eventually(t, "the phone hears the mac runs the chat", func() bool {
-		runner, _ := phone.runnerOf(ctx, sent.Chat)
-		return runner == mac.name
-	})
+	eventually(t, "the phone hears the mac runs the chat", func() bool { return phone.holder(ctx, sent.Chat) == mac.name })
 	mac.setLeaving(true) // it takes no message now
 	if _, err := phone.Send(ctx, sent.Chat, "and you?", ""); err == nil {
 		t.Error("the mac took a message while leaving")
@@ -430,5 +371,79 @@ func TestSendSaysWhyNothingAnswersHere(t *testing.T) {
 	t.Cleanup(func() { c.Close() })
 	if _, err := c.Send(t.Context(), "", "hi", ""); err != why {
 		t.Fatalf("sending got %v, want %v", err, why)
+	}
+}
+
+// A device that can't reach the device that runs a chat while their link
+// is up doesn't take the chat over: that device is only slow, and may be
+// answering it.
+func TestASlowRunnerIsntTakenOver(t *testing.T) {
+	defer func(forward, verdict time.Duration) { forwardWait, linkVerdictWait = forward, verdict }(forwardWait, linkVerdictWait)
+	forwardWait, linkVerdictWait = time.Second, 2*time.Second
+	control := nettest.Control(t)
+	mac, phone := newWaitingDevice(t, "mac"), newDevice(t, "phone")
+	mac.join(t, control)
+	phone.join(t, control)
+	ctx := t.Context()
+	sent, err := mac.Send(ctx, "", "hi", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac.parrot.turnStarts(t)
+	eventually(t, "the phone hears the mac runs the chat", func() bool { return phone.holder(ctx, sent.Chat) == mac.name })
+
+	mac.handing.Lock() // as busy as can be
+	_, err = phone.Send(ctx, sent.Chat, "and you?", "")
+	mac.handing.Unlock()
+	if !isWord(err, "chat.couldnt_reach") {
+		t.Errorf("sending to the slow mac says %v", err)
+	}
+	if queue, _ := phone.localQueue(ctx, sent.Chat); len(queue) > 0 || phone.holder(ctx, sent.Chat) != mac.name {
+		t.Errorf("the phone took the chat over: %+v", queue)
+	}
+	mac.parrot.reply <- struct{}{}
+}
+
+// A device that hears a newer lease naming another device stops the turn
+// it runs of that chat, and its messages still waiting are answered once,
+// not here and there.
+func TestATakenOverTurnStops(t *testing.T) {
+	control := nettest.Control(t)
+	mac, phone := newWaitingDevice(t, "mac"), newDevice(t, "phone")
+	mac.parrot.stopped = make(chan error, 1)
+	mac.join(t, control)
+	phone.join(t, control)
+	ctx := t.Context()
+	sent, err := mac.Send(ctx, "", "hi", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := sent.Chat
+	mac.parrot.turnStarts(t)
+	if _, err := mac.Send(ctx, chat, "and then", ""); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the phone hears the mac runs the chat", func() bool { return phone.holder(ctx, chat) == mac.name })
+
+	if err := phone.claim(ctx, chat); err != nil { // as when its link to the mac was down
+		t.Fatal(err)
+	}
+	select {
+	case <-mac.parrot.stopped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the mac's turn didn't stop")
+	}
+	go func() { // the waiting message may come back to the mac, where it was sent
+		for {
+			select {
+			case mac.parrot.reply <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	answered := func(d *device) int { return strings.Count(strings.Join(d.said(chat), "|"), "and then|ok") }
+	for _, d := range []*device{mac, phone} {
+		eventually(t, d.name+" holds the answer once", func() bool { return answered(d) == 1 })
 	}
 }

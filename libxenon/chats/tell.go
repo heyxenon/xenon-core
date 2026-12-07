@@ -85,11 +85,6 @@ func (c *Chats) forgetStatuses(peer string) {
 			of[peer] = Status{Turn: awayIfRunning(was.Turn)}
 		}
 	}
-	for chat, handed := range c.handed {
-		if handed.to == peer {
-			delete(c.handed, chat)
-		}
-	}
 	c.mu.Unlock()
 	for chat, was := range gone {
 		c.tellChange(context.Background(), chat, peer, was, Status{Turn: awayIfRunning(was.Turn)})

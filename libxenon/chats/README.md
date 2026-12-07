@@ -1,19 +1,33 @@
 # Chats, for the apps
 
 Chats belong to the network. Every device keeps a copy of every chat, and any
-device can send to any chat. A turn of a chat runs on one device at a time:
+device can send to any chat. A turn of a chat runs on one device at a time,
+the holder of the chat's lease, which every device hears of over its links.
+A message goes to the holder:
 - **The chat's turn is running, or messages wait for it:** the message waits
-  on that device, for that device's next turn.
-- **The chat is idle:** the device the message was sent from runs it, or
-  the device that one thinks on (see Who answers).
-- **The running device can't be reached within 10 seconds:** the sender
-  takes the chat on.
-- **The device is an iPhone whose xenon iOS paused:** its Bluetooth keyboard
+  on the holder, for its next turn.
+- **The chat is idle:** the holder hands the chat to the device the message
+  was sent from, or the device that one thinks on (see Who answers).
+- **The holder can't be reached, and the link to it is down:** the sender
+  takes the chat over. When the holder can't be reached but its link is up,
+  it is only slow, and `send` fails with `chat.couldnt_reach`.
+- **The holder is an iPhone whose xenon iOS paused:** its Bluetooth keyboard
   wakes it first (`Config.Wake`, see control's README).
 
+Each change of holder counts up the lease's epoch. A device that hears of a
+newer lease naming another device stops the turn it runs of that chat (its
+open tool calls are answered as interrupted), and hands the chat's messages
+still waiting on it to the new holder. No timer decides anything: an iPhone
+frozen mid-turn learns it lost the chat only once its link opens again.
+
 A device that joins catches up with the others before it answers anything,
-so a message still queued on it that another device answered meanwhile isn't
-answered twice.
+and drops from its queue every message another device's turn answered, so
+no message is answered twice while the devices can reach each other.
+
+**During a network cut** two devices may each take a chat over and both
+answer it, even the same message. Once they meet, the chat holds both turns,
+in the order they started, and nothing is lost or split; but tools may have
+acted twice. Only a server could prevent it, and the chats have none.
 
 The apps reach this through `bind`. Each call is `Call(name, args)`: it
 takes JSON and answers JSON, or an error. Events come to `Host.Event(topic,
@@ -207,8 +221,8 @@ While this device thinks on another:
   which runs it from then on. Its turns still use this device's tools
   through `use_device`.
 - A chat another device runs still goes to the device that runs it.
-- When the device it must go to can't be reached within 10 seconds, `send`
-  fails with `chat.offline`, and no other model answers instead.
+- When the device it must go to can't be reached and its link is down,
+  `send` fails with `chat.offline`, and no other model answers instead.
   Offer to wait for it, to think on another device, or to choose who
   answers.
 - Thinking on doesn't chain: the device thought on answers with its own

@@ -37,6 +37,7 @@ type Summary struct {
 	TitledAt time.Time          `json:"titledAt"` // zero while its first message titles it
 	Deleted  bool               `json:"deleted"`
 	Writers  map[string]Written `json:"writers,omitempty"` // by the device that wrote them, "" for one before it joined
+	Lease    Lease              `json:"lease"`
 }
 
 // Written is what a copy of a chat holds of the events one device wrote.
@@ -82,6 +83,7 @@ func (c *Chats) summary(ctx context.Context, chat string) (Summary, error) {
 	s := Summary{Chat: chat}
 	if len(rows) > 0 {
 		s.Title, s.TitledAt, s.Deleted = rows[0].Title, rows[0].TitledAt, rows[0].Deleted
+		s.Lease = Lease{Holder: rows[0].Holder, Epoch: rows[0].Epoch}
 	}
 	var writers []struct {
 		Writer string
@@ -118,7 +120,7 @@ func (s Summary) same(other Summary) bool {
 	if s.Deleted || other.Deleted {
 		return s.Deleted == other.Deleted
 	}
-	return maps.Equal(s.Writers, other.Writers) && s.Title == other.Title && s.TitledAt.Equal(other.TitledAt)
+	return maps.Equal(s.Writers, other.Writers) && s.Lease == other.Lease && s.Title == other.Title && s.TitledAt.Equal(other.TitledAt)
 }
 
 // catchUpAll brings this device's copy of every chat up to date with
@@ -169,6 +171,9 @@ func (c *Chats) takeChange(ctx context.Context, node *network.Node, peer string,
 		}
 		c.tellList(ctx)
 		return nil
+	}
+	if err := c.hearLease(ctx, theirs.Chat, theirs.Lease); err != nil {
+		return err
 	}
 	if err := c.takeTitle(ctx, mine, theirs); err != nil {
 		return err
