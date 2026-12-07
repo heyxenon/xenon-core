@@ -109,14 +109,15 @@ func TestTimesRise(t *testing.T) {
 }
 
 // A chat is named by its first message, lists and shows what the person
-// said and what xenon wrote and called, and can be renamed and deleted.
+// said and what xenon wrote and called, with text written beside a call as
+// a thought, and can be renamed and deleted.
 func TestListHistoryRenameDelete(t *testing.T) {
 	c, told := open(t)
 	now := time.Now()
 	lights := &genai.FunctionCall{Name: "use_device", Args: map[string]any{"device": "tv"}}
 	store(t, c.Service(), "c1",
 		asked(now, thinking.Message{ID: "m1", Text: "Turn on the lights\nin the hall"}),
-		replied(now, &genai.Part{Text: "Looking", Thought: true}, &genai.Part{FunctionCall: lights, ThoughtSignature: []byte{1}}),
+		replied(now, &genai.Part{Text: "Looking", Thought: true}, genai.NewPartFromText("Should I? Yes."), &genai.Part{FunctionCall: lights, ThoughtSignature: []byte{1}}),
 		replied(now, &genai.Part{FunctionResponse: &genai.FunctionResponse{Name: "use_device"}}),
 		replied(now, genai.NewPartFromText("Done.")))
 
@@ -146,12 +147,14 @@ func TestListHistoryRenameDelete(t *testing.T) {
 				shownText = append(shownText, m.Author+" calls "+p.FunctionCall.Name)
 			case p.ThoughtSignature != nil:
 				t.Errorf("%s's part kept its thought signature", m.Author)
+			case p.Thought:
+				shownText = append(shownText, m.Author+" thinks: "+p.Text)
 			default:
 				shownText = append(shownText, m.Author+": "+p.Text)
 			}
 		}
 	}
-	want := []string{"user: Turn on the lights\nin the hall", "xenon: Looking", "xenon calls use_device", "xenon: Done."}
+	want := []string{"user: Turn on the lights\nin the hall", "xenon thinks: Looking", "xenon thinks: Should I? Yes.", "xenon calls use_device", "xenon: Done."}
 	if !slices.Equal(shownText, want) {
 		t.Errorf("history shows %q, want %q", shownText, want)
 	}

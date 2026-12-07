@@ -3,6 +3,7 @@ package chats
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"google.golang.org/adk/v2/session"
@@ -64,11 +65,13 @@ func shown(e *session.Event) (Entry, bool) {
 }
 
 // written keeps the parts of xenon's content that the apps show, without
-// what only the model needs, such as thought signatures.
+// what only the model needs, such as thought signatures. Text written with
+// a tool call shows as a thought: it is the model at work, not its reply.
 func written(content *genai.Content) []*genai.Part {
 	if content == nil {
 		return nil
 	}
+	working := slices.ContainsFunc(content.Parts, func(p *genai.Part) bool { return p.FunctionCall != nil })
 	var parts []*genai.Part
 	for _, p := range content.Parts {
 		switch {
@@ -76,7 +79,7 @@ func written(content *genai.Content) []*genai.Part {
 			call := &genai.FunctionCall{Name: p.FunctionCall.Name, Args: p.FunctionCall.Args}
 			parts = append(parts, &genai.Part{FunctionCall: call})
 		case p.Text != "":
-			parts = append(parts, &genai.Part{Text: p.Text, Thought: p.Thought})
+			parts = append(parts, &genai.Part{Text: p.Text, Thought: p.Thought || working})
 		}
 	}
 	return parts
