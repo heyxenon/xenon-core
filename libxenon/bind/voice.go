@@ -491,7 +491,7 @@ func (h *hearing) gettingReady(percent int) {
 // useVoice starts the natural voice while it is on and hearing is ready,
 // or stops it, which ends its llama-server and frees its memory. A new one
 // waits for the one before to end, as both listen on voice.sock. The iPhone
-// speaks in its own voice for now (owner, 2026-11-29). h.mu is held.
+// speaks in its own voice. h.mu is held.
 func (h *hearing) useVoice() {
 	switch wanted := h.natural && h.ears != nil && runtime.GOOS != "ios"; {
 	case wanted && h.voiceOff == nil:
@@ -675,18 +675,22 @@ func (h *hearing) talkFailed(chat string, why error) {
 // Admit starts hearing a guest as if its sound came from this device's
 // mic, unless this device is busy with its own person.
 func (h *hearing) Admit(g *talkto.Guest) error {
-	if h.guest.Load() != nil || h.talk.On() != "" {
+	owner := voice.NewOwner(h.x.voice.Owner)
+	json.Unmarshal(g.Owner, &owner)
+	admitted := false
+	if h.talk.On() == "" && !h.caller.On() {
+		h.mu.Lock()
+		if admitted = h.guest.CompareAndSwap(nil, g); admitted {
+			h.guestOwner, h.fresh = owner, true
+		}
+		h.mu.Unlock()
+	}
+	if !admitted {
 		busy := &words.Word{Key: "voice.peer_busy", Args: words.Args{"device": h.x.label(h.x.deviceName())}}
 		g.Tell("hearing", failed(busy))
 		g.Tell("talk", map[string]any{"chat": g.Chat, "on": false}) // ends the caller's talk
 		return busy
 	}
-	owner := voice.NewOwner(h.x.voice.Owner)
-	json.Unmarshal(g.Owner, &owner)
-	h.mu.Lock()
-	h.guestOwner, h.fresh = owner, true
-	h.mu.Unlock()
-	h.guest.Store(g)
 	if g.Wake {
 		h.talk.Woke(g.Chat, nil)
 	} else {

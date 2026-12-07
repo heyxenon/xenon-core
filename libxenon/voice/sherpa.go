@@ -63,8 +63,8 @@ static char *sttWords(Recognizer r, const float *s, int n) {
 	p_SherpaOnnxAcceptWaveformOffline(l, 16000, s, n);
 	p_SherpaOnnxDecodeOfflineStream(r, l);
 	const SherpaOnnxOfflineRecognizerResult *res = p_SherpaOnnxGetOfflineStreamResult(l);
-	char *words = strdup(res->text);
-	p_SherpaOnnxDestroyOfflineRecognizerResult(res);
+	char *words = res && res->text ? strdup(res->text) : NULL;
+	if (res) p_SherpaOnnxDestroyOfflineRecognizerResult(res);
 	p_SherpaOnnxDestroyOfflineStream(l);
 	return words;
 }

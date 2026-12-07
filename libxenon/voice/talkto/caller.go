@@ -56,7 +56,11 @@ func (c *Caller) Open(device string, o Open) error {
 	c.silence = time.AfterFunc(seconds(c.Config.SilentSeconds), func() { c.fail("voice.peer_silent") })
 	go c.reportPlayed(device, c.done)
 	c.mu.Unlock()
-	return c.Link.Send(device, kindOpen, o)
+	err := c.Link.Send(device, kindOpen, o)
+	if err != nil {
+		c.hangUp()
+	}
+	return err
 }
 
 // Send sends the mic's sound to the device, in frames.

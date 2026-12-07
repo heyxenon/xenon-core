@@ -263,10 +263,9 @@ func TestNoWakeInHoursOfSpeech(t *testing.T) {
 	}
 }
 
-// TestHearsWhatWasSaid plays the clips in XENON_CLIPS (old xenon's, with
-// utts.json) through voice detection and speech to text in 20 ms pieces,
-// and logs the word error rate as old xenon scored it, and how long after
-// the speech ended each line was ready.
+// TestHearsWhatWasSaid plays the clips in XENON_CLIPS, with utts.json,
+// through voice detection and speech to text in 20 ms pieces, and logs
+// the word error rate and how long after the speech ended each line was ready.
 func TestHearsWhatWasSaid(t *testing.T) {
 	const piece = Rate / 50
 	dir := os.Getenv("XENON_CLIPS")
