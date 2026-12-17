@@ -18,6 +18,8 @@ type streamer struct{ streamed bool }
 
 func (*streamer) Name() string { return "streamer" }
 
+func (*streamer) Capabilities() model.Capabilities { return model.Capabilities{} }
+
 func (s *streamer) GenerateContent(_ context.Context, _ *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
 	s.streamed = stream
 	return func(yield func(*model.LLMResponse, error) bool) {

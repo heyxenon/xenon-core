@@ -26,6 +26,8 @@ type fake struct {
 
 func (f *fake) Name() string { return "fake" }
 
+func (f *fake) Capabilities() model.Capabilities { return model.Capabilities{} }
+
 func (f *fake) GenerateContent(_ context.Context, req *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
 	f.sent = len(req.Contents)
 	return func(yield func(*model.LLMResponse, error) bool) {
@@ -209,6 +211,8 @@ type teller struct{ calls int }
 
 func (t *teller) Name() string { return "teller" }
 
+func (t *teller) Capabilities() model.Capabilities { return model.Capabilities{} }
+
 func (t *teller) GenerateContent(context.Context, *model.LLMRequest, bool) iter.Seq2[*model.LLMResponse, error] {
 	t.calls++
 	looking := &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
@@ -300,6 +304,8 @@ func TestAStoppedReplyKeepsItsText(t *testing.T) {
 type writer struct{}
 
 func (writer) Name() string { return "writer" }
+
+func (writer) Capabilities() model.Capabilities { return model.Capabilities{} }
 
 func (writer) GenerateContent(ctx context.Context, _ *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
@@ -431,6 +437,8 @@ func TestCallsRunInTheModelsOrder(t *testing.T) {
 type tapper struct{ calls int }
 
 func (t *tapper) Name() string { return "tapper" }
+
+func (t *tapper) Capabilities() model.Capabilities { return model.Capabilities{} }
 
 func (t *tapper) GenerateContent(context.Context, *model.LLMRequest, bool) iter.Seq2[*model.LLMResponse, error] {
 	t.calls++

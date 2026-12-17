@@ -23,6 +23,8 @@ type flaky struct {
 
 func (*flaky) Name() string { return "flaky" }
 
+func (*flaky) Capabilities() model.Capabilities { return model.Capabilities{} }
+
 func (f *flaky) GenerateContent(context.Context, *model.LLMRequest, bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
 		f.calls++

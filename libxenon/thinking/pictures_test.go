@@ -39,6 +39,8 @@ type looker struct {
 
 func (l *looker) Name() string { return "looker" }
 
+func (l *looker) Capabilities() model.Capabilities { return model.Capabilities{} }
+
 func (l *looker) GenerateContent(_ context.Context, req *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
 	l.calls++
 	l.last = slices.Clone(req.Contents)
