@@ -10,7 +10,6 @@
 **The shared heart of [xenon](https://github.com/heyxenon/heyxenon): one Go library every app runs.**
 
 [![checks](https://github.com/heyxenon/xenon-core/actions/workflows/checks.yml/badge.svg)](https://github.com/heyxenon/xenon-core/actions/workflows/checks.yml)
-[![release](https://img.shields.io/github/v/release/heyxenon/xenon-core?color=3366e6&label=release)](https://github.com/heyxenon/xenon-core/releases)
 [![licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-3366e6)](LICENSE)
 
 </div>
@@ -50,15 +49,7 @@ Needs Go 1.27.3 or newer. `gomobile` for Android and Apple (`go install golang.o
 
 The servers are plain Go programs: `go build ./cmd/xenon-join` in `libxenon`.
 
-## The xenon repositories
-
-| Repository | What it is |
-|---|---|
-| [heyxenon](https://github.com/heyxenon/heyxenon) | start here: what xenon is, install, and links |
-| [xenon-core](https://github.com/heyxenon/xenon-core) | the Go library every app runs, plus words, icons, look and local-model builds |
-| [xenon-android](https://github.com/heyxenon/xenon-android) | Android phone, TV and Wear OS, in Kotlin and Compose |
-| [xenon-apple](https://github.com/heyxenon/xenon-apple) | Mac, iPhone and Apple Watch, in Swift and SwiftUI |
-| [xenon-desktop](https://github.com/heyxenon/xenon-desktop) | Windows and Linux, in C# and Avalonia |
+Part of [xenon](https://github.com/heyxenon/heyxenon), with the [Android](https://github.com/heyxenon/xenon-android), [Apple](https://github.com/heyxenon/xenon-apple) and [desktop](https://github.com/heyxenon/xenon-desktop) apps.
 
 ## Releases
 
@@ -66,8 +57,8 @@ A release of xenon-core is a tag (`v1.2.3`) with notes; the apps move their subm
 
 ## Contributing
 
-Pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, see [SECURITY.md](SECURITY.md). Everyone here follows the [code of conduct](CODE_OF_CONDUCT.md).
+Pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately, as in [SECURITY.md](SECURITY.md).
 
 ## Licence
 
-Free software under the [GNU Affero General Public License v3.0](LICENSE). The software it builds on, and their licences, are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[AGPL-3.0](LICENSE). Third-party licences are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
