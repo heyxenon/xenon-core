@@ -44,7 +44,7 @@ macos-arm64 | linux-x64 | windows-x64)
 	linux-x64) name=linux-x64-shared-lib sum=898e710a00ae0ed64e82d8696f65e40969e18c65e664b41fa80c52c4d865bd33 ;;
 	windows-x64) name=win-x64-shared-MD-Release-lib sum=4c5f21e6c72ae45cb66138bfe953f573413461a2d45553baf7843f3bec1db288 ;;
 	esac
-	fetch "$release-$name.tar.bz2" sherpa.tar.bz2 $sum
+	fetch "$release-$name.tar.bz2" sherpa.tar.bz2 "$sum"
 	tar -xjf "$tmp/sherpa.tar.bz2" -C "$tmp"
 	libs "$tmp/sherpa-onnx-v$SHERPA-$name/lib"
 	;;

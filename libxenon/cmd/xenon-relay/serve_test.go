@@ -70,7 +70,7 @@ func newRelay(t *testing.T, serve func(conn net.Conn)) *relay {
 }
 
 func echo(conn net.Conn) {
-	io.Copy(conn, conn)
+	_, _ = io.Copy(conn, conn)
 }
 
 func (r *relay) call(t *testing.T, method, path, from string, body []byte) (int, string) {
@@ -102,7 +102,7 @@ func helloFor(t *testing.T, name string) []byte {
 	t.Helper()
 	device, server := net.Pipe()
 	defer server.Close()
-	go tls.Client(device, &tls.Config{ServerName: name, InsecureSkipVerify: true}).Handshake()
+	go func() { _ = tls.Client(device, &tls.Config{ServerName: name, InsecureSkipVerify: true}).Handshake() }()
 	hello := make([]byte, 1<<16)
 	n, err := server.Read(hello)
 	if err != nil {
@@ -144,7 +144,7 @@ func TestAStreamCarriesBytesBothWays(t *testing.T) {
 
 func TestAStreamEndsOnceTheServerIsDoneAndAllWasPolled(t *testing.T) {
 	r := newRelay(t, func(conn net.Conn) {
-		conn.Write([]byte("bye"))
+		_, _ = conn.Write([]byte("bye"))
 		conn.Close()
 	})
 	id := r.open(t, "")

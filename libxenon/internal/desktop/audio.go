@@ -61,7 +61,7 @@ func (Host) Told(topic, body string) {
 		speaker.mu.Unlock()
 	case "speak":
 		var said struct{ Text string }
-		json.Unmarshal([]byte(body), &said)
+		_ = json.Unmarshal([]byte(body), &said)
 		deviceVoice.say(said.Text)
 	}
 }
@@ -80,7 +80,7 @@ func (p *player) open() error {
 		err = device.Start()
 	}
 	if err != nil {
-		ctx.Uninit()
+		_ = ctx.Uninit()
 		ctx.Free()
 		return err
 	}
@@ -125,13 +125,13 @@ func listen(hear func(pcm []byte)) (stop func(), err error) {
 		err = device.Start()
 	}
 	if err != nil {
-		ctx.Uninit()
+		_ = ctx.Uninit()
 		ctx.Free()
 		return nil, err
 	}
 	return func() {
 		device.Uninit()
-		ctx.Uninit()
+		_ = ctx.Uninit()
 		ctx.Free()
 	}, nil
 }

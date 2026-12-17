@@ -63,7 +63,7 @@ func newHearing(x *Xenon) *hearing {
 	h := &hearing{x: x, frames: make(chan []float32, x.voice.MicQueue), owner: voice.NewOwner(x.voice.Owner)}
 	h.talk = &voice.Talk{Ask: h.ask, Stop: h.stop, Tell: h.tell, Speech: h.speech, Played: h.played, Behind: h.behind, Owns: h.owns, Ahead: x.ahead, Config: x.voice}
 	if body, err := os.ReadFile(h.ownerFile()); err == nil {
-		json.Unmarshal(body, &h.owner)
+		_ = json.Unmarshal(body, &h.owner)
 	}
 	h.caller = &talkto.Caller{Config: x.voice.TalkTo, Event: x.host.Event, Speech: x.host.Speech, Played: x.host.Played, Failed: h.talkFailed, Label: x.label}
 	go h.run()
@@ -520,7 +520,7 @@ func (h *hearing) naturalVoice(ctx context.Context) {
 	if err == nil {
 		h.tell("hearing", map[string]string{"state": "ready"}) // after a download's progress
 		// A first request costs 70-150 ms more, so it is made now.
-		voice.Say(ctx, server.Client(), "Hi.", func([]byte) {})
+		_ = voice.Say(ctx, server.Client(), "Hi.", func([]byte) {})
 		h.talk.SetVoice(server.Client())
 		<-server.Ended
 		h.talk.SetVoice(nil)
@@ -580,7 +580,7 @@ func (h *hearing) ask(chat, text string) error {
 
 // stop stops chat's turn, as the person asked out loud.
 func (h *hearing) stop(chat string) {
-	h.x.chats.Stop(h.x.ctx, chat)
+	_ = h.x.chats.Stop(h.x.ctx, chat)
 }
 
 // playFile hears a recording as if from the mic, at the pace it was said,
@@ -676,7 +676,7 @@ func (h *hearing) talkFailed(chat string, why error) {
 // mic, unless this device is busy with its own person.
 func (h *hearing) Admit(g *talkto.Guest) error {
 	owner := voice.NewOwner(h.x.voice.Owner)
-	json.Unmarshal(g.Owner, &owner)
+	_ = json.Unmarshal(g.Owner, &owner)
 	admitted := false
 	if h.talk.On() == "" && !h.caller.On() {
 		h.mu.Lock()

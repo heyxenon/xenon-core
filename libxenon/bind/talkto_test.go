@@ -97,7 +97,7 @@ func TestTalkToAnotherDevice(t *testing.T) {
 		t.Fatal("the natural voice's sound never reached the phone")
 	}
 
-	phone.Call("stop", `{"chat":"c1"}`)
+	_, _ = phone.Call("stop", `{"chat":"c1"}`)
 	phoneApp.told(t, "hush", "")
 
 	phoneEnd.Cut()

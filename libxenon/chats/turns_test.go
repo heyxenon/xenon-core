@@ -110,9 +110,9 @@ func TestQueue(t *testing.T) {
 		t.Fatalf("the first turn answers %q", got)
 	}
 	chat := first.Chat
-	c.Send(ctx, chat, "in the hall", "")
+	_, _ = c.Send(ctx, chat, "in the hall", "")
 	never, _ := c.Send(ctx, chat, "and the porch", "")
-	c.Send(ctx, chat, "and the kitchen", "")
+	_, _ = c.Send(ctx, chat, "and the kitchen", "")
 	if err := c.Unqueue(ctx, chat, never.Message); err != nil {
 		t.Fatal(err)
 	}
@@ -128,8 +128,8 @@ func TestQueue(t *testing.T) {
 	if got := p.turnStarts(t); got != "in the hall+and the kitchen" {
 		t.Fatalf("the second turn answers %q", got)
 	}
-	c.Send(ctx, chat, "thanks", "")
-	c.Stop(ctx, chat)
+	_, _ = c.Send(ctx, chat, "thanks", "")
+	_ = c.Stop(ctx, chat)
 	if got := p.turnStarts(t); got != "thanks" {
 		t.Fatalf("after the stop, the next turn answers %q", got)
 	}

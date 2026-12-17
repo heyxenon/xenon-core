@@ -339,7 +339,7 @@ func (p *Plugins) start(ctx context.Context, plugin Plugin, t trigger) (done <-c
 	r := Ran{At: time.Now(), Trigger: t.Event.kind()}
 	r.Outcome, r.Why = p.mayRun(plugin, t)
 	if r.Outcome == outcomeRefused {
-		p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = r.At, r.Why })
+		_ = p.change(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = r.At, r.Why })
 	}
 	if r.Outcome != outcomeRan {
 		p.record(plugin.Name, r)
@@ -377,7 +377,7 @@ func (p *Plugins) runToEnd(ctx context.Context, plugin Plugin, t trigger, r Ran)
 	}
 	r.Tools = p.toolsOf(plugin.Name)
 	p.record(plugin.Name, r)
-	p.edit(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = time.Now(), problem })
+	_ = p.edit(plugin.Name, func(kept *Plugin) { kept.Ran, kept.Problem = time.Now(), problem })
 	answer, waited := p.release(plugin.Name)
 	p.Changed()
 	if waited {

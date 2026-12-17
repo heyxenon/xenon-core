@@ -36,7 +36,7 @@ func askClaude(t *testing.T, id string, config *genai.GenerateContentConfig, his
 	var sent sentToClaude
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		json.Unmarshal(body, &sent)
+		_ = json.Unmarshal(body, &sent)
 		sent.beta = strings.Join(r.Header.Values("anthropic-beta"), ",")
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, e := range []string{
@@ -48,7 +48,7 @@ func askClaude(t *testing.T, id string, config *genai.GenerateContentConfig, his
 			`{"type":"message_stop"}`,
 		} {
 			var typ struct{ Type string }
-			json.Unmarshal([]byte(e), &typ)
+			_ = json.Unmarshal([]byte(e), &typ)
 			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", typ.Type, e)
 		}
 	}))

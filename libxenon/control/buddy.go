@@ -147,7 +147,7 @@ func (b *Buddy) touched(target string) {
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		if b.idle == idle && b.node.StateOf(b.node.Name).LinkedTo == target {
-			b.finish(target)
+			_ = b.finish(target)
 		}
 	})
 	b.idle = idle
@@ -163,7 +163,7 @@ func (b *Buddy) link(linked, target string) error {
 	touch := b.node.StateOf(b.node.Name).Touch
 	if err := b.radio(Op{Do: "link", Device: target, Descriptor: descriptor(touch)}); err != nil {
 		if w := words.Of(err.Error()); w != nil && w.Key == "bluetooth.forgotten" {
-			b.unpaired(target) // Learn finds the bond again once it is made again
+			_ = b.unpaired(target) // Learn finds the bond again once it is made again
 		}
 		return err
 	}
@@ -181,7 +181,7 @@ func (b *Buddy) unlinkOthers(target string) {
 	peers, _ := b.node.Peers(ctx)
 	for _, p := range peers {
 		if p.Online && p.State.LinkedTo == target && p.State.ControlledBy == "" {
-			b.node.Call(ctx, p.Name, "POST", unlinkPath+target, nil, nil)
+			_ = b.node.Call(ctx, p.Name, "POST", unlinkPath+target, nil, nil)
 		}
 	}
 }
@@ -215,7 +215,7 @@ func (b *Buddy) finish(linked string) error {
 // asks the person anything, so a Bluetooth that is off fails quietly.
 func (b *Buddy) Show() {
 	if own := b.node.StateOf(b.node.Name); own.Buddy || own.Doorbell {
-		b.radio(Op{Do: "show", Descriptor: descriptor(own.Touch)})
+		_ = b.radio(Op{Do: "show", Descriptor: descriptor(own.Touch)})
 	}
 }
 

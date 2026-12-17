@@ -351,7 +351,7 @@ func TestBell(t *testing.T) {
 	ring := <-radioed
 	var number int64
 	var signature string
-	fmt.Sscanf(ring.Bell, "%d %s", &number, &signature)
+	_, _ = fmt.Sscanf(ring.Bell, "%d %s", &number, &signature)
 	if ring.Do != "ring" || ring.Device != "phone" || signature != sign(secret, "ring", "phone", number) || ring.Answer != sign(secret, "answer", "phone", number) {
 		t.Fatalf("the ring %q, answering %q, isn't signed with the phone's secret", ring.Bell, ring.Answer)
 	}
@@ -369,7 +369,7 @@ func TestLearn(t *testing.T) {
 	helper.SetState(func(s *network.State) { s.Buddy = true })
 	phone, phoneBuddy := listener(t, control, "phone")
 	peers, _ := phone.Peers(context.Background())
-	phoneBuddy.LearnBells(context.Background(), peers, keptSecrets{})
+	_ = phoneBuddy.LearnBells(context.Background(), peers, keptSecrets{})
 	for deadline := time.Now().Add(20 * time.Second); !helper.StateOf("phone").Listens; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the helper never heard the phone listens")

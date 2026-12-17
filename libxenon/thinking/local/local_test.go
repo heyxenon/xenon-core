@@ -79,7 +79,7 @@ func standIn(dir string, args []string) {
 		return ""
 	}
 	device := value("--device")
-	os.WriteFile(filepath.Join(dir, "device"), []byte(device), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "device"), []byte(device), 0o600)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(http.ResponseWriter, *http.Request) {
 		if device == "" {
@@ -87,10 +87,10 @@ func standIn(dir string, args []string) {
 		}
 	})
 	mux.HandleFunc("GET /props", func(w http.ResponseWriter, _ *http.Request) {
-		io.WriteString(w, `{"default_generation_settings":{"n_ctx":4096}}`)
+		_, _ = io.WriteString(w, `{"default_generation_settings":{"n_ctx":4096}}`)
 	})
 	if ln, err := net.Listen("unix", value("--host")); err == nil {
-		http.Serve(ln, mux)
+		_ = http.Serve(ln, mux)
 	}
 }
 
@@ -137,7 +137,7 @@ func standInWith(t *testing.T, list string) (dir, folder string) {
 	dir, folder = t.TempDir(), t.TempDir()
 	asLlamaServer(t, folder)
 	if list != "" {
-		os.WriteFile(filepath.Join(dir, "list"), []byte(list), 0o600)
+		_ = os.WriteFile(filepath.Join(dir, "list"), []byte(list), 0o600)
 	}
 	t.Setenv("XENON_STAND_IN", dir)
 	return dir, folder
@@ -198,7 +198,7 @@ func TestChipKept(t *testing.T) {
 	if device, took := startOn(t, dir, folder); device != "none" || took >= startTimeout {
 		t.Errorf("the next start ran on %q after %v, want the CPU at once, unasked", device, took)
 	}
-	os.WriteFile(filepath.Join(dir, "list"), []byte(gpu), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "list"), []byte(gpu), 0o600)
 	time.Sleep(10 * time.Millisecond)
 	asLlamaServer(t, folder) // an app update
 	if device, took := startOn(t, dir, folder); device != "none" || took < startTimeout {

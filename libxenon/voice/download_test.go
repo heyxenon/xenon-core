@@ -17,7 +17,7 @@ func TestGetDownloadsWhatIsMissing(t *testing.T) {
 	var asked []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		asked = append(asked, r.URL.Path)
-		w.Write([]byte(served[r.URL.Path]))
+		_, _ = w.Write([]byte(served[r.URL.Path]))
 	}))
 	defer server.Close()
 	was := hub
@@ -29,8 +29,8 @@ func TestGetDownloadsWhatIsMissing(t *testing.T) {
 	}
 	parts := []Part{part("a.onnx", "aaaa"), part("b.onnx", "bbbbbb")}
 	dir := t.TempDir()
-	os.MkdirAll(filepath.Dir(parts[0].Path(dir)), 0o700)
-	os.WriteFile(parts[0].Path(dir), []byte("aaaa"), 0o600)
+	_ = os.MkdirAll(filepath.Dir(parts[0].Path(dir)), 0o700)
+	_ = os.WriteFile(parts[0].Path(dir), []byte("aaaa"), 0o600)
 	last := 0
 	if err := Get(t.Context(), dir, parts, func(p int) { last = p }); err != nil {
 		t.Fatal(err)

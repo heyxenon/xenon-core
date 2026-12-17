@@ -170,7 +170,7 @@ func (s *Screen) receive(device string, w *watch, track *webrtc.TrackRemote) {
 	pc := w.pc
 	lost := []rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(track.SSRC())}}
 	w.askKey = func() error { return pc.WriteRTCP(lost) }
-	pc.WriteRTCP(lost)
+	_ = pc.WriteRTCP(lost)
 	picture := picture{asked: time.Now()}
 	frames := newFrames(track.Codec().ClockRate)
 	for {
@@ -187,7 +187,7 @@ func (s *Screen) receive(device string, w *watch, track *webrtc.TrackRemote) {
 		for frame := frames.Pop(); frame != nil; frame = frames.Pop() {
 			draw, ask := picture.take(frame, time.Now())
 			if ask {
-				pc.WriteRTCP(lost)
+				_ = pc.WriteRTCP(lost)
 			}
 			if !draw {
 				continue
@@ -195,7 +195,7 @@ func (s *Screen) receive(device string, w *watch, track *webrtc.TrackRemote) {
 			s.shown(device, frame.Data)
 			w.came(frame.Data)
 		}
-		track.SetReadDeadline(frames.pauseAt())
+		_ = track.SetReadDeadline(frames.pauseAt())
 	}
 }
 

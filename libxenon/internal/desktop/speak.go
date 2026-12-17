@@ -46,7 +46,7 @@ func (m *mouth) hush() {
 	m.hushes++
 	m.waiting, m.said = nil, 0
 	if m.saying != nil {
-		m.saying.Process.Kill()
+		_ = m.saying.Process.Kill()
 		stopSaying() // before the next piece starts
 	}
 }
@@ -69,7 +69,7 @@ func (m *mouth) run() {
 		if cmd := sayCommand(text); cmd.Start() == nil {
 			m.saying = cmd
 			m.mu.Unlock()
-			cmd.Wait()
+			_ = cmd.Wait()
 			m.mu.Lock()
 			m.saying = nil
 		}

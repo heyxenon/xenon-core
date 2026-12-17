@@ -171,7 +171,7 @@ func TestThink(t *testing.T) {
 		t.Errorf("asked %q", got)
 	}
 	ran := waitRan(told, time.Time{})
-	p.Heard(t.Context(), Event{"kind": "screen", "state": "locked"})
+	_ = p.Heard(t.Context(), Event{"kind": "screen", "state": "locked"})
 	if err := p.RunNow(t.Context(), text.Name); err != nil {
 		t.Fatal(err)
 	}
@@ -441,8 +441,8 @@ func TestHop(t *testing.T) {
 	if err := p.Write(text); err != nil {
 		t.Fatal(err)
 	}
-	p.SetOn(text.Name, true)
-	p.Heard(t.Context(), Event{"kind": "screen", "state": "locked"})
+	_ = p.SetOn(text.Name, true)
+	_ = p.Heard(t.Context(), Event{"kind": "screen", "state": "locked"})
 	got, _ := p.Get(text.Name)
 	if !strings.Contains(got.Problem, "plugins.stopped_loop") {
 		t.Errorf("a long chain ran, with problem %q", got.Problem)
@@ -473,8 +473,8 @@ func TestNotify(t *testing.T) {
 	if err := p.Write(text); err != nil {
 		t.Fatal(err)
 	}
-	p.SetOn(text.Name, true)
-	p.RunNow(t.Context(), text.Name)
+	_ = p.SetOn(text.Name, true)
+	_ = p.RunNow(t.Context(), text.Name)
 	n := <-posted
 	if n.Plugin != text.Name || n.ID == "" || !slices.Equal(n.Buttons, []string{"Done"}) {
 		t.Fatalf("posted %+v", n)
@@ -553,9 +553,9 @@ func TestHistory(t *testing.T) {
 	if err := p.Write(text); err != nil {
 		t.Fatal(err)
 	}
-	p.SetOn(text.Name, true)
+	_ = p.SetOn(text.Name, true)
 	locked := Event{"kind": "screen", "state": "locked"}
-	p.Heard(t.Context(), locked)
+	_ = p.Heard(t.Context(), locked)
 	settled(p, told)
 	now := time.Now()
 	if took, _ := p.SetPaused(Pause{On: true, At: now}); !took {
@@ -567,7 +567,7 @@ func TestHistory(t *testing.T) {
 	if list, _ := p.List(); len(list) != 1 {
 		t.Errorf("Pause all is listed as a plugin: %+v", list)
 	}
-	p.Heard(t.Context(), locked)
+	_ = p.Heard(t.Context(), locked)
 	runs, err := p.Runs(text.Name)
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("runs %+v, %v; want the run while paused unrecorded", runs, err)
@@ -643,8 +643,8 @@ func TestNotifyHome(t *testing.T) {
 	if err := phone.Write(text); err != nil {
 		t.Fatal(err)
 	}
-	phone.SetOn(text.Name, true)
-	phone.RunNow(t.Context(), text.Name)
+	_ = phone.SetOn(text.Name, true)
+	_ = phone.RunNow(t.Context(), text.Name)
 	answer, err := mac.Guard(t.Context(), <-asked, "notify", map[string]any{"title": "Nudge", "text": "Stand up."})
 	if err != nil {
 		t.Fatal(err)
@@ -668,7 +668,7 @@ func TestSignal(t *testing.T) {
 		if err := p.Write(text); err != nil {
 			t.Fatal(err)
 		}
-		p.SetOn(text.Name, true)
+		_ = p.SetOn(text.Name, true)
 	}
 	if err := p.Hear(t.Context(), Signal{Name: "step-0", From: "Shortcuts"}); err != nil {
 		t.Fatal(err)
@@ -700,9 +700,9 @@ func TestSignalKeepsPrivate(t *testing.T) {
 		if err := p.Write(text); err != nil {
 			t.Fatal(err)
 		}
-		p.SetOn(text.Name, true)
+		_ = p.SetOn(text.Name, true)
 	}
-	p.Heard(t.Context(), Event{"kind": "notice", "app": "Bank", "title": "Bank", "text": "Your code is 845512"})
+	_ = p.Heard(t.Context(), Event{"kind": "notice", "app": "Bank", "title": "Bank", "text": "Your code is 845512"})
 	settled(p, told)
 	runs, _ := p.Runs("forward")
 	if len(runs) != 1 || runs[0].Outcome != outcomeRefused || !strings.Contains(runs[0].Why, "plugins.refused_notice") {
@@ -733,8 +733,8 @@ func TestAskReply(t *testing.T) {
 	if err := p.Write(text); err != nil {
 		t.Fatal(err)
 	}
-	p.SetOn(text.Name, true)
-	p.Heard(t.Context(), Event{"kind": "notice", "key": "k1", "from": "Mom", "title": "Mom", "text": "Where are you?"})
+	_ = p.SetOn(text.Name, true)
+	_ = p.Heard(t.Context(), Event{"kind": "notice", "key": "k1", "from": "Mom", "title": "Mom", "text": "Where are you?"})
 	said := <-asked
 	settled(p, told)
 	if _, err := p.Guard(t.Context(), said, "act_on_notice", map[string]any{"key": "k1", "do": "reply", "text": "x"}); err == nil {
@@ -762,7 +762,7 @@ func TestAskReply(t *testing.T) {
 	if gone := <-posted; gone.Text != word("plugins.draft_gone", nil) {
 		t.Errorf("a Send on a reply kept too long posted %+v", gone)
 	}
-	p.Heard(t.Context(), Event{"kind": "notice", "key": "k2", "from": "Mom", "title": "Mom", "text": "Hello?"})
+	_ = p.Heard(t.Context(), Event{"kind": "notice", "key": "k2", "from": "Mom", "title": "Mom", "text": "Hello?"})
 	settled(p, told)
 	if runs, _ := p.Runs(text.Name); runs[0].Outcome != outcomeFailed || len(asked) != 0 {
 		t.Errorf("asked again within thinkSoonest: %+v", runs[0])
@@ -780,7 +780,7 @@ func TestThrownWordStaysText(t *testing.T) {
 	if err := p.Write(text); err != nil {
 		t.Fatal(err)
 	}
-	p.RunNow(t.Context(), text.Name)
+	_ = p.RunNow(t.Context(), text.Name)
 	settled(p, told)
 	got, _ := p.Get(text.Name)
 	if got.Problem != word("plugins.why_threw", words.Args{"why": spoof}) || keptHere(got.Problem) != word("plugins.why_kept_here", nil) {

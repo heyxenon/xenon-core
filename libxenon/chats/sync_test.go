@@ -292,9 +292,9 @@ func TestForkSettlesTheSameEverywhere(t *testing.T) {
 	eventually(t, "mac answers", func() bool { return len(mac.said(chat)) == 2 })
 	copyChat(t, mac, pc, chat) // as if pc had caught up before it went away
 
-	mac.Send(t.Context(), chat, "from the mac", "")
+	_, _ = mac.Send(t.Context(), chat, "from the mac", "")
 	eventually(t, "mac answers again", func() bool { return len(mac.said(chat)) == 4 })
-	pc.Send(t.Context(), chat, "from the pc", "")
+	_, _ = pc.Send(t.Context(), chat, "from the pc", "")
 	eventually(t, "pc answers, off the network", func() bool { return len(pc.said(chat)) == 4 })
 
 	split := hashedID(chat + "/" + eventAt(t, pc, chat, 2)) // the pc's way starts there
@@ -319,12 +319,12 @@ func copyChat(t *testing.T, from, to *device, chat string) {
 	// Through JSON, as between devices.
 	body, _ := json.Marshal(events)
 	var copied []*session.Event
-	json.Unmarshal(body, &copied)
+	_ = json.Unmarshal(body, &copied)
 	if err := to.add(t.Context(), chat, copied); err != nil {
 		t.Fatal(err)
 	}
 	s, _ := from.summary(t.Context(), chat)
-	to.setTitle(t.Context(), chat, s.Title, s.TitledAt)
+	_ = to.setTitle(t.Context(), chat, s.Title, s.TitledAt)
 }
 
 // eventAt is the ID of the event d's copy of chat holds at index i.

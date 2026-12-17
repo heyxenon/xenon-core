@@ -51,14 +51,14 @@ func child(cmd *exec.Cmd) (<-chan string, func(), error) {
 		err := startChild(cmd)
 		started <- err
 		if err == nil {
-			cmd.Wait()
+			_ = cmd.Wait()
 			ended <- exitWhy(cmd.ProcessState)
 		}
 	}()
 	if err := <-started; err != nil {
 		return nil, nil, err
 	}
-	return ended, func() { cmd.Process.Kill() }, nil
+	return ended, func() { _ = cmd.Process.Kill() }, nil
 }
 
 // build names the llama-server in Settings.Folder by its path, size and

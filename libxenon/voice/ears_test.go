@@ -80,7 +80,7 @@ func TestWakeMatchesTheReference(t *testing.T) {
 			for range times {
 				e.wake.reset()
 				for i := 0; i+step <= len(pcm); i += step {
-					e.wake.hear(pcm[i : i+step])
+					_, _ = e.wake.hear(pcm[i : i+step])
 				}
 			}
 			t.Logf("front end and detector: %.1f ms of CPU per second of sound", float64((cpuTime()-cpu).Microseconds())/1000/(times*float64(len(pcm))/Rate))
@@ -109,7 +109,7 @@ func wakeMatches(t *testing.T, e *Ears, expected string) {
 		if err != nil {
 			t.Skip(err)
 		}
-		json.Unmarshal(body, &want)
+		_ = json.Unmarshal(body, &want)
 		pcm, err := sound.Read(clip, Rate)
 		if err != nil {
 			t.Fatal(err)
@@ -281,7 +281,7 @@ func TestHearsWhatWasSaid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	json.Unmarshal(body, &utts)
+	_ = json.Unmarshal(body, &utts)
 	var errs, words int
 	var lag []time.Duration
 	var spent, heard time.Duration

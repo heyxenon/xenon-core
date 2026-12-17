@@ -26,17 +26,19 @@ func (n *Node) Serve(h http.Handler) error {
 		return err
 	}
 
-	go http.Serve(listener, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// The server's rules already keep other networks out; this is in
-		// case they are ever wrong.
-		who, err := n.lc.WhoIs(r.Context(), r.RemoteAddr)
-		if err != nil || who.Node.User != n.network {
-			http.Error(w, (&words.Word{Key: "devices.not_this_network"}).Error(), http.StatusForbidden)
-			return
-		}
-		ctx := context.WithValue(r.Context(), callerKey{}, shortName(n.suffix, who.Node.Name))
-		h.ServeHTTP(w, r.WithContext(ctx))
-	}))
+	go func() {
+		_ = http.Serve(listener, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// The server's rules already keep other networks out; this is in
+			// case they are ever wrong.
+			who, err := n.lc.WhoIs(r.Context(), r.RemoteAddr)
+			if err != nil || who.Node.User != n.network {
+				http.Error(w, (&words.Word{Key: "devices.not_this_network"}).Error(), http.StatusForbidden)
+				return
+			}
+			ctx := context.WithValue(r.Context(), callerKey{}, shortName(n.suffix, who.Node.Name))
+			h.ServeHTTP(w, r.WithContext(ctx))
+		}))
+	}()
 	go n.keepLinked()
 	return nil
 }
@@ -105,7 +107,7 @@ func Reply(w http.ResponseWriter, v any, err error) {
 	case err != nil:
 		http.Error(w, couldntFinish.Error(), http.StatusInternalServerError)
 	default:
-		json.NewEncoder(w).Encode(v)
+		_ = json.NewEncoder(w).Encode(v)
 	}
 }
 

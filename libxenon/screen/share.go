@@ -49,7 +49,7 @@ func (s *Screen) stopWith(pc *webrtc.PeerConnection, device, why string) {
 func (s *Screen) Frame(frame []byte, micros int64) {
 	took := time.Duration(micros-s.last) * time.Microsecond
 	s.last = micros
-	s.track.WriteSample(media.Sample{Data: frame, Duration: took})
+	_ = s.track.WriteSample(media.Sample{Data: frame, Duration: took})
 	s.mu.Lock()
 	own := s.own
 	s.mu.Unlock()

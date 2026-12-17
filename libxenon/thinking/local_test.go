@@ -21,12 +21,12 @@ func TestLocalCapsTheReplyAndSaysWhenGone(t *testing.T) {
 		var req struct {
 			Max int `json:"max_completion_tokens"`
 		}
-		json.NewDecoder(r.Body).Decode(&req)
+		_ = json.NewDecoder(r.Body).Decode(&req)
 		asked <- req.Max
 		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, `data: {"id":"1","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"h"}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"1","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"h"}}]}`+"\n\n")
 		if len(asked) == 1 { // the first question gets its answer
-			io.WriteString(w, `data: {"id":"1","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"content":"i"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+			_, _ = io.WriteString(w, `data: {"id":"1","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"content":"i"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
 			return
 		}
 		w.(http.Flusher).Flush()

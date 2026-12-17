@@ -74,7 +74,7 @@ func (s *secretStore) save() error {
 	}
 	var zipped bytes.Buffer
 	w := gzip.NewWriter(&zipped)
-	w.Write(raw)
+	_, _ = w.Write(raw)
 	if err := w.Close(); err != nil {
 		return err
 	}

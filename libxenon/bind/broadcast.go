@@ -90,9 +90,9 @@ func (x *Xenon) wake(ctx context.Context, device string) {
 	switch {
 	case err != nil || !pausable(device, devices) || x.answers(device):
 	case broadcastable(device, devices):
-		x.openXenon(ctx, device, devices)
+		_ = x.openXenon(ctx, device, devices)
 	default:
-		x.ring(ctx, device, devices)
+		_ = x.ring(ctx, device, devices)
 	}
 }
 
@@ -166,7 +166,7 @@ func (x *Xenon) startBroadcast(ctx context.Context, device string) {
 		return
 	}
 	if x.waitUntil(ctx, func() bool { return node.StateOf(device).Offering }) == nil {
-		x.pressForTool(ctx, device, startSharing)
+		_ = x.pressForTool(ctx, device, startSharing)
 	}
 }
 

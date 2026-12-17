@@ -1,0 +1,20 @@
+version: "2"
+linters:
+  default: standard
+  exclusions:
+    presets:
+      # Unchecked Close, Remove, Setenv and print calls are cleanup with nothing to do on failure.
+      - std-error-handling
+    rules:
+      # Error texts are whole sentences shown to the person or the model.
+      - linters: [staticcheck]
+        text: ST1005
+    paths:
+      - third_party
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  exclusions:
+    paths:
+      - third_party

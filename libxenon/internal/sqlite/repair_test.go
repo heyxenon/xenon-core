@@ -37,7 +37,7 @@ func session(t *testing.T, path string, do func(*gorm.DB)) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db.Connection(func(conn *gorm.DB) error { do(conn); return nil })
+	_ = db.Connection(func(conn *gorm.DB) error { do(conn); return nil })
 	sqlDB, _ := db.DB()
 	sqlDB.Close()
 }

@@ -119,7 +119,7 @@ func (l *link) send(m message) {
 	select {
 	case l.out <- m:
 	default:
-		l.conn.CloseNow() // too far behind
+		_ = l.conn.CloseNow() // too far behind
 	}
 }
 
@@ -130,7 +130,7 @@ func (n *Node) write(l *link) {
 		err := wsjson.Write(ctx, l.conn, m)
 		cancel()
 		if err != nil {
-			l.conn.CloseNow()
+			_ = l.conn.CloseNow()
 			return
 		}
 	}
@@ -226,7 +226,7 @@ func (n *Node) read(conn *websocket.Conn, in chan<- message) {
 		select {
 		case in <- m:
 		default:
-			conn.CloseNow() // too far behind
+			_ = conn.CloseNow() // too far behind
 			return
 		}
 	}
@@ -241,7 +241,7 @@ func (n *Node) keepAlive(conn *websocket.Conn) {
 		err := conn.Ping(ctx)
 		cancel()
 		if err != nil {
-			conn.CloseNow()
+			_ = conn.CloseNow()
 			return
 		}
 	}
@@ -266,7 +266,7 @@ func (n *Node) addLink(device string, l *link) {
 // dropLink lets go of l, and of what device told over it unless a newer
 // link replaced it.
 func (n *Node) dropLink(device string, l *link) {
-	l.conn.CloseNow()
+	_ = l.conn.CloseNow()
 	n.table.mu.Lock() // as addLink, so a new link's state isn't forgotten
 	n.links.mu.Lock()
 	current := n.links.open[device] == l

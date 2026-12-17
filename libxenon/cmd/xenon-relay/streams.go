@@ -126,7 +126,7 @@ func (st *stream) send(b []byte) error {
 		}
 		b, st.hello, st.greeted = st.hello, nil, true
 	}
-	st.conn.SetWriteDeadline(time.Now().Add(writeWait))
+	_ = st.conn.SetWriteDeadline(time.Now().Add(writeWait))
 	_, err := st.conn.Write(b)
 	return err
 }

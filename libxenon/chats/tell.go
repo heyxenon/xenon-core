@@ -31,7 +31,7 @@ func (c *Chats) tellPeers(chat string) {
 // sendAll sends v to each linked peer, once this device has joined.
 func (c *Chats) sendAll(kind string, v any) {
 	if node := c.joined(); node != nil {
-		node.SendAll(kind, v)
+		_ = node.SendAll(kind, v)
 	}
 }
 
@@ -53,7 +53,7 @@ func (c *Chats) news(ctx context.Context, chat string) (News, error) {
 // hear takes news a peer sent: this device catches up with the peer's copy
 // of the chat, and the app hears what the peer runs of it.
 func (c *Chats) hear(ctx context.Context, peer string, news News) {
-	c.catchUp(ctx, c.joined(), peer, news.Summary)
+	_ = c.catchUp(ctx, c.joined(), peer, news.Summary)
 	c.setStatus(ctx, news.Summary.Chat, peer, news.Status)
 }
 

@@ -57,7 +57,7 @@ func (n *Node) SetState(change func(*State)) {
 	}
 	n.table.ring() // OnPeers hears this device's own change too
 	// Under the lock, so every device hears the changes in order.
-	n.SendAll("state", state)
+	_ = n.SendAll("state", state)
 }
 
 // hearState keeps the state a linked device told us.

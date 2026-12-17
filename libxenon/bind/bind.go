@@ -378,7 +378,7 @@ func (x *Xenon) Start() error {
 		go x.learnBells(peers)
 	})
 	node.OnRemoved(func() {
-		x.forget(node)
+		_ = x.forget(node)
 		x.send("removed", nil)
 	})
 	return nil
@@ -395,7 +395,7 @@ func (x *Xenon) learnBells(peers []network.Peer) {
 	buddy.LearnPlatforms(peers)
 	ctx, cancel := context.WithTimeout(x.ctx, bellWait)
 	defer cancel()
-	buddy.LearnBells(ctx, peers, x.host)
+	_ = buddy.LearnBells(ctx, peers, x.host)
 	buddy.Learn(peers)
 }
 
@@ -512,7 +512,7 @@ func (x *Xenon) Call(name, args string) (string, error) {
 			return "", err
 		}
 		// setState runs this on each copy of the state, so it must not fail.
-		x.setState(func(s *network.State) { json.Unmarshal([]byte(args), s) })
+		x.setState(func(s *network.State) { _ = json.Unmarshal([]byte(args), s) })
 		return "{}", nil
 	}
 	if do := x.pluginCall(name); do != nil {

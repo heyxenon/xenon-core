@@ -313,7 +313,7 @@ func screenOf(call *mcp.CallToolRequest) string {
 		return ""
 	}
 	var args struct{ Device string }
-	json.Unmarshal(call.Params.Arguments, &args)
+	_ = json.Unmarshal(call.Params.Arguments, &args)
 	return "bluetooth " + args.Device
 }
 

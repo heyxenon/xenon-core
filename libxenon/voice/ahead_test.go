@@ -30,20 +30,20 @@ func (l *llama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer l.mu.Unlock()
 	switch r.URL.Path {
 	case "/props":
-		io.WriteString(w, `{"draft":{"prefill_tps":900,"decode_tps":60}}`)
+		_, _ = io.WriteString(w, `{"draft":{"prefill_tps":900,"decode_tps":60}}`)
 	case "/apply-template":
 		var req struct{ Messages []struct{ Content string } }
-		json.Unmarshal(body, &req)
+		_ = json.Unmarshal(body, &req)
 		prompt, _ := json.Marshal(map[string]string{"prompt": "<user>" + req.Messages[0].Content + "<end><assistant>"})
-		w.Write(prompt)
+		_, _ = w.Write(prompt)
 	case "/completion":
 		var req struct{ Prompt string }
-		json.Unmarshal(body, &req)
+		_ = json.Unmarshal(body, &req)
 		l.got = append(l.got, "read: "+req.Prompt)
-		io.WriteString(w, `{}`)
+		_, _ = io.WriteString(w, `{}`)
 	case "/v1/chat/completions":
 		l.got = append(l.got, "draft: "+string(body))
-		io.WriteString(w, "data: {}\n\n")
+		_, _ = io.WriteString(w, "data: {}\n\n")
 	}
 }
 
@@ -83,8 +83,8 @@ func TestTalkReadsAheadThenDrafts(t *testing.T) {
 		t.Fatalf("the draft\n%s\nisn't the turn's request in its order\n%s", sent, body)
 	}
 	var draft, real map[string]any
-	json.Unmarshal([]byte(sent), &draft)
-	json.Unmarshal(body, &real)
+	_ = json.Unmarshal([]byte(sent), &draft)
+	_ = json.Unmarshal(body, &real)
 	for field, value := range map[string]any{"draft": true, "deadline_ms": 1000.0, "admit_tokens": 8.0, "slice_ms": 100.0} {
 		if draft[field] != value {
 			t.Errorf("the draft's %s is %v, want %v", field, draft[field], value)

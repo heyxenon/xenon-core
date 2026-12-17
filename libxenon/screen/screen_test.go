@@ -411,7 +411,7 @@ func delay(conn net.PacketConn, by time.Duration) *delayed {
 	go func() {
 		for packet := range d.onWay {
 			time.Sleep(time.Until(packet.due))
-			d.PacketConn.WriteTo(packet.p, packet.addr)
+			_, _ = d.PacketConn.WriteTo(packet.p, packet.addr)
 		}
 	}()
 	return d

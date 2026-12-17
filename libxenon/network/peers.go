@@ -63,7 +63,7 @@ func (n *Node) owns(p *ipnstate.PeerStatus) bool {
 // one tells us its state or this device's own state changes. Call it once.
 // It returns at once; changed is called from a background goroutine.
 func (n *Node) OnPeers(changed func([]Peer)) {
-	go n.watchPeers(changed)
+	go func() { _ = n.watchPeers(changed) }()
 }
 
 func (n *Node) watchPeers(changed func([]Peer)) error {

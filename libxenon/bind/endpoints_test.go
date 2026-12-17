@@ -18,7 +18,7 @@ func lists(models string) *httptest.Server {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		w.Write([]byte(`{"data":[` + models + `]}`))
+		_, _ = w.Write([]byte(`{"data":[` + models + `]}`))
 	}))
 }
 
