@@ -181,7 +181,7 @@ func TestTheRelayOpensNoStreamToAnotherServer(t *testing.T) {
 func TestAStreamCarriesOnlyTLSToTheAllowedName(t *testing.T) {
 	r := newRelay(t, echo)
 	for name, hello := range map[string][]byte{
-		"another site": helloFor(t, "q-docs.fablnx.com"),
+		"another site": helloFor(t, "docs.example.org"),
 		"no name":      helloFor(t, ""),
 		"plain bytes":  []byte("GET /server-status HTTP/1.1\r\n\r\n"),
 	} {
