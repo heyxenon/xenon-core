@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 // presenceSettle is how long a device stays online or away before plugins

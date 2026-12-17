@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 // Each device sees its pairings from both sides: an iPhone its buddies, a

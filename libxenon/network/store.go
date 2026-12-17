@@ -10,7 +10,7 @@ import (
 
 	"tailscale.com/ipn"
 
-	"github.com/heyxenon/xenon/libxenon/internal/secrets"
+	"github.com/heyxenon/xenon-core/libxenon/internal/secrets"
 )
 
 // stateSecret holds tsnet's state, the device's keys, so a reinstall joins as the same device.

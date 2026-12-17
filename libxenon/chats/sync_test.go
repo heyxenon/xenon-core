@@ -17,10 +17,10 @@ import (
 	"google.golang.org/genai"
 	"tailscale.com/tstest/integration/testcontrol"
 
-	"github.com/heyxenon/xenon/libxenon/internal/nettest"
-	"github.com/heyxenon/xenon/libxenon/internal/words"
-	"github.com/heyxenon/xenon/libxenon/network"
-	"github.com/heyxenon/xenon/libxenon/thinking"
+	"github.com/heyxenon/xenon-core/libxenon/internal/nettest"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/thinking"
 )
 
 const testPort = 8790

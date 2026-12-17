@@ -8,8 +8,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/heyxenon/xenon/libxenon/internal/nettest"
-	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/internal/nettest"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 // The Mac sends the phone a file from its xenon folder and one by its full

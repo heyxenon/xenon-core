@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/nettest"
-	"github.com/heyxenon/xenon/libxenon/internal/words"
-	"github.com/heyxenon/xenon/libxenon/voice"
+	"github.com/heyxenon/xenon-core/libxenon/internal/nettest"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/voice"
 )
 
 var config = voice.TalkToConfig{FrameSeconds: 0.04, BeatSeconds: 0.01, SilentSeconds: 0.3, PlayedSeconds: 0.01}

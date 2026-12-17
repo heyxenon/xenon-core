@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 	"github.com/ncruces/go-sqlite3"
 	"github.com/ncruces/go-sqlite3/gormlite"
 	"gorm.io/gorm"

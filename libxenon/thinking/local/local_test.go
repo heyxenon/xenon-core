@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/thinking/local/device"
+	"github.com/heyxenon/xenon-core/libxenon/thinking/local/device"
 )
 
 func TestQuant(t *testing.T) {

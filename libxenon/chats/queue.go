@@ -12,7 +12,7 @@ import (
 
 	"gorm.io/gorm/clause"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 )
 
 // Queued is a message waiting for its chat's next turn.

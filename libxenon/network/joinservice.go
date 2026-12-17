@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/secrets"
-	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/internal/secrets"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 )
 
 // The join service's routes, here so the devices and the service agree: a

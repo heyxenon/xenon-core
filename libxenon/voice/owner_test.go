@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/heyxenon/xenon/libxenon/internal/sound"
+	"github.com/heyxenon/xenon-core/libxenon/internal/sound"
 )
 
 // A voice is as alike as the closest print, or the prints' average, with

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/bind/bindtest"
+	"github.com/heyxenon/xenon-core/libxenon/bind/bindtest"
 )
 
 // issuer is a fake sign-in server that, like OpenAI's, makes a client for

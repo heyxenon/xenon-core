@@ -18,11 +18,11 @@ import (
 	"charm.land/catwalk/v3/pkg/catwalk"
 	"google.golang.org/genai"
 
-	"github.com/heyxenon/xenon/libxenon/bind/bindtest"
-	"github.com/heyxenon/xenon/libxenon/internal/words"
-	"github.com/heyxenon/xenon/libxenon/thinking"
-	"github.com/heyxenon/xenon/libxenon/thinking/local"
-	"github.com/heyxenon/xenon/libxenon/voice"
+	"github.com/heyxenon/xenon-core/libxenon/bind/bindtest"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/thinking"
+	"github.com/heyxenon/xenon-core/libxenon/thinking/local"
+	"github.com/heyxenon/xenon-core/libxenon/voice"
 )
 
 // TestMain runs standIn in place of the tests when XENON_STAND_IN is set, so

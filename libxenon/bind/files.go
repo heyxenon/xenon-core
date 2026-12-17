@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/network"
-	"github.com/heyxenon/xenon/libxenon/permissions"
+	"github.com/heyxenon/xenon-core/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/permissions"
 )
 
 // grantedWait is how long the app gets to say what's allowed, so an app that

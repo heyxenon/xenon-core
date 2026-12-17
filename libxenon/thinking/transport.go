@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 )
 
 var errStalled = &words.Word{Key: "chat.model_silent"}

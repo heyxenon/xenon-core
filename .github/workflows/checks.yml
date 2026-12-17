@@ -1,0 +1,33 @@
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        dir: [libxenon, common/generate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ matrix.dir }}/go.mod
+          cache-dependency-path: ${{ matrix.dir }}/go.sum
+      - name: gofmt
+        working-directory: ${{ matrix.dir }}
+        run: test -z "$(gofmt -l . | grep -v '^third_party/')" || { gofmt -l .; exit 1; }
+      - working-directory: ${{ matrix.dir }}
+        run: go vet ./...
+      - working-directory: ${{ matrix.dir }}
+        run: go test -short ./...

@@ -14,9 +14,9 @@ import (
 
 	"gorm.io/gorm/clause"
 
-	"github.com/heyxenon/xenon/libxenon/internal/secrets"
-	"github.com/heyxenon/xenon/libxenon/internal/words"
-	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/internal/secrets"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 // A doorbell is a small Bluetooth LE service any device of the network may

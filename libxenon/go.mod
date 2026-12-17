@@ -1,4 +1,4 @@
-module github.com/heyxenon/xenon/libxenon
+module github.com/heyxenon/xenon-core/libxenon
 
 go 1.27.3
 

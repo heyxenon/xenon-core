@@ -6,9 +6,9 @@ import (
 
 	"charm.land/catwalk/v3/pkg/catwalk"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
-	"github.com/heyxenon/xenon/libxenon/providers"
-	"github.com/heyxenon/xenon/libxenon/thinking"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/providers"
+	"github.com/heyxenon/xenon-core/libxenon/thinking"
 )
 
 func TestSourcesOf(t *testing.T) {

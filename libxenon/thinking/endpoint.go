@@ -11,7 +11,7 @@ import (
 
 	"charm.land/catwalk/v3/pkg/catwalk"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 )
 
 // Endpoint is a server the person runs or rents that speaks the OpenAI or

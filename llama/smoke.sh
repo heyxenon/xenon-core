@@ -4,7 +4,7 @@
 # fails here: run it after every bump, on a flavour this machine can start. It
 # runs twice: with xenon's flags (one slot, no prompt cache), then with two
 # slots and the prompt cache on.
-# usage: shared/llama/smoke.sh <folder build.sh printed> <model.gguf> [mmproj.gguf]
+# usage: llama/smoke.sh <folder build.sh printed> <model.gguf> [mmproj.gguf]
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 bin=${1:?usage: $0 <build folder> <model.gguf> [mmproj.gguf]}

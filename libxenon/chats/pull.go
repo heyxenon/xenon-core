@@ -10,8 +10,8 @@ import (
 
 	"google.golang.org/adk/v2/session"
 
-	"github.com/heyxenon/xenon/libxenon/network"
-	"github.com/heyxenon/xenon/libxenon/thinking"
+	"github.com/heyxenon/xenon-core/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/thinking"
 )
 
 // Summary is what a device tells of its copy of a chat, so another can see

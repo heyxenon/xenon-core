@@ -5,8 +5,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/sound"
-	"github.com/heyxenon/xenon/libxenon/voice"
+	"github.com/heyxenon/xenon-core/libxenon/internal/sound"
+	"github.com/heyxenon/xenon-core/libxenon/voice"
 )
 
 // Host is the voice pipeline of the device that listens: it hears a guest's

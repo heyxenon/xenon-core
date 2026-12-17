@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 // usageDevices remembers the devices the last peer list had, to count those that join or leave.

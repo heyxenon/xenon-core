@@ -9,8 +9,8 @@ import (
 	"path"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/asker"
-	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/internal/asker"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 	"tailscale.com/client/local"
 	"tailscale.com/tailcfg"
 	"tailscale.com/util/limiter"

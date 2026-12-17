@@ -5,12 +5,12 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/heyxenon/xenon/libxenon/chats"
-	"github.com/heyxenon/xenon/libxenon/control"
-	"github.com/heyxenon/xenon/libxenon/internal/words"
-	"github.com/heyxenon/xenon/libxenon/network"
-	"github.com/heyxenon/xenon/libxenon/thinking"
-	"github.com/heyxenon/xenon/libxenon/thinking/local"
+	"github.com/heyxenon/xenon-core/libxenon/chats"
+	"github.com/heyxenon/xenon-core/libxenon/control"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/thinking"
+	"github.com/heyxenon/xenon-core/libxenon/thinking/local"
 )
 
 // models answers with catwalk's providers, those of the accounts signed in

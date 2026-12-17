@@ -15,7 +15,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/heyxenon/xenon/libxenon/internal/wait"
+	"github.com/heyxenon/xenon-core/libxenon/internal/wait"
 )
 
 // Folder is a device's xenon folder, where the files sent to it arrive.

@@ -7,12 +7,12 @@ import (
 
 	"github.com/tailscale/hujson"
 
-	"github.com/heyxenon/xenon/libxenon/internal/update"
-	"github.com/heyxenon/xenon/libxenon/internal/usage"
-	"github.com/heyxenon/xenon/libxenon/network"
-	"github.com/heyxenon/xenon/libxenon/providers"
-	"github.com/heyxenon/xenon/libxenon/thinking"
-	"github.com/heyxenon/xenon/libxenon/voice"
+	"github.com/heyxenon/xenon-core/libxenon/internal/update"
+	"github.com/heyxenon/xenon-core/libxenon/internal/usage"
+	"github.com/heyxenon/xenon-core/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/providers"
+	"github.com/heyxenon/xenon-core/libxenon/thinking"
+	"github.com/heyxenon/xenon-core/libxenon/voice"
 )
 
 // Config is xenon.jsonc, one section per feature.

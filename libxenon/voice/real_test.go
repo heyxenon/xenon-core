@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/thinking/local"
+	"github.com/heyxenon/xenon-core/libxenon/thinking/local"
 )
 
 // TestPocketOnLlamaServer runs the natural voice on the llama-server in

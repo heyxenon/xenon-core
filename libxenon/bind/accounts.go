@@ -3,9 +3,9 @@ package bind
 import (
 	"encoding/json"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
-	"github.com/heyxenon/xenon/libxenon/providers"
-	"github.com/heyxenon/xenon/libxenon/thinking"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/providers"
+	"github.com/heyxenon/xenon-core/libxenon/thinking"
 )
 
 // accountList answers with every account, signed in or not.

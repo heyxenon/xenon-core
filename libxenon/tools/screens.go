@@ -6,7 +6,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/heyxenon/xenon/libxenon/internal/wait"
+	"github.com/heyxenon/xenon-core/libxenon/internal/wait"
 )
 
 // Screens is what share_screen does on this device.

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
-	"github.com/heyxenon/xenon/libxenon/voice"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/voice"
 )
 
 // A turn heard in talk mode is asked in its chat as a typed one is, and

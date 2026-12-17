@@ -24,7 +24,7 @@ patches/ios/    applied to the ios flavour only, after the ones above
   server.patch
 ```
 
-Callers: `shared/libxenon/build.sh` (macos-arm64, ios, windows-x64,
+Callers: `libxenon/build.sh` (macos-arm64, ios, windows-x64,
 linux-x64, linux-arm64) and `android/stage-llama.sh` (android).
 
 ## The patches

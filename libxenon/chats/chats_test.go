@@ -11,7 +11,7 @@ import (
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 
-	"github.com/heyxenon/xenon/libxenon/thinking"
+	"github.com/heyxenon/xenon-core/libxenon/thinking"
 )
 
 // open opens chats in a new folder, as the device "mac" with no model, and

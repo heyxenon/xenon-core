@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
-	"github.com/heyxenon/xenon/libxenon/permissions"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/permissions"
 )
 
 // ask asks the person question in the app, which yes answers, as the call

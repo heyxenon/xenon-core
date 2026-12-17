@@ -6,9 +6,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/sound"
-	"github.com/heyxenon/xenon/libxenon/internal/words"
-	"github.com/heyxenon/xenon/libxenon/voice"
+	"github.com/heyxenon/xenon-core/libxenon/internal/sound"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/voice"
 )
 
 // Caller is the end that has the mic: it sends the sound to the device that

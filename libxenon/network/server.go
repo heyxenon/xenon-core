@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 )
 
 // Serve answers calls from this network's devices with h, which holds the

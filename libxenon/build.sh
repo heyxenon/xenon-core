@@ -8,7 +8,7 @@
 set -e
 cd "$(dirname "$0")"
 # USAGE_SECRET is the anonymous usage counts' API secret; without it they are never sent.
-ldflags="-s -w -X github.com/heyxenon/xenon/libxenon/internal/usage.secret=$USAGE_SECRET"
+ldflags="-s -w -X github.com/heyxenon/xenon-core/libxenon/internal/usage.secret=$USAGE_SECRET"
 tags=ts_omit_peerapiserver
 case "$1" in
 android)

@@ -15,7 +15,7 @@ import (
 // Request is the body a turn that answers text in chat would send the model
 // on this device, made without sending it or storing anything: a voice draft
 // is answered from only when it is that request, byte for byte
-// (shared/llama/patches/speculative-draft.patch). It runs the turn on a copy
+// (llama/patches/speculative-draft.patch). It runs the turn on a copy
 // of the chat kept in memory, and stops it as the model is called. Only an
 // Agent from Local has one; any other would send the request.
 func (a *Agent) Request(ctx context.Context, chat, text string) ([]byte, error) {

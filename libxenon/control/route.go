@@ -3,7 +3,7 @@ package control
 import (
 	"slices"
 
-	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 // route says how to press on target, from devices (this one, me, included):

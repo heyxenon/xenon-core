@@ -3,7 +3,7 @@ package bind
 import (
 	"context"
 
-	"github.com/heyxenon/xenon/libxenon/screen"
+	"github.com/heyxenon/xenon-core/libxenon/screen"
 )
 
 // screenCall is the screen call named name, or nil if there's none.

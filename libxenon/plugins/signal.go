@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 )
 
 // Signal sets off the plugins that wait for its name, on the device it is

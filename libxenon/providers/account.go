@@ -10,8 +10,8 @@ import (
 
 	"golang.org/x/oauth2"
 
-	"github.com/heyxenon/xenon/libxenon/internal/secrets"
-	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/internal/secrets"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 )
 
 // App is what signing in needs from the app.

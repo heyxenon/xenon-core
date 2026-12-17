@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 )
 
 // Config is xenon.jsonc's "update": where the signed list of releases is and

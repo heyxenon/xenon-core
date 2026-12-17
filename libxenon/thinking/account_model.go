@@ -14,7 +14,7 @@ import (
 	"google.golang.org/adk/v2/model/openaimodel"
 	"google.golang.org/genai"
 
-	"github.com/heyxenon/xenon/libxenon/providers"
+	"github.com/heyxenon/xenon-core/libxenon/providers"
 )
 
 // Account calls a provider's models with the person's sign-in to their

@@ -5,7 +5,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 	"github.com/ncruces/go-sqlite3"
 	"gorm.io/gorm"
 )

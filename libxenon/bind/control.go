@@ -5,9 +5,9 @@ import (
 
 	"google.golang.org/genai"
 
-	"github.com/heyxenon/xenon/libxenon/chats"
-	"github.com/heyxenon/xenon/libxenon/control"
-	"github.com/heyxenon/xenon/libxenon/thinking"
+	"github.com/heyxenon/xenon-core/libxenon/chats"
+	"github.com/heyxenon/xenon-core/libxenon/control"
+	"github.com/heyxenon/xenon-core/libxenon/thinking"
 )
 
 // controlCall is the control call named name, or nil if there's none. The

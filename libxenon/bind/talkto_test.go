@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/bind/bindtest"
-	"github.com/heyxenon/xenon/libxenon/internal/nettest"
-	"github.com/heyxenon/xenon/libxenon/voice"
+	"github.com/heyxenon/xenon-core/libxenon/bind/bindtest"
+	"github.com/heyxenon/xenon-core/libxenon/internal/nettest"
+	"github.com/heyxenon/xenon-core/libxenon/voice"
 )
 
 // callerApp is the app of a device that talks to another, which writes down

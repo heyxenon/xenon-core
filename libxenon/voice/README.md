@@ -141,7 +141,7 @@ ready, up to 5 s, is heard once it is.
 - **Each model file** is pinned to a commit, a size and a SHA-256 in xenon.jsonc's `voice`, and
   downloaded on first use.
 - **Pocket starts after hearing is ready,** with the natural voice on ([Natural voice](#natural-voice)).
-- **ONNX Runtime and sherpa-onnx ship with the app,** from `shared/hearing/build.sh`.
+- **ONNX Runtime and sherpa-onnx ship with the app,** from `hearing/build.sh`.
 
 | Job | Model | Where it is kept |
 |---|---|---|
@@ -289,7 +289,7 @@ answer starts sooner. A model on another device or in the cloud just gets the as
   turn's pause as `deadline_ms`, `draftStartTokens` as `admit_tokens` and `draftSliceSeconds` as
   `slice_ms`. llama-server refuses it, with 503, if it couldn't start the reply before the turn is
   asked. If the turn's request is the draft's byte for byte, it is answered from the draft's record.
-- **Drafts need our `speculative-draft.patch`,** which `shared/llama/build.sh` applies to every
+- **Drafts need our `speculative-draft.patch`,** which `llama/build.sh` applies to every
   llama-server it builds; talk drafts only when `GET /props` has `"draft"`. Reading needs no patch.
 - **`Request` is a dry run:** the turn runs on a copy of the chat kept in memory, and its request to
   the model is kept instead of sent. A turn that would compact the chat first asks for something else,

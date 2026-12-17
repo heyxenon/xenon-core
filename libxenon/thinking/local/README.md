@@ -201,7 +201,7 @@ first question       read 40 tokens, 0.26    read 87 tokens, 0.28
 | `--device`, `-ngl`, `--no-mmproj-offload` | | `device.Chips` | |
 | `--fit-target`, env `GGML_HEXAGON_MBUF` | | `device.Fit` | |
 | `-t` | | `device.Threads`, Android | |
-| `--fit-ctx-max` | `32768` | `local.phoneWindow`, Android and iPhone | the largest window `--fit` may pick: an agent chat with a few screenshots fits, more takes memory from the person's other apps; `--fit` still picks less when memory is short (`shared/llama/patches/fit-ctx-max.patch`) |
+| `--fit-ctx-max` | `32768` | `local.phoneWindow`, Android and iPhone | the largest window `--fit` may pick: an agent chat with a few screenshots fits, more takes memory from the person's other apps; `--fit` still picks less when memory is short (`llama/patches/fit-ctx-max.patch`) |
 | `--mmproj` | `Files.Picture` | `flags.go:58` | only when there is a picture file |
 | `--image-max-tokens` | `1024` | `local.pictureTokens` | Qwen-VL needs about 1024 to find things on a screen (llama.cpp issue 16842); a full-size screenshot doesn't fit a 5.5 GB phone |
 | env `LD_LIBRARY_PATH`, `ADSP_LIBRARY_PATH` | `Folder`; Android adds `/system/lib64:/vendor/lib64` | `command`, `process.go:90` | llama-server's libraries are in `Folder`; on Android the NPU's code also loads the phone's own |

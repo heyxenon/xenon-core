@@ -3,7 +3,7 @@ package bind
 import (
 	"testing"
 
-	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 func TestNetworkCounts(t *testing.T) {

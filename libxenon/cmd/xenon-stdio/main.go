@@ -52,8 +52,8 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/heyxenon/xenon/libxenon/bind"
-	"github.com/heyxenon/xenon/libxenon/internal/desktop"
+	"github.com/heyxenon/xenon-core/libxenon/bind"
+	"github.com/heyxenon/xenon-core/libxenon/internal/desktop"
 )
 
 type request struct {

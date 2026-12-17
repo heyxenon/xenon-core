@@ -9,7 +9,7 @@ import (
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
 
-	"github.com/heyxenon/xenon/libxenon/providers"
+	"github.com/heyxenon/xenon-core/libxenon/providers"
 )
 
 // streamer streams "Hel", "lo", then the whole "Hello", and notes whether it
