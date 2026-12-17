@@ -48,7 +48,7 @@ something and wait for the answer stay plain HTTP.
 tsnet: a device comes online (checked every 2 s)
 └─ the device whose name sorts first opens GET /link on the other
    ├─ both send "state", then "chats" (OnLink)
-   ├─ each fetches the chat entries it misses (GET /chats/{chat}/events?since=)
+   ├─ each fetches the chat entries it misses (GET /chats/{chat}/events?writer=&after=)
    └─ from then on, every change is one message
 the link closes ──► forget its state and what it runs ──► dial again while tsnet says it is online
 ```
@@ -56,13 +56,15 @@ the link closes ──► forget its state and what it runs ──► dial again
 | Message | Sent when | Instead of |
 |---|---|---|
 | `{"kind":"state","body":State}` | the link opens, and whenever this device's state changes | `GET` and `PUT /state` |
-| `{"kind":"chats","body":[Summary]}` | the link opens | `GET /chats`, and catching up every 2 minutes |
-| `{"kind":"chat","body":{"summary","status"}}` | a chat changes | `POST /chats/{chat}/news` |
+| `{"kind":"copies","body":{"protocol","chats":[Summary]}}` | the link opens | `GET /chats`, and catching up every 2 minutes |
+| `{"kind":"chats","body":[]}` | the link opens, first | lets a device on an older xenon, which waits for it, start answering |
+| `{"kind":"chat","body":{"protocol","summary","status"}}` | a chat changes | `POST /chats/{chat}/news` |
 | `{"kind":"step","body":{"chat","parts"}}` | a reply is being written | `POST /chats/{chat}/step` |
 
 - One link carries one device's messages in order, one writer each, so a reply's last words can't
   arrive after the reply itself, nor an older state after a newer one. A device takes a chat's
-  entries only up to the last that the message it handles told of.
+  entries only up to the last that the message it handles told of. A Summary carries the chat's
+  lease, so every device hears who runs the chat.
 - A device that falls 256 messages behind loses its link, and gets everything again once it opens.
 - Each side pings the link every 5 s and closes it when 10 s pass without an answer: a device whose
   app was killed or reinstalled leaves a link that looks open, and nobody would open a new one.
@@ -71,9 +73,10 @@ What stays HTTP, because it asks and waits for an answer, or carries a lot:
 
 | Route | Why |
 |---|---|
-| `GET /chats/{chat}/events?since=` | a chat's entries can be large |
+| `GET /chats/{chat}/events?writer=&after=`, `GET /chats/{chat}/pictures/{hash}` | a chat's entries and pictures can be large |
+| `GET /chats/{chat}/summary` | a device about to run a turn of the chat checks it isn't behind |
 | `POST /chats/pull` | a device leaving waits for each other device to copy its chats, or why not |
-| `POST /chats/{chat}/messages`, `POST /chats/{chat}/stop`, `DELETE /chats/{chat}/queue/{message}` | the device running the chat answers yes or why not |
+| `POST /chats/{chat}/messages`, `POST /chats/{chat}/stop`, `DELETE /chats/{chat}/queue/{message}` | the device running the chat answers yes or why not; a message and its answer carry the chat's lease `{holder, epoch}` |
 | `POST /screen` | a WebRTC offer, answered by the device that shares |
 | `GET /press/{target}` | its own WebSocket, to a device or through its buddy |
 | `/mcp` | the model's tools, in MCP's own protocol |

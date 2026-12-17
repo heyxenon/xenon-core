@@ -5,72 +5,79 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"time"
-
-	"google.golang.org/adk/v2/session"
 
 	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
-const (
-	// handOffWait bounds how long a device waits to reach the one that runs
-	// a chat before it takes the chat on itself. It is well over the time a
-	// busy chats.db makes a device wait, so a device that is only slow
-	// doesn't look away.
-	handOffWait = 10 * time.Second
+// A test shortens these.
+var (
+	// forwardWait bounds asking the device that runs a chat to take a
+	// message. It is well over the time a busy chats.db makes a device wait.
+	forwardWait = 10 * time.Second
 
-	// handedOffFor is how long a device takes a chat it handed to a peer as
-	// the peer's, while the peer's events of it haven't come: long enough
-	// for the peer to catch up and queue the message.
-	handedOffFor = handOffWait + network.CallWait
+	// linkVerdictWait bounds waiting, after a device couldn't be reached, for
+	// its link to say whether it is gone: a link is pinged every 5 seconds,
+	// and closes once 10 pass without an answer.
+	linkVerdictWait = 20 * time.Second
 )
 
-// Forwarded is a message a device sends the device that runs its chat.
+// Forwarded is a message a device sends the device that holds its chat.
 type Forwarded struct {
-	Message Queued `json:"message"`
-	CanRun  bool   `json:"canRun"` // the sender has a model and thinks itself, so it can take the chat on
+	Protocol int    `json:"protocol"`
+	Message  Queued `json:"message"`
+	Lease    Lease  `json:"lease"`  // the chat's, as the sender knows it
+	CanRun   bool   `json:"canRun"` // the sender has a model, thinks itself and is caught up, so it can take the chat on
 }
 
-// Receipt is how the device that runs a chat takes a forwarded message: it
-// queues it, or hands the idle chat to the sender, with its copy of the chat
-// to catch up with first, or names the device it handed the chat to already.
+// Receipt is how the device that holds a chat takes a forwarded message:
+// it queues it, or hands the idle chat to the sender, with its copy of the
+// chat to catch up with first. Lease is the chat's as it knows it, which
+// names another holder when the chat isn't its own any more.
 type Receipt struct {
 	Queued  bool     `json:"queued,omitempty"`
 	Yours   bool     `json:"yours,omitempty"`
 	Summary *Summary `json:"summary,omitempty"` // with Yours
-	Runner  string   `json:"runner,omitempty"`
+	Lease   Lease    `json:"lease"`
 }
 
-// deliver gets m to the device that runs its chat, so each chat has one
+// deliver gets m to the device that holds its chat, so each chat has one
 // device answering it at a time.
 func (c *Chats) deliver(ctx context.Context, m Queued) error {
+	// Should the chat be handed here, it is busy until its message waits
+	// here and it is caught up, so the chat isn't handed on meanwhile.
+	c.arrive(m.Chat, 1)
+	defer c.arrive(m.Chat, -1)
 	runner, err := c.runnerOrQueue(ctx, m)
 	if err != nil || runner == "" {
 		return err
+	}
+	if c.isOutdated(runner) {
+		return &words.Word{Key: "chat.peer_outdated", Args: words.Args{"device": c.labelOf(runner)}}
 	}
 	node := c.joined()
 	if node == nil {
 		return c.takeOnFor(ctx, m, runner) // off the network, no other device can be reached
 	}
 	c.config.Wake(ctx, runner)
-	f := Forwarded{Message: m, CanRun: c.canRun() && c.answeringPeer() == ""}
-	receipt, err := c.forward(ctx, node, runner, f)
-	if err == nil && receipt.Runner != "" && receipt.Runner != runner {
-		// The runner handed the chat on already: try the one it names, once.
-		runner = receipt.Runner
-		if runner == c.config.Device() {
-			return c.takeOn(ctx, m, runner)
+	receipt, err := c.forward(ctx, node, runner, m)
+	if err == nil && !receipt.Queued && !receipt.Yours {
+		// It handed the chat on already: try the holder it names, once.
+		if runner = receipt.Lease.Holder; runner == "" || runner == c.config.Device() {
+			return c.takeOn(ctx, m)
 		}
-		receipt, err = c.forward(ctx, node, runner, f)
+		receipt, err = c.forward(ctx, node, runner, m)
 	}
 	var refused *network.Refusal
 	switch {
 	case errors.As(err, &refused):
-		return err // the runner is there, and said no
+		return err // the holder is there, and said no
+	case err != nil && c.stillLinked(ctx, runner):
+		// Only slow: taking the chat over now would make two runners.
+		return &words.Word{Key: "chat.couldnt_reach", Args: words.Args{"device": c.labelOf(runner)}}
 	case err != nil:
-		// The runner is away, or so slow it may as well be. Should it have
-		// queued m after all, both answer it, and the chat forks.
 		return c.takeOnFor(ctx, m, runner)
 	case receipt.Queued:
 		return nil
@@ -80,32 +87,125 @@ func (c *Chats) deliver(ctx context.Context, m Queued) error {
 	return &words.Word{Key: "chat.no_runner"}
 }
 
-// takeOver takes on m's chat, which runner handed over: this device first
-// catches up with runner's copy, so its turn doesn't answer from a stale
-// one.
-func (c *Chats) takeOver(ctx context.Context, node *network.Node, runner string, receipt Receipt, m Queued) error {
-	couldntCatchUp := &words.Word{Key: "chat.couldnt_catch_up", Args: words.Args{"device": c.labelOf(runner)}}
-	if receipt.Summary == nil || receipt.Summary.Chat != m.Chat {
-		return couldntCatchUp
+// stillLinked waits for the link to peer to say whether peer is gone, and
+// reports whether it is still there.
+func (c *Chats) stillLinked(ctx context.Context, peer string) bool {
+	ctx, cancel := context.WithTimeout(ctx, linkVerdictWait)
+	defer cancel()
+	for {
+		node := c.joined()
+		if node == nil || !slices.Contains(node.Linked(), peer) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return true
+		case <-time.After(time.Second / 2):
+		}
 	}
-	if err := c.catchUp(ctx, node, runner, *receipt.Summary); err != nil {
-		return couldntCatchUp
-	}
-	return c.takeOn(ctx, m, runner)
 }
 
-// runnerOrQueue queues m here if this device runs its chat, or would run it
-// and thinks itself, and returns "". Otherwise it returns the device to hand
-// m to: the one that runs the chat, or the one this device thinks on.
+// takeOver takes on m's chat, which runner handed over in the lease forward
+// took: m waits here while this device catches up with runner's copy, so
+// its turn doesn't answer from a stale one. Should it fail to, it gives the
+// chat back rather than hold it behind, and handOn sends runner what waits
+// here for it, m among them, for runner to answer.
+func (c *Chats) takeOver(ctx context.Context, node *network.Node, runner string, receipt Receipt, m Queued) error {
+	if err := c.waitHere(ctx, m); err != nil {
+		return err
+	}
+	if receipt.Summary != nil && receipt.Summary.Chat == m.Chat && c.catchUp(ctx, node, runner, *receipt.Summary) == nil {
+		return nil
+	}
+	c.handing.Lock()
+	defer c.handing.Unlock()
+	c.giveBack(m.Chat, runner)
+	if err := c.handTo(ctx, m.Chat, runner); err != nil {
+		return err
+	}
+	c.ring()
+	return nil
+}
+
+// giveBack keeps that this device gave chat back to peer, not caught up
+// with it, so it doesn't take the chat on again until it is.
+func (c *Chats) giveBack(chat, peer string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gaveBack[chat] = peer
+}
+
+// caughtUp forgets that this device gave chat back to peer.
+func (c *Chats) caughtUp(chat, peer string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gaveBack[chat] == peer {
+		delete(c.gaveBack, chat)
+	}
+}
+
+func (c *Chats) gaveBackChat(chat string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.gaveBack[chat] != ""
+}
+
+// waitHere queues m here if this device holds its chat, or delivers it to
+// the device that took the chat on since.
+func (c *Chats) waitHere(ctx context.Context, m Queued) error {
+	c.handing.Lock()
+	held := c.holder(ctx, m.Chat) == c.config.Device()
+	var err error
+	if held {
+		err = c.queueSent(ctx, m)
+	}
+	c.handing.Unlock()
+	if held {
+		return err
+	}
+	return c.deliver(ctx, m)
+}
+
+// arrive counts a message on its way to chat, which may be handed here.
+func (c *Chats) arrive(chat string, by int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.arriving[chat] += by; c.arriving[chat] > 0 {
+		return
+	}
+	delete(c.arriving, chat)
+	if c.awaited[chat] {
+		delete(c.awaited, chat)
+		c.ring() // its turn can start now
+	}
+}
+
+func (c *Chats) arrivingAt(chat string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.arriving[chat] > 0
+}
+
+// waitsForArrival reports whether a message is on its way to chat, and if
+// so has arrive ring once none is.
+func (c *Chats) waitsForArrival(chat string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.arriving[chat] > 0 {
+		c.awaited[chat] = true
+	}
+	return c.arriving[chat] > 0
+}
+
+// runnerOrQueue queues m here if this device holds its chat, or no device
+// does, and this device answers it itself, and returns "". Otherwise it
+// returns the device to hand m to: the chat's holder, or the one this
+// device thinks on.
 func (c *Chats) runnerOrQueue(ctx context.Context, m Queued) (string, error) {
 	c.handing.Lock()
 	defer c.handing.Unlock()
-	runner, err := c.runnerOf(ctx, m.Chat)
-	if err != nil {
-		return "", err
-	}
-	if runner != "" && runner != c.config.Device() {
-		return runner, nil
+	if c.heldElsewhere(ctx, m.Chat) {
+		return c.holder(ctx, m.Chat), nil
 	}
 	if on := c.answeringPeer(); on != "" {
 		if c.answeringChat(m.Chat) {
@@ -120,7 +220,7 @@ func (c *Chats) runnerOrQueue(ctx context.Context, m Queued) (string, error) {
 			return on, nil
 		}
 	}
-	return "", c.takeOn(ctx, m, runner)
+	return "", c.takeOn(ctx, m)
 }
 
 // waitsForOwnModel reports whether messages wait here for chat's next turn,
@@ -133,25 +233,27 @@ func (c *Chats) waitsForOwnModel(ctx context.Context, chat string) (bool, error)
 	return c.busyWith(ctx, chat)
 }
 
-// takeOnFor takes m's chat on here because away, the device that would
-// answer it, can't be reached. A device that thinks on another doesn't, so
-// no other model starts answering by itself.
+// takeOnFor takes m's chat over because away, which holds it or would
+// answer it, can't be reached and its link is down. A device that thinks
+// on another doesn't, so no other model starts answering by itself.
 func (c *Chats) takeOnFor(ctx context.Context, m Queued, away string) error {
 	if c.answeringPeer() != "" {
 		return &words.Word{Key: "chat.offline", Args: words.Args{"device": c.labelOf(away)}}
 	}
-	return c.takeOn(ctx, m, away)
+	if _, err := c.config.Agent(); err != nil {
+		return &words.Word{Key: "chat.away_nothing_answers", Args: words.Args{"device": c.labelOf(away)}}
+	}
+	return c.takeOn(ctx, m)
 }
 
-// takeOn queues m here, so this device runs its chat: it is the chat's
-// runner already, or runner handed the chat over or is away. Without a
-// model, it says why this device has none.
-func (c *Chats) takeOn(ctx context.Context, m Queued, runner string) error {
+// takeOn queues m here, holding its chat from now on. Without a model, it
+// says why this device has none.
+func (c *Chats) takeOn(ctx context.Context, m Queued) error {
 	if _, err := c.config.Agent(); err != nil {
-		if runner == "" || runner == c.config.Device() {
-			return err
-		}
-		return &words.Word{Key: "chat.away_nothing_answers", Args: words.Args{"device": c.labelOf(runner)}}
+		return err
+	}
+	if err := c.claim(ctx, m.Chat); err != nil {
+		return err
 	}
 	return c.queueHere(ctx, m)
 }
@@ -173,33 +275,44 @@ func (c *Chats) answeringPeer() string {
 }
 
 // handOn delivers the messages waiting here, but for those of the chats in
-// skip, to the answering peer when this device has no model to answer them
-// with, and unqueues each one delivered.
+// skip, whose chat another device holds now, or all of them when this
+// device has no model to answer them with but an answering peer, and
+// unqueues each one that went.
 func (c *Chats) handOn(ctx context.Context, skip map[string]bool) {
-	if c.answeringPeer() == "" || c.canRun() {
-		return
-	}
+	noModel := c.answeringPeer() != "" && !c.canRun()
 	var waiting []Queued
 	if err := c.db.WithContext(ctx).Order("arrived, id").Find(&waiting).Error; err != nil {
 		return
 	}
 	for _, m := range waiting {
-		if !skip[m.Chat] && c.deliver(ctx, m) == nil {
+		if skip[m.Chat] || !noModel && !c.heldElsewhere(ctx, m.Chat) {
+			continue
+		}
+		if c.deliver(ctx, m) == nil && c.heldElsewhere(ctx, m.Chat) {
 			c.unqueueHere(ctx, m.Chat, m.ID)
 		}
 	}
 }
 
-// forward sends runner a message for the chat it runs.
-func (c *Chats) forward(ctx context.Context, node *network.Node, runner string, f Forwarded) (Receipt, error) {
-	ctx, cancel := context.WithTimeout(ctx, handOffWait)
+// forward asks runner, which holds m's chat, to take m.
+func (c *Chats) forward(ctx context.Context, node *network.Node, runner string, m Queued) (Receipt, error) {
+	ctx, cancel := context.WithTimeout(ctx, forwardWait)
 	defer cancel()
+	lease, err := c.lease(ctx, m.Chat)
+	if err != nil {
+		return Receipt{}, err
+	}
+	f := Forwarded{Protocol: protocol, Message: m, Lease: lease, CanRun: c.canRun() && c.answeringPeer() == "" && !c.gaveBackChat(m.Chat)}
 	var receipt Receipt
-	return receipt, node.Call(ctx, runner, "POST", "/chats/"+url.PathEscape(f.Message.Chat)+"/messages", f, &receipt)
+	if err := node.Call(ctx, runner, "POST", "/chats/"+url.PathEscape(m.Chat)+"/messages", f, &receipt); err != nil {
+		return Receipt{}, err
+	}
+	return receipt, c.hearLease(ctx, m.Chat, receipt.Lease)
 }
 
 // receive takes a message a peer forwarded for a chat it thinks this device
-// runs, and hands an idle chat to the sender, as the person is using it.
+// holds. A chat this device runs, or one the sender has no model for, it
+// queues; an idle chat it hands to the sender, as the person is using it.
 func (c *Chats) receive(ctx context.Context, from string, f Forwarded) (Receipt, error) {
 	c.handing.Lock()
 	defer c.handing.Unlock()
@@ -207,34 +320,37 @@ func (c *Chats) receive(ctx context.Context, from string, f Forwarded) (Receipt,
 	if gone, err := c.deleted(ctx, chat); err != nil || gone {
 		return Receipt{}, cmp.Or(err, errDeleted)
 	}
-	last, _, err := c.lastEvent(ctx, chat)
+	if err := c.hearLease(ctx, chat, f.Lease); err != nil {
+		return Receipt{}, err
+	}
+	lease, err := c.lease(ctx, chat)
 	if err != nil {
 		return Receipt{}, err
 	}
-	if c.handedTo(chat, last) == from {
-		return c.giveTo(ctx, chat, from, last) // a second message, sent before the first was taken on
-	}
-	runner, err := c.runnerOf(ctx, chat)
-	if err != nil {
-		return Receipt{}, err
-	}
-	if runner == from {
-		// The device this one thinks runs the chat says this one does: it
-		// handed the chat here, and this device hasn't taken it on yet.
-		return Receipt{Queued: true}, c.queueSent(ctx, f.Message)
-	}
-	if runner != "" && runner != c.config.Device() {
-		return Receipt{Runner: runner}, nil
+	if h := c.holder(ctx, chat); h != "" && h != c.config.Device() && h != from {
+		return Receipt{Lease: Lease{Holder: h, Epoch: lease.Epoch}}, nil
 	}
 	busy, err := c.busyWith(ctx, chat)
 	if err != nil {
 		return Receipt{}, err
 	}
-	// A busy chat stays here, and so does one the sender has no model for.
-	if busy || !f.CanRun {
-		return Receipt{Queued: true}, c.queueSent(ctx, f.Message)
+	// A message of this device's own may be on its way to the chat just handed here.
+	if busy || c.arrivingAt(chat) || !f.CanRun {
+		if err := c.queueSent(ctx, f.Message); err != nil {
+			return Receipt{}, err
+		}
+		if err := c.claim(ctx, chat); err != nil {
+			return Receipt{}, err
+		}
+		lease, err := c.lease(ctx, chat)
+		return Receipt{Queued: true, Lease: lease}, err
 	}
-	return c.giveTo(ctx, chat, from, last)
+	// The sender may hold it already: its message before this one came just now.
+	if err := c.handTo(ctx, chat, from); err != nil {
+		return Receipt{}, err
+	}
+	s, err := c.summary(ctx, chat)
+	return Receipt{Yours: true, Summary: &s, Lease: s.Lease}, err
 }
 
 // queueSent queues m, which a peer sent, for this device to answer, or
@@ -246,75 +362,6 @@ func (c *Chats) queueSent(ctx context.Context, m Queued) error {
 	return c.queueHere(ctx, m)
 }
 
-// giveTo hands an idle chat, whose last event is last, to a peer, with
-// this device's copy of it.
-func (c *Chats) giveTo(ctx context.Context, chat, to, last string) (Receipt, error) {
-	s, err := c.summary(ctx, chat)
-	if err != nil {
-		return Receipt{}, err
-	}
-	c.mu.Lock()
-	c.handed[chat] = handover{to: to, last: last, at: time.Now()}
-	c.mu.Unlock()
-	return Receipt{Yours: true, Summary: &s}, nil
-}
-
-// handover is a chat this device handed to a peer, as it was then.
-type handover struct {
-	to   string
-	last string // the ID of the chat's last event
-	at   time.Time
-}
-
-// handedTo names the peer this device handed chat to, while nothing has
-// happened in the chat since, whose last event is still last, and the
-// peer's own news of it may yet come. It is "" otherwise.
-func (c *Chats) handedTo(chat, last string) string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	h, ok := c.handed[chat]
-	if !ok {
-		return ""
-	}
-	if h.last != last || time.Since(h.at) > handedOffFor {
-		delete(c.handed, chat)
-		return ""
-	}
-	return h.to
-}
-
-// runnerOf names the device that runs chat's turns as this device knows, so
-// a message goes where they run; it is "" for a chat no one has run.
-func (c *Chats) runnerOf(ctx context.Context, chat string) (string, error) {
-	if busy, err := c.busyWith(ctx, chat); err != nil || busy {
-		return c.config.Device(), err
-	}
-	last, lastBy, err := c.lastEvent(ctx, chat)
-	if err != nil {
-		return "", err
-	}
-	if peer := c.peerRunning(chat); peer != "" {
-		return peer, nil
-	}
-	if to := c.handedTo(chat, last); to != "" {
-		return to, nil
-	}
-	return lastBy, nil
-}
-
-// peerRunning names a peer that says it runs a turn of chat or has
-// messages queued for it, or "".
-func (c *Chats) peerRunning(chat string) string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for peer, status := range c.statuses[chat] {
-		if status.Turn == Running || len(status.Queue) > 0 {
-			return peer
-		}
-	}
-	return ""
-}
-
 // busyWith reports whether this device runs a turn of chat, or has
 // messages queued for it.
 func (c *Chats) busyWith(ctx context.Context, chat string) (bool, error) {
@@ -324,18 +371,4 @@ func (c *Chats) busyWith(ctx context.Context, chat string) (bool, error) {
 	var queued int64
 	err := c.db.WithContext(ctx).Model(&Queued{}).Where("chat = ?", chat).Count(&queued).Error
 	return queued > 0, err
-}
-
-// lastEvent names chat's last event and the device that stored it, or
-// gives "" for both when the chat has none.
-func (c *Chats) lastEvent(ctx context.Context, chat string) (id, device string, err error) {
-	s, err := c.get(ctx, chat, 1)
-	if errors.Is(err, session.ErrNotFound) {
-		return "", "", nil
-	}
-	if err != nil || s.Events().Len() == 0 {
-		return "", "", err
-	}
-	last := s.Events().At(0)
-	return last.ID, deviceOf(last), nil
 }

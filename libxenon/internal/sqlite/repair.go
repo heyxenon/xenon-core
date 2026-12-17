@@ -10,7 +10,8 @@ import (
 
 // repair mends a database whose indexes lost rows, which let a second row
 // in under a key it already held: each table with such twins keeps the
-// newest of them, and the indexes are built again.
+// newest of them, and the indexes are built again. It logs what it drops:
+// twins share their key, so the one kept stands for both.
 func repair(db *gorm.DB) error {
 	if checked(db) {
 		return nil
@@ -50,10 +51,14 @@ func dedupe(db *gorm.DB, table string) error {
 	if err := db.Raw("SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk", table).Scan(&key).Error; err != nil || len(key) == 0 {
 		return err
 	}
-	keys := "`" + strings.Join(key, "`, `") + "`"
+	keys := strings.Join(quoted(key), ", ")
 	var twins int
 	twinned := fmt.Sprintf("SELECT count(*) FROM (SELECT 1 FROM `%s` NOT INDEXED GROUP BY %s HAVING count(*) > 1)", table, keys)
 	if err := db.Raw(twinned).Scan(&twins).Error; err != nil || twins == 0 {
+		return err
+	}
+	var dropped []string
+	if err := db.Raw(fmt.Sprintf("SELECT %s FROM `%s` NOT INDEXED GROUP BY %s HAVING count(*) > 1", strings.Join(quoted(key), " || ' ' || "), table, keys)).Scan(&dropped).Error; err != nil {
 		return err
 	}
 	var made string
@@ -72,7 +77,15 @@ func dedupe(db *gorm.DB, table string) error {
 				return err
 			}
 		}
-		log.Printf("sqlite: kept one of each of %d twinned rows in %s", twins, table)
+		log.Printf("sqlite: kept the newest of each of %d twinned rows in %s, dropping the older of %v", twins, table, dropped)
 		return nil
 	})
+}
+
+func quoted(columns []string) []string {
+	q := make([]string, len(columns))
+	for i, c := range columns {
+		q[i] = "`" + c + "`"
+	}
+	return q
 }

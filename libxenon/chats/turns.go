@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log"
-	"maps"
 	"net/url"
 	"slices"
 
@@ -39,7 +38,13 @@ func (c *Chats) Run(ctx context.Context) {
 	passedOver := map[string]bool{}
 	for ctx.Err() == nil {
 		c.handOn(ctx, passedOver)
-		t, messages := c.take(ctx, passedOver)
+		var t *turn
+		var messages []Queued
+		// Caught up before its turn starts, a chat takes in what peers wrote,
+		// or that it was deleted, and which device holds it now.
+		if chat := c.next(ctx, passedOver); chat != "" && c.mayRun(ctx, chat) {
+			t, messages = c.take(ctx, chat)
+		}
 		if t == nil {
 			select {
 			case <-c.queued:
@@ -54,24 +59,32 @@ func (c *Chats) Run(ctx context.Context) {
 	}
 }
 
-// take starts a turn for the chat of the oldest queued message, with every
-// message queued for it, oldest first, leaving out the chats in skip. It
-// returns nil when nothing waits, or when the device is leaving.
-func (c *Chats) take(ctx context.Context, skip map[string]bool) (*turn, []Queued) {
+// next names the chat of the oldest message queued here that this device
+// may answer, leaving out the chats in skip, or "" when there is none.
+func (c *Chats) next(ctx context.Context, skip map[string]bool) string {
+	var chats []string
+	if err := c.db.WithContext(ctx).Model(&Queued{}).Group("chat").Order("min(arrived)").Pluck("chat", &chats).Error; err != nil {
+		return ""
+	}
+	for _, chat := range chats {
+		// A chat another device holds isn't answered here; handOn sends its messages there.
+		if !skip[chat] && !c.waitsForArrival(chat) && !c.heldElsewhere(ctx, chat) {
+			return chat
+		}
+	}
+	return ""
+}
+
+// take starts a turn of chat with every message queued for it, oldest
+// first. It returns nil when the turn can't start now: the device is
+// leaving, the chat is being caught up with a peer or is held elsewhere
+// since, or nothing waits for it any more.
+func (c *Chats) take(ctx context.Context, chat string) (*turn, []Queued) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.leaving {
+	if c.leaving || c.heldElsewhere(ctx, chat) {
 		return nil, nil
 	}
-	query := c.db.WithContext(ctx).Order("arrived, id")
-	if len(skip) > 0 {
-		query = query.Where("chat NOT IN ?", slices.Collect(maps.Keys(skip)))
-	}
-	var oldest []Queued
-	if err := query.Limit(1).Find(&oldest).Error; err != nil || len(oldest) == 0 {
-		return nil, nil
-	}
-	chat := oldest[0].Chat
 	gone, err := c.deleted(ctx, chat)
 	if err != nil {
 		return nil, nil
@@ -90,7 +103,7 @@ func (c *Chats) take(ctx context.Context, skip map[string]bool) (*turn, []Queued
 	}
 	defer lock.Unlock()
 	var messages []Queued
-	if err := c.db.WithContext(ctx).Where("chat = ?", chat).Order("arrived, id").Find(&messages).Error; err != nil {
+	if err := c.db.WithContext(ctx).Where("chat = ?", chat).Order("arrived, id").Find(&messages).Error; err != nil || len(messages) == 0 {
 		return nil, nil
 	}
 	t := &turn{chat: chat, ended: make(chan struct{})}
@@ -105,8 +118,10 @@ func (c *Chats) take(ctx context.Context, skip map[string]bool) (*turn, []Queued
 // answer runs turn t, then takes off the queue the messages its chat holds,
 // whether or not the turn went well, and reports whether it took any off.
 func (c *Chats) answer(ctx context.Context, t *turn, messages []Queued) bool {
-	defer close(t.ended)
-	defer t.stop(nil)
+	ended := func() {
+		t.stop(nil)
+		close(t.ended)
+	}
 	c.tellTurn(t, Running, nil)
 	c.tellQueue(ctx, t.chat)
 
@@ -114,6 +129,7 @@ func (c *Chats) answer(ctx context.Context, t *turn, messages []Queued) bool {
 	if ctx.Err() != nil {
 		// The app is closing; the messages stay queued for when it opens.
 		c.setRunning(nil)
+		ended()
 		return false
 	}
 	state := Done
@@ -133,7 +149,35 @@ func (c *Chats) answer(ctx context.Context, t *turn, messages []Queued) bool {
 	c.tellTurn(t, state, err)
 	c.tellQueue(ctx, t.chat)
 	c.tellList(ctx)
+	ended() // before catching up, which waits for the chat's lock a delete may hold
+	c.catchUpAfterTurn(ctx, t.chat)
 	return taken
+}
+
+// mayRun catches this device's copy of chat up with each peer's, which may
+// have a newer lease, as when this device was asleep, and reports whether
+// it holds the chat then. A chat no device holds yet it takes.
+func (c *Chats) mayRun(ctx context.Context, chat string) bool {
+	if node := c.joined(); node != nil {
+		for _, peer := range node.Linked() {
+			asking, cancel := context.WithTimeout(ctx, forwardWait)
+			var theirs Summary
+			if node.Call(asking, peer, "GET", "/chats/"+url.PathEscape(chat)+"/summary", nil, &theirs) == nil {
+				c.catchUp(asking, node, peer, theirs)
+			}
+			cancel()
+		}
+	}
+	switch c.holder(ctx, chat) {
+	case c.config.Device():
+	case "":
+	default:
+		return false
+	}
+	if err := c.claim(ctx, chat); err != nil {
+		log.Printf("chats: couldn't take the lease of %s: %v", chat, err)
+	}
+	return true
 }
 
 // runTurn has this device's agent answer messages in turn t, telling the
@@ -255,13 +299,14 @@ func (c *Chats) runningAny() bool {
 	return c.running != nil
 }
 
-// stopRunning stops the turn this device runs, if any, and waits for it to
-// end, as long as ctx lets it: what it stores as it stops is then here.
-func (c *Chats) stopRunning(ctx context.Context) {
+// stopAndWait stops the turn this device runs of chat, or of any chat when
+// chat is "", and waits for it to end, as long as ctx lets it: what it
+// stores as it stops is then here.
+func (c *Chats) stopAndWait(ctx context.Context, chat string) {
 	c.mu.Lock()
 	t := c.running
 	c.mu.Unlock()
-	if t == nil {
+	if t == nil || chat != "" && t.chat != chat {
 		return
 	}
 	t.stop(thinking.ErrStopped)

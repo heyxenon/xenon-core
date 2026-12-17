@@ -15,9 +15,9 @@ import (
 // Config holds the thinking settings: Chats, Zone, Model and Accounts come
 // from the app, per device, and the rest from xenon.jsonc.
 type Config struct {
-	CompactTokens   int     `json:"compactTokens"`   // compact once a chat is this long
+	CompactTokens   int     `json:"compactTokens"`   // once a turn ends, compact a chat this long
 	CompactAt       float64 `json:"compactAt"`       // or this fraction of the context window, if smaller
-	KeptEvents      int     `json:"keptEvents"`      // recent events kept verbatim when compacting
+	KeptEvents      int     `json:"keptEvents"`      // recent events kept verbatim when a turn nearing the window compacts as it runs
 	Effort          string  `json:"effort"`          // reasoning effort, if the model supports it
 	Steps           int     `json:"steps"`           // max model calls per turn
 	WaitSeconds     int     `json:"waitSeconds"`     // timeout for response headers
@@ -32,6 +32,7 @@ type Config struct {
 	EndpointPresets []Endpoint `json:"endpointPresets"`
 
 	Chats          session.Service     `json:"-"` // where the chats are kept
+	Pictures       string              `json:"-"` // the folder that keeps the pictures tools return
 	Zone           *time.Location      `json:"-"` // Go's local zone is UTC on mobile
 	Model          Model               `json:"-"`
 	Accounts       map[string]Account  `json:"-"` // by provider: those called with a sign-in, not a key

@@ -406,7 +406,6 @@
         "away_nothing_answers": "{device} está sin conexión, y todavía no hay nada que responda en este dispositivo.",
         "away_unknown": "Un dispositivo se desconectó mientras respondía.",
         "being_answered": "Ya se está respondiendo ese mensaje.",
-        "couldnt_catch_up": "No se pudo obtener la copia de este chat de {device}. Envíalo de nuevo.",
         "couldnt_finish": "xenon no pudo terminar eso.",
         "couldnt_list": "No se pudo obtener la lista de chats.",
         "couldnt_stop": "No se pudo detener.",

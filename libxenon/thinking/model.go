@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -119,8 +120,9 @@ func modelFor(c Config, p catwalk.Provider, m catwalk.Model) (model.LLM, *genai.
 	return nil, nil, fmt.Errorf("unsupported API type %q", p.Type)
 }
 
-// keptThinking has Claude drop thoughts that compaction, dropped tool calls or
-// pictures sent once left unmatched, instead of refusing the whole chat.
+// keptThinking has Claude drop thoughts whose history changed, as a turn
+// merged in from another device changes it, instead of refusing the whole
+// chat.
 var keptThinking = option.WithMiddleware(func(r *http.Request, next option.MiddlewareNext) (*http.Response, error) {
 	if r.Body == nil {
 		return next(r)
@@ -138,8 +140,37 @@ var keptThinking = option.WithMiddleware(func(r *http.Request, next option.Middl
 	}
 	r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 	r.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(body)), nil }
-	return next(r)
+	resp, err := next(r)
+	if err == nil {
+		resp.Body = &droppedThoughts{ReadCloser: resp.Body}
+	}
+	return resp, err
 })
+
+// thoughtDropped is how Claude's reply, in its start, tells of a thought it
+// dropped. Only a reply's own field has it with bare quotes.
+var thoughtDropped = []byte(`"thinking_dropped"`)
+
+// droppedThoughts logs when Claude dropped thoughts, which should happen
+// only for turns merged in from another device after a network cut: any
+// other drop is history that changed, which no turn should do.
+type droppedThoughts struct {
+	io.ReadCloser
+	read   []byte // the reply's start, until it tells
+	logged bool
+}
+
+func (d *droppedThoughts) Read(p []byte) (int, error) {
+	n, err := d.ReadCloser.Read(p)
+	if !d.logged && len(d.read) < 1<<16 { // the reply's start comes first
+		d.read = append(d.read, p[:n]...)
+		if bytes.Contains(d.read, thoughtDropped) {
+			log.Printf("thinking: Claude dropped thoughts whose history changed")
+			d.logged = true
+		}
+	}
+	return n, err
+}
 
 // keepsThinking reports whether model checks that a replayed thought's history
 // is unchanged, which only these Claude models do.

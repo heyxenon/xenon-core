@@ -8,8 +8,9 @@ import (
 // News is what a device tells the others when one of its chats changes:
 // its copy of the chat, and what it runs of it.
 type News struct {
-	Summary Summary `json:"summary"`
-	Status  Status  `json:"status"`
+	Protocol int     `json:"protocol"`
+	Summary  Summary `json:"summary"`
+	Status   Status  `json:"status"`
 }
 
 // Status is what a device runs of a chat: how its last turn of it is,
@@ -47,12 +48,15 @@ func (c *Chats) news(ctx context.Context, chat string) (News, error) {
 	}
 	last := c.lastTurn(chat)
 	status := Status{Turn: last.State, Error: last.Error, Queue: queue}
-	return News{Summary: s, Status: status}, nil
+	return News{Protocol: protocol, Summary: s, Status: status}, nil
 }
 
 // hear takes news a peer sent: this device catches up with the peer's copy
 // of the chat, and the app hears what the peer runs of it.
 func (c *Chats) hear(ctx context.Context, peer string, news News) {
+	if c.outdatedPeer(peer, news.Protocol) {
+		return
+	}
 	c.catchUp(ctx, c.joined(), peer, news.Summary)
 	c.setStatus(ctx, news.Summary.Chat, peer, news.Status)
 }
@@ -79,11 +83,6 @@ func (c *Chats) forgetStatuses(peer string) {
 		if was, ok := of[peer]; ok {
 			gone[chat] = was
 			of[peer] = Status{Turn: awayIfRunning(was.Turn)}
-		}
-	}
-	for chat, handed := range c.handed {
-		if handed.to == peer {
-			delete(c.handed, chat)
 		}
 	}
 	c.mu.Unlock()

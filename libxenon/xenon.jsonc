@@ -13,9 +13,9 @@
 
   // The agent that answers (thinking/README.md).
   "thinking": {
-    "compactTokens": 20000, // compact a chat this long
+    "compactTokens": 20000, // once a turn ends, compact a chat this long
     "compactAt": 0.6, // or this full of the model's window, if sooner
-    "keptEvents": 6, // events kept word for word when compacting
+    "keptEvents": 6, // events kept word for word when a turn nearing the window compacts as it runs
     "effort": "low", // reasoning effort, where the model has it
     "steps": 500, // model calls a turn may make
     "waitSeconds": 20, // for the model to start answering

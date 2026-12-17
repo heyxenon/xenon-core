@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -276,9 +276,9 @@ func TestDeletedCopiesAreAlike(t *testing.T) {
 }
 
 // A chat that two devices wrote apart, while one was off the network,
-// settles the same on both once they meet: the way that came first keeps
-// the chat, and the other splits off into a chat of its own.
-func TestForkSettlesTheSameEverywhere(t *testing.T) {
+// merges once they meet: both hold every turn, by when each started, and
+// nothing splits off or goes.
+func TestChatsWrittenApartMerge(t *testing.T) {
 	control := nettest.Control(t)
 	mac, pc := newDevice(t, "mac"), newDevice(t, "pc")
 	mac.join(t, control)
@@ -297,16 +297,49 @@ func TestForkSettlesTheSameEverywhere(t *testing.T) {
 	pc.Send(t.Context(), chat, "from the pc", "")
 	eventually(t, "pc answers, off the network", func() bool { return len(pc.said(chat)) == 4 })
 
-	split := hashedID(chat + "/" + eventAt(t, pc, chat, 2)) // the pc's way starts there
 	pc.join(t, control)
-	kept := []string{"hi", "ok", "from the mac", "ok"}
-	splitOff := []string{"hi", "ok", "from the pc", "ok"}
+	want := []string{"hi", "ok", "from the mac", "ok", "from the pc", "ok"}
 	for _, d := range []*device{mac, pc} {
-		eventually(t, d.name+" keeps the mac's way in the chat", func() bool { return slices.Equal(d.said(chat), kept) })
-		eventually(t, d.name+" splits off the pc's way", func() bool { return slices.Equal(d.said(split), splitOff) })
+		eventually(t, d.name+" holds both turns", func() bool { return slices.Equal(d.said(chat), want) })
+		if list, _ := d.List(t.Context()); len(list) != 1 {
+			t.Errorf("%s lists %d chats", d.name, len(list))
+		}
 	}
-	if title := mac.titleOf(split); !strings.HasPrefix(title, "hi (") {
-		t.Errorf("the split-off chat is titled %q", title)
+}
+
+// A copy that lost an event, as to a damaged database, gets it back from a
+// peer that holds it, and two copies with as many events but not the same
+// ones each end with all of them.
+func TestALostEventComesBack(t *testing.T) {
+	control := nettest.Control(t)
+	mac, pc := newDevice(t, "mac"), newDevice(t, "pc")
+	mac.join(t, control)
+	pc.join(t, control)
+	sent, err := mac.Send(t.Context(), "", "hi", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := sent.Chat
+	want := []string{"hi", "ok"}
+	eventually(t, "pc holds the chat", func() bool { return slices.Equal(pc.said(chat), want) })
+
+	if err := pc.db.Exec("DELETE FROM events WHERE id = ?", eventAt(t, pc, chat, 0)).Error; err != nil {
+		t.Fatal(err)
+	}
+	mac.tellPeers(chat)
+	eventually(t, "pc gets the lost event back", func() bool { return slices.Equal(pc.said(chat), want) })
+
+	// As many events of each writer on both, but not the same ones: both end with all of them.
+	if err := pc.db.Exec("UPDATE events SET id = 'other' WHERE id = ?", eventAt(t, pc, chat, 0)).Error; err != nil {
+		t.Fatal(err)
+	}
+	mac.tellPeers(chat)
+	pc.tellPeers(chat)
+	for _, d := range []*device{mac, pc} {
+		eventually(t, d.name+" holds both", func() bool {
+			events, _ := d.eventsSince(t.Context(), chat, time.Time{})
+			return len(events) == 3
+		})
 	}
 }
 
@@ -320,7 +353,7 @@ func copyChat(t *testing.T, from, to *device, chat string) {
 	body, _ := json.Marshal(events)
 	var copied []*session.Event
 	json.Unmarshal(body, &copied)
-	if err := to.add(t.Context(), chat, copied); err != nil {
+	if err := to.add(t.Context(), nil, "", chat, copied); err != nil {
 		t.Fatal(err)
 	}
 	s, _ := from.summary(t.Context(), chat)
@@ -334,29 +367,6 @@ func eventAt(t *testing.T, d *device, chat string, i int) string {
 		t.Fatalf("%s holds %d events, %v", d.name, len(events), err)
 	}
 	return events[i].ID
-}
-
-// A way that split off and went on since gets the rest of it, when the chat
-// it splits off into is there already: from a peer that settled the fork
-// first.
-func TestSplitOffTakesTheRestOfItsWay(t *testing.T) {
-	pc := newDevice(t, "pc")
-	now := time.Now().UTC()
-	way := []*session.Event{
-		asked(now, thinking.Message{ID: "m1", Text: "hi"}),
-		replied(now.Add(time.Second), genai.NewPartFromText("l1")),
-		replied(now.Add(2*time.Second), genai.NewPartFromText("l2")),
-		replied(now.Add(3*time.Second), genai.NewPartFromText("l3")),
-	}
-	if err := pc.add(t.Context(), "split", way[:3]); err != nil {
-		t.Fatal(err)
-	}
-	if err := pc.splitOff(t.Context(), "split", "hi (pc)", time.Time{}, way); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := pc.said("split"), []string{"hi", "l1", "l2", "l3"}; !slices.Equal(got, want) {
-		t.Errorf("the split-off chat holds %q, want %q", got, want)
-	}
 }
 
 // A message still queued on a device that comes back, which another device
@@ -420,7 +430,7 @@ func TestLeavingKeepsTheChats(t *testing.T) {
 	eventually(t, "the pc holds the message", func() bool { return len(pc.said(sent.Chat)) == 1 })
 	// The pc holds a step of the chat the mac lacks, which the mac can't
 	// take while it answers the chat.
-	if err := pc.add(ctx, sent.Chat, []*session.Event{replied(time.Now().UTC(), genai.NewPartFromText("from the pc"))}); err != nil {
+	if err := pc.add(ctx, nil, "", sent.Chat, []*session.Event{replied(time.Now().UTC(), genai.NewPartFromText("from the pc"))}); err != nil {
 		t.Fatal(err)
 	}
 	if err := pc.Leave(ctx, false, signedOut); err == nil {
@@ -484,6 +494,117 @@ func TestStepsComeBeforeTheirEntry(t *testing.T) {
 		entry := slices.Index(told, "entry "+strconv.Itoa(i))
 		if step < 0 || step > entry {
 			t.Fatalf("the phone heard %q", told)
+		}
+	}
+}
+
+// Copies an older xenon made of a chat's events as it split the chat go
+// once the events they copy come back by the union, and so do copies of
+// those copies: the model would see each tool call twice.
+func TestForkCopiesGoWhenTheirEventsComeBack(t *testing.T) {
+	mac, pc := newDevice(t, "mac"), newDevice(t, "pc")
+	mac.Ready()
+	ctx := t.Context()
+	sent, err := mac.Send(ctx, "", "hi", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := sent.Chat
+	eventually(t, "the mac answers", func() bool { return len(mac.said(chat)) == 2 })
+	events, err := mac.eventsSince(ctx, chat, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	said, reply := events[0], events[1]
+	copied := *reply
+	copied.ID, copied.Timestamp = thinking.DerivedID(chat+"/"+reply.ID), reply.Timestamp.Add(time.Second)
+	again := copied
+	again.ID, again.Timestamp = thinking.DerivedID(chat+"/"+copied.ID), copied.Timestamp.Add(time.Second)
+	if err := pc.add(ctx, nil, "", chat, []*session.Event{said, &copied, &again}); err != nil {
+		t.Fatal(err)
+	}
+	if err := pc.add(ctx, nil, "", chat, []*session.Event{reply}); err != nil {
+		t.Fatal(err)
+	}
+	held, _ := pc.eventsSince(ctx, chat, time.Time{})
+	var ids []string
+	for _, e := range held {
+		ids = append(ids, e.ID)
+	}
+	if want := []string{said.ID, reply.ID}; !slices.Equal(ids, want) {
+		t.Errorf("the chat holds %v, not %v", ids, want)
+	}
+}
+
+// Events merged into a chat after a compaction was made, whose times fall
+// in its range, still reach the model: the compaction leaves them out.
+func TestACompactionLeavesOutMergedEvents(t *testing.T) {
+	mac := newDevice(t, "mac")
+	mac.Ready()
+	ctx := t.Context()
+	sent, err := mac.Send(ctx, "", "hi", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := sent.Chat
+	eventually(t, "the mac answers", func() bool { return len(mac.said(chat)) == 2 })
+	events, err := mac.eventsSince(ctx, chat, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, last := events[0], events[len(events)-1]
+	got, err := mac.Service().Get(ctx, &session.GetRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary := session.NewEvent(ctx, "")
+	summary.Author = "user"
+	summary.Actions.Compaction = &session.EventCompaction{StartTimestamp: first.Timestamp, EndTimestamp: last.Timestamp,
+		CompactedContent: genai.NewContentFromText("they said hi", genai.RoleModel)}
+	if err := mac.Service().AppendEvent(ctx, got.Session, summary); err != nil {
+		t.Fatal(err)
+	}
+	merged := *last
+	merged.ID, merged.InvocationID = "merged", "elsewhere"
+	merged.Timestamp = first.Timestamp.Add(last.Timestamp.Sub(first.Timestamp) / 2)
+	if err := mac.add(ctx, nil, "", chat, []*session.Event{&merged}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err = mac.Service().Get(ctx, &session.GetRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for e := range got.Session.Events().All() {
+		if c := e.Actions.Compaction; c != nil {
+			want := []session.EventRef{{InvocationID: "elsewhere", Timestamp: merged.Timestamp}}
+			if len(c.ExcludedEvents) != 1 || c.ExcludedEvents[0].InvocationID != "elsewhere" || !c.ExcludedEvents[0].Timestamp.Equal(merged.Timestamp) {
+				t.Errorf("the compaction leaves out %+v, not %+v", c.ExcludedEvents, want)
+			}
+		}
+	}
+
+	// A later compaction over the same time takes the first on: it covers
+	// the merged event, and lists only that.
+	again := session.NewEvent(ctx, "")
+	again.Author = "user"
+	again.Actions.Compaction = &session.EventCompaction{StartTimestamp: first.Timestamp, EndTimestamp: last.Timestamp,
+		CompactedContent: genai.NewContentFromText("they said hi twice", genai.RoleModel)}
+	if err := mac.Service().AppendEvent(ctx, got.Session, again); err != nil {
+		t.Fatal(err)
+	}
+	got, err = mac.Service().Get(ctx, &session.GetRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for e := range got.Session.Events().All() {
+		if e.ID == again.ID {
+			if covers := e.CustomMetadata["covers"]; !reflect.DeepEqual(covers, []any{"merged"}) {
+				t.Errorf("the later compaction lists %v", covers)
+			}
+			if left := e.Actions.Compaction.ExcludedEvents; len(left) > 0 {
+				t.Errorf("the later compaction leaves out %+v", left)
+			}
 		}
 	}
 }

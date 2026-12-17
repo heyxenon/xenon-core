@@ -3,6 +3,8 @@ package chats
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"log"
 	"sync"
 	"time"
 
@@ -14,8 +16,8 @@ const (
 	// catchUpWait bounds catching up with one peer.
 	catchUpWait = time.Minute
 
-	// turnEndWait bounds how long a device leaving the network waits for
-	// the turn it stopped to end.
+	// turnEndWait bounds how long a device waits for a turn it stopped to
+	// end, as it leaves the network or deletes the chat.
 	turnEndWait = 10 * time.Second
 )
 
@@ -40,7 +42,8 @@ func (c *Chats) Join(ctx context.Context, node *network.Node) {
 	}
 	time.AfterFunc(catchUpWait, c.Ready) // in case a peer never links
 
-	node.Handle("chats", heard(ctx, c.catchUpWith))
+	node.Handle("copies", heard(ctx, c.catchUpWith))
+	node.Handle("chats", heard(ctx, c.catchUpTheOldWay))
 	node.Handle("chat", heard(ctx, c.hear))
 	node.Handle("step", heard(ctx, func(_ context.Context, _ string, s step) { c.config.Tell("step", s) }))
 	node.OnLink(c.linked, c.unlinked)
@@ -63,8 +66,11 @@ func heard[T any](ctx context.Context, handle func(ctx context.Context, from str
 // linked sends a peer whose link just opened this device's copy of every
 // chat, to catch up with.
 func (c *Chats) linked(peer string) {
+	// A device on an older xenon waits for a bare list to start answering;
+	// an empty one leaves its chats alone.
+	c.joined().Send(peer, "chats", []Summary{})
 	if all, err := c.summaries(context.Background()); err == nil {
-		c.joined().Send(peer, "chats", all)
+		c.joined().Send(peer, "copies", Copies{Protocol: protocol, Chats: all})
 	}
 }
 
@@ -76,9 +82,42 @@ func (c *Chats) unlinked(peer string) {
 }
 
 // catchUpWith catches up with the copies a peer sent as their link opened.
-func (c *Chats) catchUpWith(ctx context.Context, peer string, theirs []Summary) {
-	c.catchUpAll(ctx, c.joined(), peer, theirs)
+func (c *Chats) catchUpWith(ctx context.Context, peer string, theirs Copies) {
+	if !c.outdatedPeer(peer, theirs.Protocol) {
+		c.catchUpAll(ctx, c.joined(), peer, theirs.Chats)
+	}
 	c.caughtUpWith(peer)
+}
+
+// catchUpTheOldWay hears the bare list a device on an older xenon sends as
+// their link opens, which is all it sends, and leaves its chats apart. A
+// device on this xenon sends an empty one first, for those.
+func (c *Chats) catchUpTheOldWay(_ context.Context, peer string, theirs []Summary) {
+	if len(theirs) > 0 {
+		c.outdatedPeer(peer, 0)
+		c.caughtUpWith(peer)
+	}
+}
+
+// outdatedPeer reports whether peer, which tells of the chats in the
+// protocol version given, syncs them the old way, and keeps which it does.
+func (c *Chats) outdatedPeer(peer string, version int) bool {
+	old := version < protocol
+	c.mu.Lock()
+	was := c.outdated[peer]
+	c.outdated[peer] = old
+	c.mu.Unlock()
+	if old && !was {
+		log.Printf("chats: %s runs an older xenon; its chats stay apart until it updates", peer)
+	}
+	return old
+}
+
+// isOutdated reports whether peer last told of the chats the old way.
+func (c *Chats) isOutdated(peer string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.outdated[peer]
 }
 
 // caughtUpWith makes the chats Ready once no peer online at Join is left
@@ -128,6 +167,8 @@ func (c *Chats) nothingWaits(ctx context.Context) error {
 var (
 	errLeaving   error = &words.Word{Key: "chat.device_leaving"}
 	errAnswering error = &words.Word{Key: "leave.busy"}
+	// For a device on an older xenon, which has no word for it, so plain.
+	errUpdate = errors.New("update xenon to use this device's chats")
 )
 
 // handOver has each peer online catch up with this device, after stopping
@@ -142,7 +183,7 @@ func (c *Chats) handOver(ctx context.Context, anyway bool) error {
 		}
 	}
 	stopping, cancel := context.WithTimeout(ctx, turnEndWait)
-	c.stopRunning(stopping) // so the peers take what it stores as it ends
+	c.stopAndWait(stopping, "") // so the peers take what it stores as it ends
 	cancel()
 	node := c.joined()
 	var online []string
@@ -162,7 +203,7 @@ func (c *Chats) handOver(ctx context.Context, anyway bool) error {
 	var mu sync.Mutex
 	var errs []error
 	each(online, func(peer string) {
-		if err := node.Call(ctx, peer, "POST", "/chats/pull", all, nil); err != nil {
+		if err := node.Call(ctx, peer, "POST", "/chats/pull", Copies{Protocol: protocol, Chats: all}, nil); err != nil {
 			mu.Lock()
 			errs = append(errs, err)
 			mu.Unlock()

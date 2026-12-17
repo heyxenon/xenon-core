@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,17 +52,21 @@ type Chats struct {
 	queued    chan struct{}   // rung when a message is queued; holds one ring
 	ready     chan struct{}   // closed once Run may start answering
 	readyOnce sync.Once
-	chatLocks sync.Map   // each chat's lock, held while it is caught up with a peer
-	handing   sync.Mutex // held while this device settles who runs a chat's next turn
+	chatLocks sync.Map          // each chat's lock, held while it is caught up with a peer
+	handing   sync.Mutex        // held while this device settles who runs a chat's next turn
+	arriving  map[string]int    // by chat, the messages on their way, which deliver sends
+	awaited   map[string]bool   // the chats whose turn waits for their messages on the way
+	gaveBack  map[string]string // by chat, the peer this device gave it back to, not caught up with it
 
 	mu        sync.Mutex
-	running   *turn                        // the turn this device runs, or nil
-	leaving   bool                         // the device is leaving the network: no new messages or turns
-	node      *network.Node                // nil until Join
-	behind    map[string]bool              // the peers online at Join not caught up with yet
-	statuses  map[string]map[string]Status // what each peer says it runs of each chat
-	lastTurns map[string]turnNews          // how this device's last turn of each chat is
-	handed    map[string]handover          // the chats this device handed to a peer
+	running   *turn                         // the turn this device runs, or nil
+	leaving   bool                          // the device is leaving the network: no new messages or turns
+	node      *network.Node                 // nil until Join
+	behind    map[string]bool               // the peers online at Join not caught up with yet
+	statuses  map[string]map[string]Status  // what each peer says it runs of each chat
+	lastTurns map[string]turnNews           // how this device's last turn of each chat is
+	later     map[string]map[string]Summary // what peers told of a chat while this device ran a turn of it
+	outdated  map[string]bool               // the peers whose xenon syncs chats the old way
 }
 
 // Chat is a chat as the list of chats shows it.
@@ -80,6 +85,8 @@ type chatRow struct {
 	Title    string
 	TitledAt time.Time // when someone renamed it; zero while its first message titles it
 	Deleted  bool
+	Holder   string // its lease's
+	Epoch    int64
 }
 
 func (chatRow) TableName() string { return "chats" }
@@ -103,11 +110,18 @@ func Open(c Config) (*Chats, error) {
 		ready:     make(chan struct{}),
 		statuses:  map[string]map[string]Status{},
 		lastTurns: map[string]turnNews{},
-		handed:    map[string]handover{},
+		later:     map[string]map[string]Summary{},
+		outdated:  map[string]bool{},
+		arriving:  map[string]int{},
+		awaited:   map[string]bool{},
+		gaveBack:  map[string]string{},
 	}
 	if err := chats.migrate(); err != nil {
 		chats.Close()
 		return nil, err
+	}
+	if err := chats.prunePictures(context.Background()); err != nil {
+		log.Printf("chats: couldn't prune the pictures: %v", err)
 	}
 	return chats, nil
 }
@@ -122,7 +136,19 @@ func (c *Chats) migrate() error {
 		return err
 	}
 	c.events = events
-	return c.db.AutoMigrate(&chatRow{}, &Queued{})
+	if err := c.db.AutoMigrate(&chatRow{}, &Queued{}); err != nil {
+		return err
+	}
+	// A database an older xenon wrote may hold the copies it made when it
+	// split a chat. An empty table marks that they were dropped.
+	const dropped = "fork_copies_dropped"
+	if c.db.Migrator().HasTable(dropped) {
+		return nil
+	}
+	if err := c.dropAllForkCopies(context.Background()); err != nil {
+		return err
+	}
+	return c.db.Exec("CREATE TABLE " + dropped + " (done INTEGER)").Error
 }
 
 // Close closes chats.db.
@@ -132,6 +158,11 @@ func (c *Chats) Close() error {
 		return err
 	}
 	return db.Close()
+}
+
+// Pictures is the folder that keeps the pictures the chats' tools returned.
+func (c *Chats) Pictures() string {
+	return filepath.Join(c.config.Dir, "pictures")
 }
 
 // Service is where the agent keeps the chats.
@@ -202,20 +233,47 @@ func (c *Chats) Delete(ctx context.Context, chat string) error {
 	return nil
 }
 
-// forget deletes chat's events and queue on this device, stopping its
-// turn, and keeps that it was deleted.
+// forget keeps that chat was deleted, then deletes its events and queue on
+// this device once its turn has stopped. Marked first, the chat takes in
+// nothing a peer copies after; under its lock, nothing copied in meanwhile
+// is left behind.
 func (c *Chats) forget(ctx context.Context, chat string) error {
-	c.stopHere(chat)
+	if err := c.markDeleted(ctx, chat); err != nil {
+		return err
+	}
+	lock := c.chatLock(chat)
+	lock.Lock()
+	defer lock.Unlock()
+	return c.dropChat(ctx, chat)
+}
+
+// forgetLocked is forget for a caller that holds the chat's lock.
+func (c *Chats) forgetLocked(ctx context.Context, chat string) error {
+	if err := c.markDeleted(ctx, chat); err != nil {
+		return err
+	}
+	return c.dropChat(ctx, chat)
+}
+
+// markDeleted keeps that chat was deleted, then stops its turn here.
+func (c *Chats) markDeleted(ctx context.Context, chat string) error {
+	deleted := chatRow{ID: chat, Deleted: true}
+	keep := clause.OnConflict{DoUpdates: clause.AssignmentColumns([]string{"deleted"})}
+	if err := c.db.WithContext(ctx).Clauses(keep).Create(&deleted).Error; err != nil {
+		return err
+	}
+	stopping, cancel := context.WithTimeout(ctx, turnEndWait)
+	c.stopAndWait(stopping, chat)
+	cancel()
+	return nil
+}
+
+// dropChat deletes chat's queue and events on this device.
+func (c *Chats) dropChat(ctx context.Context, chat string) error {
 	if err := c.db.WithContext(ctx).Delete(&Queued{}, "chat = ?", chat).Error; err != nil {
 		return err
 	}
-	err := c.events.Delete(ctx, &session.DeleteRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat})
-	if err != nil {
-		return err
-	}
-	deleted := chatRow{ID: chat, Deleted: true}
-	keep := clause.OnConflict{DoUpdates: clause.AssignmentColumns([]string{"deleted"})}
-	return c.db.WithContext(ctx).Clauses(keep).Create(&deleted).Error
+	return c.events.Delete(ctx, &session.DeleteRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat})
 }
 
 func (c *Chats) deleted(ctx context.Context, chat string) (bool, error) {
@@ -224,9 +282,10 @@ func (c *Chats) deleted(ctx context.Context, chat string) (bool, error) {
 	return len(rows) > 0, err
 }
 
-// get reads chat with its last events, or with all of them when last is 0.
+// get reads chat with its last events, or with all of them when last is 0,
+// in turns.
 func (c *Chats) get(ctx context.Context, chat string, last int) (session.Session, error) {
-	got, err := c.events.Get(ctx, &session.GetRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat, NumRecentEvents: last})
+	got, err := c.Service().Get(ctx, &session.GetRequest{AppName: thinking.AppName, UserID: thinking.UserID, SessionID: chat, NumRecentEvents: last})
 	if errors.Is(err, session.ErrNotFound) {
 		return nil, fmt.Errorf("there is no chat %s (%w)", chat, session.ErrNotFound)
 	}
@@ -240,7 +299,12 @@ func (c *Chats) get(ctx context.Context, chat string, last int) (session.Session
 // a title already. It reports whether it had none: a chat just started.
 func (c *Chats) titleByFirstMessage(ctx context.Context, chat, message string) bool {
 	first := chatRow{ID: chat, Title: title(message)}
-	created := c.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&first)
+	untitled := clause.OnConflict{
+		Columns:   []clause.Column{{Name: "id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"title"}),
+		Where:     clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "chats.title = ''"}}},
+	}
+	created := c.db.WithContext(ctx).Clauses(untitled).Create(&first)
 	return created.Error == nil && created.RowsAffected > 0
 }
 

@@ -15,6 +15,9 @@ import (
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
+
+	"github.com/heyxenon/xenon-core/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/tools"
 )
 
 // fake streams "Hel", "lo", then the full "Hello", like a real model, or
@@ -44,7 +47,7 @@ func (f *fake) GenerateContent(_ context.Context, req *model.LLMRequest, _ bool)
 
 func testConfig() Config {
 	noTools := mcp.NewServer(&mcp.Implementation{Name: "none"}, nil)
-	return Config{CompactTokens: 5000, CompactAt: 0.5, KeptEvents: 2, Steps: 5, SilenceSeconds: 60, Chats: session.InMemoryService(), Zone: time.UTC, Tools: served{noTools}}
+	return Config{CompactTokens: 20000, CompactAt: 0.5, KeptEvents: 2, Steps: 5, SilenceSeconds: 60, Chats: session.InMemoryService(), Zone: time.UTC, Tools: served{noTools}}
 }
 
 // served reaches a server's tools in memory, on a new connection each time.
@@ -445,5 +448,71 @@ func (t *tapper) GenerateContent(context.Context, *model.LLMRequest, bool) iter.
 	}
 	return func(yield func(*model.LLMResponse, error) bool) {
 		yield(&model.LLMResponse{Content: taps, TurnComplete: true}, nil)
+	}
+}
+
+// A turn stopped while a tool runs answers the tool's call as interrupted,
+// so the chat holds no call without an answer.
+func TestAStopClosesTheOpenCall(t *testing.T) {
+	ctx, stop := context.WithCancelCause(t.Context())
+	c := testConfig()
+	phone, err := tools.Server(tools.Device{
+		Platform: network.Android,
+		AppTools: []string{"screen"},
+		RunOnApp: func(ctx context.Context, _ string, _ map[string]any) (map[string]any, error) {
+			stop(ErrStopped)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Tools, c.Pictures = phone, t.TempDir()
+	a, err := newAgent(c, &looker{}, nil, 100000, persona)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Answer(ctx, "c1", []Message{{ID: "m1", Text: "look"}}, func([]*genai.Part) {}); !errors.Is(err, ErrStopped) {
+		t.Fatalf("Answer gave %v", err)
+	}
+	events, _ := a.events(t.Context(), "c1")
+	if open := openCalls(events); len(open) > 0 {
+		t.Fatalf("the call %+v stays open", open[0].call)
+	}
+	last := events[len(events)-1]
+	if last.ID != DerivedID("look/interrupted") || last.Content.Parts[0].FunctionResponse.Response["error"] != "interrupted" {
+		t.Errorf("the chat ends with %+v", last.Content.Parts[0])
+	}
+}
+
+// A turn cut short mid-tool, as when the app was killed, isn't run again by
+// itself: its open call is answered as interrupted, and the model isn't
+// asked again until a new message comes.
+func TestACutTurnDoesntRunAgain(t *testing.T) {
+	c := testConfig()
+	c.Pictures = t.TempDir()
+	llm := &looker{}
+	a, err := newAgent(c, llm, nil, 100000, persona)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := Message{ID: "m1", Text: "look"}
+	call := &session.Event{ID: "e2", InvocationID: "i1", Author: AppName, Timestamp: time.Now(), LLMResponse: model.LLMResponse{
+		Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{{FunctionCall: &genai.FunctionCall{ID: "look", Name: "screen"}}}},
+	}}
+	got, _ := c.Chats.Create(t.Context(), &session.CreateRequest{AppName: AppName, UserID: UserID, SessionID: "c1"})
+	said := &session.Event{ID: "e1", InvocationID: "i1", Author: "user", Timestamp: time.Now(), LLMResponse: model.LLMResponse{Content: Content(time.Now(), []Message{m})}}
+	for _, e := range []*session.Event{said, call} {
+		if err := c.Chats.AppendEvent(t.Context(), got.Session, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.Answer(t.Context(), "c1", []Message{m}, func([]*genai.Part) {}); !errors.Is(err, ErrStopped) {
+		t.Errorf("Answer gave %v", err)
+	}
+	events, _ := a.events(t.Context(), "c1")
+	if llm.calls != 0 || len(events) != 3 || events[2].InvocationID != "i1" {
+		t.Errorf("the model was asked %d times; the chat holds %d events", llm.calls, len(events))
 	}
 }

@@ -1,19 +1,42 @@
 # Chats, for the apps
 
 Chats belong to the network. Every device keeps a copy of every chat, and any
-device can send to any chat. A turn of a chat runs on one device at a time:
+device can send to any chat. A turn of a chat runs on one device at a time,
+the holder of the chat's lease, which every device hears of over its links.
+A message goes to the holder:
 - **The chat's turn is running, or messages wait for it:** the message waits
-  on that device, for that device's next turn.
-- **The chat is idle:** the device the message was sent from runs it, or
-  the device that one thinks on (see Who answers).
-- **The running device can't be reached within 10 seconds:** the sender
-  takes the chat on.
-- **The device is an iPhone whose xenon iOS paused:** its Bluetooth keyboard
+  on the holder, for its next turn.
+- **The chat is idle:** the holder hands the chat to the device the message
+  was sent from, or the device that one thinks on (see Who answers).
+- **The holder can't be reached, and the link to it is down:** the sender
+  takes the chat over. When the holder can't be reached but its link is up,
+  it is only slow, and `send` fails with `chat.couldnt_reach`.
+- **The holder is an iPhone whose xenon iOS paused:** its Bluetooth keyboard
   wakes it first (`Config.Wake`, see control's README).
 
+A chat no device has held yet counts as held by the device that wrote its
+first event, which every copy agrees on, so only one device takes its lease
+on. A device handed a chat holds it while it catches up with the other's
+copy, queueing what comes meanwhile; should it fail to catch up, it hands
+the chat back with the messages waiting for it, and doesn't take the chat on
+again until it has caught up. Before each turn starts, a device catches its
+copy up with each peer it is linked to, and runs the turn only if the lease
+is still its own.
+
+Each change of holder counts up the lease's epoch. A device that hears of a
+newer lease naming another device stops the turn it runs of that chat (its
+open tool calls are answered as interrupted), and hands the chat's messages
+still waiting on it to the new holder. No timer decides anything: an iPhone
+frozen mid-turn learns it lost the chat only once its link opens again.
+
 A device that joins catches up with the others before it answers anything,
-so a message still queued on it that another device answered meanwhile isn't
-answered twice.
+and drops from its queue every message another device's turn answered, so
+no message is answered twice while the devices can reach each other.
+
+**During a network cut** two devices may each take a chat over and both
+answer it, even the same message. Once they meet, the chat holds both turns,
+in the order they started, and nothing is lost or split; but tools may have
+acted twice. Only a server could prevent it, and the chats have none.
 
 The apps reach this through `bind`. Each call is `Call(name, args)`: it
 takes JSON and answers JSON, or an error. Events come to `Host.Event(topic,
@@ -45,10 +68,10 @@ comes with the apps' design PR.
 | `model` | `Who` | `{}`; see Who answers |
 | `sources` | `{}` | `[Source]`: the model this device answers with, if any, for the Model page |
 
-`message` is the message's ID. An app that makes its own, e.g. a UUID, and
-sends again with the same one after an error, doesn't get it answered
-twice, even for a new chat: a new chat is named after its first message.
-Without one, Go makes one.
+`message` is the message's ID. The apps make one, a UUID, for each chat's
+draft, and a new one whenever its text changes: sending the same text to
+the same chat again after a failed send then never gets it answered twice,
+and an edited message is answered as written. Without one, Go makes one.
 
 `send` can take up to a minute while it reaches the device that runs the
 chat, so call it off the UI thread. Two of its errors need more than
@@ -131,12 +154,36 @@ Word     {"word", "args"?}
   comes after its turn ended.
 - **Turn events can skip.** Another device's quick turn may arrive as `done`
   with no `running` before it.
-- **`whole:true` comes after a fork.** Two devices that wrote a chat while
-  out of reach of each other settle it the same way. The chat keeps the way
-  that came first. The other way becomes a new chat titled `"<title>
-  (<device>)"`, or `"<title> (copy)"` when the device isn't known, which
-  arrives in `chats`.
+- **`whole:true` comes when a turn from another device sorts in before
+  what was shown,** as when two devices answered a chat while a network cut
+  kept them apart. A chat never splits or loses an entry: see Keeping the
+  copies alike.
 - **`queue` lists each message once**, on whichever device it waits.
+
+## Keeping the copies alike
+
+A chat is the set of events every device wrote to it, each with an ID made
+once, by ADK or from what it answers. Copies merge by union, so two copies
+that each gained events while apart both end up with all of them, and none
+is ever rewritten or deleted but with the whole chat.
+
+- **Order.** Entries come turn by turn: each turn's together, in the order
+  they were written, and the turns by when each started. It hangs on the
+  events alone, so every device shows the same order.
+- **What a copy holds** is told as, for each device that wrote to the
+  chat, the time of its latest event, how many there are, and a digest of
+  their IDs. A device that lacks some asks for that device's events after
+  its own latest, or for all of them when the digests still differ: a copy
+  that lost events, as to a damaged database, gets them back from a peer,
+  and two copies with as many events but not the same ones both end with
+  all of them.
+- **Pictures** that tools returned are kept by their hash, and a device that
+  copies in a chat fetches the newest ones it may still show.
+- **A device on an older xenon** syncs chats the old way, so its copies are
+  left alone and a message it forwards is refused with `chat.update_xenon`;
+  sending to a chat it runs fails with `chat.peer_outdated`.
+- **A chat deleted** on any device stays deleted everywhere, and a turn of
+  it running elsewhere stops. **A title** is the one given last.
 
 ## Turn states
 
@@ -146,7 +193,7 @@ Word     {"word", "args"?}
 |---|---|
 | `running` | The turn is answering. |
 | `done` | It answered. |
-| `stopped` | Someone stopped it, or its device lost it while away. What it stored stays, and the reply it was writing, if any, comes first as an entry with `"stopped":true` (with `error` set if that couldn't be kept); when the chat's last entry is that one, it already says the turn stopped. |
+| `stopped` | Someone stopped it, its device lost it while away, or the app closed while it ran a tool: such a turn isn't run again by itself, and the model learns the tool was interrupted with the next message. What it stored stays, and the reply it was writing, if any, comes first as an entry with `"stopped":true` (with `error` set if that couldn't be kept); when the chat's last entry is that one, it already says the turn stopped. |
 | `failed` | It ended with `error`. When the model refused or failed, its messages stay in the history, and the next message's turn answers them too. When there was no model, they stay in the queue. |
 | `away` | The device running it went off the network. When it comes back, the next state is how that turn is, or `stopped` if the device lost it. Meanwhile another device may take the chat on. |
 
@@ -185,8 +232,8 @@ While this device thinks on another:
   which runs it from then on. Its turns still use this device's tools
   through `use_device`.
 - A chat another device runs still goes to the device that runs it.
-- When the device it must go to can't be reached within 10 seconds, `send`
-  fails with `chat.offline`, and no other model answers instead.
+- When the device it must go to can't be reached and its link is down,
+  `send` fails with `chat.offline`, and no other model answers instead.
   Offer to wait for it, to think on another device, or to choose who
   answers.
 - Thinking on doesn't chain: the device thought on answers with its own

@@ -25,6 +25,7 @@ type parrot struct {
 	reply    chan struct{} // lets the running turn reply
 	fail     chan error    // or has it fail
 	replied  chan struct{} // rung once it has
+	stopped  chan error    // if set, a stopped turn stores what it wrote, as thinking does, and sends how that went
 	answered atomic.Int32  // the turns it answered
 }
 
@@ -61,6 +62,9 @@ func (p *parrot) Answer(ctx context.Context, chat string, messages []thinking.Me
 		case err := <-p.fail:
 			return err
 		case <-ctx.Done():
+			if p.stopped != nil {
+				p.stopped <- storeIn(context.WithoutCancel(ctx), p.chats.Service(), chat, replied(time.Now(), genai.NewPartFromText("o")))
+			}
 			return context.Cause(ctx)
 		}
 	}
@@ -205,5 +209,28 @@ func TestUnqueueingWhatNoLongerWaits(t *testing.T) {
 	}
 	if !slices.Contains((*told)[before:], "queue") {
 		t.Errorf("after taking it back, the app was told %q", (*told)[before:])
+	}
+}
+
+// Deleting a chat while its turn runs waits for the turn to end, so what the
+// turn stores as it stops lands before the chat goes, not in a chat that is
+// gone.
+func TestDeleteWaitsForTheTurn(t *testing.T) {
+	c, p := answering(t)
+	p.stopped = make(chan error, 1)
+	ctx := t.Context()
+	sent, err := c.Send(ctx, "", "hi", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.turnStarts(t)
+	if err := c.Delete(ctx, sent.Chat); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-p.stopped; err != nil {
+		t.Errorf("the stopped turn couldn't store: %v", err)
+	}
+	if chats, _ := c.List(ctx); len(chats) > 0 {
+		t.Errorf("after the delete, the chats are %+v", chats)
 	}
 }

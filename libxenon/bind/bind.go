@@ -250,7 +250,7 @@ func (x *Xenon) agentConfig(m thinking.Model) (thinking.Config, error) {
 		return thinking.Config{}, err
 	}
 	c := x.thinking
-	c.Chats, c.Zone, c.Model, c.Accounts, c.Endpoints = x.chats.Service(), zone, m, x.thinkingAccounts(), x.endpointsByProvider()
+	c.Chats, c.Pictures, c.Zone, c.Model, c.Accounts, c.Endpoints = x.chats.Service(), x.chats.Pictures(), zone, m, x.thinkingAccounts(), x.endpointsByProvider()
 	c.Tools = ownTools{x}
 	c.Guard = x.plugins.Guard
 	c.EssentialTools = tools.Names(tools.Essential)
