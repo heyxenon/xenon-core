@@ -40,7 +40,7 @@ func (a *Account) fresh() (*oauth2.Token, error) {
 	renewed, err := a.Provider.SignIn.oauth(a.kept.ClientID, "").TokenSource(ctx, expired).Token()
 	var refused *oauth2.RetrieveError
 	if errors.As(err, &refused) && refused.ErrorCode == "invalid_grant" {
-		a.forget()
+		_ = a.forget()
 		a.problem = a.said("signed_out")
 		return nil, a.problem
 	}

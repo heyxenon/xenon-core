@@ -182,7 +182,7 @@ func startServer(t *testing.T, control *testcontrol.Server, api *fakeHeadscale, 
 	waiting, members := http.NewServeMux(), http.NewServeMux()
 	s.waitingRoutes(waiting)
 	s.memberRoutes(members)
-	go http.Serve(listener, members)
+	go func() { _ = http.Serve(listener, members) }()
 	outside := httptest.NewServer(waiting)
 	t.Cleanup(outside.Close)
 	return outside.URL, "http://xenon-join" + memberPort
@@ -286,13 +286,13 @@ func (f *fakeHeadscale) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/node":
 		user := r.URL.Query().Get("user")
 		mine := slices.DeleteFunc(slices.Clone(f.nodes), func(n fakeNode) bool { return n.user != user })
-		json.NewEncoder(w).Encode(map[string][]fakeNode{"nodes": mine})
+		_ = json.NewEncoder(w).Encode(map[string][]fakeNode{"nodes": mine})
 	case r.Method == http.MethodDelete && deleting && slices.ContainsFunc(f.nodes, func(n fakeNode) bool { return n.ID == id }):
 		f.deleted = append(f.deleted, id)
-		w.Write([]byte(`{}`))
+		_, _ = w.Write([]byte(`{}`))
 	case r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/register":
 		var asked struct{ User, AuthID string }
-		json.NewDecoder(r.Body).Decode(&asked)
+		_ = json.NewDecoder(r.Body).Decode(&asked)
 		f.user = asked.User
 		if f.control != nil {
 			f.control.CompleteAuth("/auth/" + asked.AuthID)

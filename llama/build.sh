@@ -72,6 +72,7 @@ android)
 	' sh "$server $every_cpu" "${JOBS:-2}" "$LLAMA"
 	;;
 macos-arm64)
+	# shellcheck disable=SC2086 # $server is a list of cmake options
 	cmake -S "$tmp/src" -B "$tmp/build" $server -DCMAKE_INSTALL_RPATH=@loader_path \
 		-DGGML_NATIVE=OFF -DGGML_METAL_EMBED_LIBRARY=ON -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3 > /dev/null
 	nice -n 19 cmake --build "$tmp/build" --target llama-server -j "${JOBS:-2}" > /dev/null
@@ -127,6 +128,7 @@ ios)
 	frameworks=
 	for sdk in iphoneos iphonesimulator; do
 		build=$tmp/$sdk
+		# shellcheck disable=SC2086 # $server is a list of cmake options
 		cmake -S "$tmp/src" -B "$build" $server -DBUILD_SHARED_LIBS=OFF -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_MACOSX_BUNDLE=OFF \
 			-DCMAKE_OSX_SYSROOT=$sdk -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=$IOS_MIN \
 			-DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_METAL_EMBED_LIBRARY=ON > /dev/null
@@ -152,13 +154,14 @@ ios)
 		<key>CFBundleSupportedPlatforms</key><array><string>$platform</string></array>
 		</dict></plist>
 		EOF
-		xcrun libtool -static -o "$build/all.a" $(find "$build" -name "*.a") 2> /dev/null
-		xcrun -sdk $sdk clang++ -dynamiclib -arch arm64 -target arm64-apple-ios$IOS_MIN$([ $sdk = iphonesimulator ] && echo -simulator) \
+		find "$build" -name "*.a" -exec xcrun libtool -static -o "$build/all.a" {} + 2> /dev/null
+		xcrun -sdk $sdk clang++ -dynamiclib -arch arm64 -target "arm64-apple-ios$IOS_MIN$([ "$sdk" = iphonesimulator ] && echo -simulator)" \
 			-Wl,-force_load,"$build/all.a" -framework Foundation -framework Metal -framework Accelerate \
 			-install_name @rpath/llama.framework/llama -o "$fw/llama"
 		xcrun strip -x "$fw/llama"
 		frameworks="$frameworks -framework $fw"
 	done
+	# shellcheck disable=SC2086 # $frameworks is a list of arguments
 	xcrun xcodebuild -create-xcframework $frameworks -output "$tmp/llama-$LLAMA/llama.xcframework" > /dev/null
 	;;
 *) echo "$usage" >&2; exit 2 ;;

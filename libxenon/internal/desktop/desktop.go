@@ -21,6 +21,7 @@ func (Host) OpenURL(url string) error {
 	if err := open.Start(); err != nil {
 		return err
 	}
-	go open.Wait() // reaps it once the browser has the page
+	// reaps it once the browser has the page
+	go func() { _ = open.Wait() }()
 	return nil
 }

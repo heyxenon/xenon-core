@@ -220,7 +220,7 @@ func keepAlive(ctx context.Context, c *websocket.Conn) {
 		err := c.Ping(pinging)
 		cancel()
 		if err != nil {
-			c.CloseNow()
+			_ = c.CloseNow()
 			return
 		}
 	}

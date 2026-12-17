@@ -55,7 +55,7 @@ func standIn(dir string, args []string) {
 	case flag("--device") != "none" && flag("--tts-voice") == "": // llama-server's own pick, the GPU
 		os.Exit(1)
 	}
-	os.WriteFile(filepath.Join(dir, "pid"), []byte(strconv.Itoa(os.Getpid())), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "pid"), []byte(strconv.Itoa(os.Getpid())), 0o600)
 	called := func(what string) {
 		calls, _ := os.OpenFile(filepath.Join(dir, "calls"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 		fmt.Fprintln(calls, what)
@@ -64,35 +64,35 @@ func standIn(dir string, args []string) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /slots/0", func(w http.ResponseWriter, r *http.Request) {
 		var file struct{ Filename string }
-		json.NewDecoder(r.Body).Decode(&file)
+		_ = json.NewDecoder(r.Body).Decode(&file)
 		path, action := filepath.Join(flag("--slot-save-path"), file.Filename), r.URL.Query().Get("action")
 		called(action)
 		if saved, _ := os.ReadFile(path); action == "restore" && string(saved) != "prompt" {
 			http.Error(w, "Unable to restore slot", http.StatusBadRequest)
 		} else if action == "save" {
-			os.WriteFile(path, []byte("prompt"), 0o600)
+			_ = os.WriteFile(path, []byte("prompt"), 0o600)
 		}
 	})
 	mux.HandleFunc("GET /health", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("POST /tts", func(w http.ResponseWriter, _ *http.Request) {
-		w.Write(make([]byte, 4*voice.SpeechRate/10))
+		_, _ = w.Write(make([]byte, 4*voice.SpeechRate/10))
 	})
 	mux.HandleFunc("GET /props", func(w http.ResponseWriter, _ *http.Request) {
-		io.WriteString(w, `{"default_generation_settings":{"n_ctx":4096}}`)
+		_, _ = io.WriteString(w, `{"default_generation_settings":{"n_ctx":4096}}`)
 	})
 	mux.HandleFunc("POST /v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		called("chat")
 		body, _ := io.ReadAll(r.Body)
 		w.Header().Set("Content-Type", "text/event-stream")
 		if strings.Contains(string(body), "Die?") {
-			io.WriteString(w, `data: {"id":"1","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"h"}}]}`+"\n\n")
+			_, _ = io.WriteString(w, `data: {"id":"1","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"h"}}]}`+"\n\n")
 			w.(http.Flusher).Flush()
 			os.Exit(1)
 		}
-		io.WriteString(w, `data: {"id":"1","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"hi"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"1","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"hi"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
 	})
 	if ln, err := net.Listen("unix", flag("--host")); err == nil {
-		http.Serve(ln, mux)
+		_ = http.Serve(ln, mux)
 	}
 }
 
@@ -124,11 +124,11 @@ func (a *modelApp) Event(topic, body string) {
 	switch topic {
 	case "status":
 		var w words.Word
-		json.Unmarshal([]byte(body), &w)
+		_ = json.Unmarshal([]byte(body), &w)
 		a.status <- w.Key
 	case "turn":
 		var t turnEnd
-		json.Unmarshal([]byte(body), &t)
+		_ = json.Unmarshal([]byte(body), &t)
 		if t.State != "running" {
 			a.turns <- t
 		}
@@ -146,11 +146,11 @@ func (a *modelApp) Event(topic, body string) {
 		}
 	case "speak":
 		var said struct{ Text string }
-		json.Unmarshal([]byte(body), &said)
+		_ = json.Unmarshal([]byte(body), &said)
 		a.spoke <- said.Text
 	case "step":
 		var s struct{ Parts []*genai.Part }
-		json.Unmarshal([]byte(body), &s)
+		_ = json.Unmarshal([]byte(body), &s)
 		for _, p := range s.Parts {
 			a.reply <- p.Text
 		}
@@ -174,15 +174,15 @@ func onThisDevice(t *testing.T) (*Xenon, *modelApp, string) {
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	os.WriteFile(filepath.Join(folder, name), program, 0o700)
+	_ = os.WriteFile(filepath.Join(folder, name), program, 0o700)
 	t.Setenv("XENON_STAND_IN", dir)
 	for _, quant := range []string{"Q4_0", "Q8_0"} {
 		downloaded := filepath.Join(dir, "localmodels", "stand-in", quant)
-		os.MkdirAll(downloaded, 0o700)
-		os.WriteFile(filepath.Join(downloaded, "stand-in-"+quant+".gguf"), nil, 0o600)
+		_ = os.MkdirAll(downloaded, 0o700)
+		_ = os.WriteFile(filepath.Join(downloaded, "stand-in-"+quant+".gguf"), nil, 0o600)
 	}
 	// A crashed xenon's llama-server left its socket behind.
-	os.WriteFile(filepath.Join(dir, "llama.sock"), nil, 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "llama.sock"), nil, 0o600)
 	d := device{Dir: dir, Zone: "UTC", Libs: folder, Model: whoAnswers{Model: thinking.Model{Provider: local.Provider, Name: "stand-in:Q4_0"}}}
 	settings, _ := json.Marshal(d)
 	app := &modelApp{status: make(chan string, 100), turns: make(chan turnEnd, 10), reply: make(chan string, 100), spoke: make(chan string, 100), speech: make(chan int, 100), hearing: make(chan string, 100), heard: make(chan time.Time, 100)}
@@ -297,7 +297,7 @@ func TestLocalModelLifecycle(t *testing.T) {
 	calls(t, dir, "chat")
 
 	p, _ := os.FindProcess(pid(t, dir))
-	p.Kill()
+	_ = p.Kill()
 	// Windows kills no program for memory, and a kill there ends with an
 	// exit code, as a crash does.
 	killed := "model.closed_for_memory"
@@ -314,7 +314,7 @@ func TestLocalModelLifecycle(t *testing.T) {
 	becomes(t, app, "model.stopped")
 	refused(t, x, "model.stopped")
 
-	os.WriteFile(filepath.Join(dir, "localmodels", "stand-in", "Q4_0", "prompt.slot"), []byte("another llama.cpp's"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "localmodels", "stand-in", "Q4_0", "prompt.slot"), []byte("another llama.cpp's"), 0o600)
 	call(t, x, "start_model", "{}")
 	refused(t, x, "model.starting")
 	becomes(t, app, "")

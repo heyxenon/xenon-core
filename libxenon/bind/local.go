@@ -118,7 +118,7 @@ func (x *Xenon) load(ctx context.Context, m thinking.Model) {
 	x.tellLocal(x.chosen(), agent, nil)
 	go x.watch(server)
 	go func() {
-		agent.Warm(ctx)
+		_ = agent.Warm(ctx)
 		server.Save(ctx)
 	}()
 }

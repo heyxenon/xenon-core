@@ -17,13 +17,13 @@ func TestEndpointModels(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/v1/models" && r.Header.Get("Authorization") == "Bearer good":
-			w.Write([]byte(`{"data":[{"id":"qwen"},{"id":"llama"}]}`))
+			_, _ = w.Write([]byte(`{"data":[{"id":"qwen"},{"id":"llama"}]}`))
 		case r.URL.Path == "/v1/models":
 			w.WriteHeader(http.StatusUnauthorized)
 		case r.URL.Path == "/anthropic/v1/models" && r.Header.Get("x-api-key") == "good":
-			w.Write([]byte(`{"data":[{"id":"claude-x"}]}`))
+			_, _ = w.Write([]byte(`{"data":[{"id":"claude-x"}]}`))
 		case r.URL.Path == "/html/models":
-			w.Write([]byte(`<html>`))
+			_, _ = w.Write([]byte(`<html>`))
 		case r.URL.Path == "/other/models":
 			w.WriteHeader(http.StatusMethodNotAllowed)
 		case r.URL.Path == "/moved/models":
@@ -65,7 +65,7 @@ func TestEndpointModels(t *testing.T) {
 func TestEndpointAnswers(t *testing.T) {
 	var asked struct{ Model string }
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewDecoder(r.Body).Decode(&asked)
+		_ = json.NewDecoder(r.Body).Decode(&asked)
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, chunk := range []string{
 			`{"id":"1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":"Hello from "}}]}`,

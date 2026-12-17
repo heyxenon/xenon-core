@@ -13,7 +13,7 @@ tags=ts_omit_peerapiserver
 case "$1" in
 android)
 	mkdir -p ../../android/app/libs
-	gomobile bind -target=${ANDROID_TARGET:-android} -androidapi 25 -tags=$tags -ldflags="$ldflags -checklinkname=0" -o ../../android/app/libs/xenon.aar ./bind
+	gomobile bind -target="${ANDROID_TARGET:-android}" -androidapi 25 -tags=$tags -ldflags="$ldflags -checklinkname=0" -o ../../android/app/libs/xenon.aar ./bind
 	;;
 apple)
 	gomobile bind -target=ios,iossimulator,macos -tags=$tags -ldflags="$ldflags" -o ../../apple/Vendor/Xenon.xcframework ./bind

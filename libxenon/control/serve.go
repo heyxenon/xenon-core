@@ -41,7 +41,7 @@ func (b *Buddy) serveUnlink(w http.ResponseWriter, r *http.Request) {
 	}
 	defer b.mu.Unlock()
 	if target := r.PathValue("target"); b.node.StateOf(b.node.Name).LinkedTo == target {
-		b.finish(target)
+		_ = b.finish(target)
 	}
 }
 
@@ -85,7 +85,7 @@ func (b *Buddy) serve(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }()
 
 	// Reading and pressing are apart, so a long paste being typed doesn't
 	// stop the reads that answer the controller's pings.

@@ -29,14 +29,14 @@ func TestSayStreamsWholeSamples(t *testing.T) {
 			Format string `json:"response_format"`
 			Stream bool
 		}
-		json.NewDecoder(r.Body).Decode(&asked)
+		_ = json.NewDecoder(r.Body).Decode(&asked)
 		if r.URL.Path != "/tts" || !asked.Stream || asked.Format != "pcm" {
 			http.Error(w, "not a streamed pcm /tts", http.StatusBadRequest)
 			return
 		}
 		w.Header().Set("Content-Type", "audio/pcm;rate=24000;encoding=float;bits=32")
 		for _, n := range []int{7, 13, 4, 1, 3} { // 28 bytes: 7 samples
-			w.Write(make([]byte, n))
+			_, _ = w.Write(make([]byte, n))
 			w.(http.Flusher).Flush()
 		}
 		if asked.Input == "and on" {

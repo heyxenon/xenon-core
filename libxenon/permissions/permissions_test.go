@@ -80,7 +80,7 @@ func TestNotNowHoldsThenAsksAgain(t *testing.T) {
 	done := make(chan error)
 	go func() { done <- a.Need(t.Context(), []string{"the screen"}) }()
 	card := <-fake.cards
-	a.Answer(card.ID, false)
+	_ = a.Answer(card.ID, false)
 	if err := <-done; err == nil || !strings.Contains(err.Error(), "Not now") {
 		t.Fatalf("got %v", err)
 	}
@@ -106,12 +106,12 @@ func TestChangedHearsWhatsLacking(t *testing.T) {
 	a, fake := newAsking(map[string]bool{"your calendar": true, "the screen": false})
 	var heard [][]string
 	a.app.Changed = func(lacking []string) { heard = append(heard, lacking) }
-	a.Need(t.Context(), []string{"your calendar"})
+	_ = a.Need(t.Context(), []string{"your calendar"})
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
 	defer cancel()
-	a.Need(ctx, []string{"the screen"})
+	_ = a.Need(ctx, []string{"the screen"})
 	fake.allow("the screen")
-	a.Need(t.Context(), []string{"the screen"})
+	_ = a.Need(t.Context(), []string{"the screen"})
 	if len(heard) != 2 || len(heard[0]) != 1 || heard[0][0] != "the screen" || len(heard[1]) != 0 {
 		t.Fatalf("heard %q", heard)
 	}
@@ -135,7 +135,7 @@ func TestRefusalCarriesTheHint(t *testing.T) {
 // A tool waiting for another's card gives up when its own call ends.
 func TestCancelledWhileAnotherAsks(t *testing.T) {
 	a, fake := newAsking(map[string]bool{"the screen": false})
-	go a.Need(t.Context(), []string{"the screen"})
+	go func() { _ = a.Need(t.Context(), []string{"the screen"}) }()
 	<-fake.cards
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()

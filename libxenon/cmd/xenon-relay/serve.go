@@ -91,7 +91,7 @@ func (s *server) serveOpen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"id": id, "remote": conn.RemoteAddr().String()})
+	_ = json.NewEncoder(w).Encode(map[string]string{"id": id, "remote": conn.RemoteAddr().String()})
 }
 
 // add keeps st under a new ID, unless its owner or everyone has as many
@@ -159,7 +159,7 @@ func (s *server) servePoll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Write(polled)
+	_, _ = w.Write(polled)
 }
 
 // pollWait is how long a poll may wait, from ?wait= seconds.

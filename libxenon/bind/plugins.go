@@ -23,7 +23,7 @@ func (x *Xenon) tellPlugins(topic string, v any) {
 		return
 	}
 	if node, err := x.node(); err == nil {
-		node.SendAll(pluginsKind, struct{}{})
+		_ = node.SendAll(pluginsKind, struct{}{})
 	}
 }
 
@@ -177,7 +177,7 @@ func (x *Xenon) pausePlugins(pause plugins.Pause) error {
 func (x *Xenon) followPause(peers []network.Peer) {
 	for _, peer := range peers {
 		if at := peer.State.PluginsPausedAt; at.After(x.plugins.Paused().At) {
-			x.pausePlugins(plugins.Pause{On: peer.State.PluginsPaused, At: at})
+			_ = x.pausePlugins(plugins.Pause{On: peer.State.PluginsPaused, At: at})
 		}
 	}
 }
@@ -197,5 +197,5 @@ func (x *Xenon) heardPresence(device string, came bool) {
 	if came {
 		state = "came"
 	}
-	x.plugins.Heard(x.ctx, plugins.Event{"kind": "presence", "state": state, "name": device})
+	_ = x.plugins.Heard(x.ctx, plugins.Event{"kind": "presence", "state": state, "name": device})
 }

@@ -109,7 +109,7 @@ func keptOn(file, llama string) []string {
 // keep keeps chip in file as the one the model loaded on with llama.
 func keep(file, llama string, chip []string) {
 	if b, err := json.Marshal(chipKept{llama, chip}); err == nil && llama != "" {
-		os.WriteFile(file, b, 0o600)
+		_ = os.WriteFile(file, b, 0o600)
 	}
 }
 
@@ -286,7 +286,7 @@ func (s *Server) restore(ctx context.Context) {
 // it is written in full, so a save cut short by a stop is never read back.
 func (s *Server) Save(ctx context.Context) {
 	if code, err := s.slot(ctx, "save", savedPrompt+".part"); err == nil && code == http.StatusOK {
-		os.Rename(s.saved+".part", s.saved)
+		_ = os.Rename(s.saved+".part", s.saved)
 	}
 }
 

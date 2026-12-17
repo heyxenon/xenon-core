@@ -157,7 +157,7 @@ func (m *member) Event(topic, body string) {
 	m.told.Store(topic, body)
 	if topic == "link" {
 		var shown struct{ Link string }
-		json.Unmarshal([]byte(body), &shown)
+		_ = json.Unmarshal([]byte(body), &shown)
 		m.control.CompleteAuth(shown.Link)
 	}
 	m.app.Event(topic, body)

@@ -87,10 +87,10 @@ func openWake(dir string, c WakeConfig, lowEnd bool) (_ *wake, err error) {
 	if err != nil {
 		return nil, err
 	}
-	defer opts.Destroy()
-	opts.SetIntraOpNumThreads(c.Threads)
-	opts.SetInterOpNumThreads(c.Threads)
-	opts.AddSessionConfigEntry("session.intra_op.allow_spinning", "0") // it runs every 20 ms: waiting threads sleep
+	defer func() { _ = opts.Destroy() }()
+	_ = opts.SetIntraOpNumThreads(c.Threads)
+	_ = opts.SetInterOpNumThreads(c.Threads)
+	_ = opts.AddSessionConfigEntry("session.intra_op.allow_spinning", "0") // it runs every 20 ms: waiting threads sleep
 	tensor := func(dims ...int64) *ort.Tensor[float32] {
 		t, e := ort.NewEmptyTensor[float32](ort.NewShape(dims...))
 		if err == nil {
@@ -214,12 +214,12 @@ func (w *wake) reset() {
 func (w *wake) close() {
 	for _, s := range []*ort.AdvancedSession{w.front, w.detector, w.checker} {
 		if s != nil {
-			s.Destroy()
+			_ = s.Destroy()
 		}
 	}
 	for _, t := range append([]*ort.Tensor[float32]{w.audio, w.aBuf, w.newABuf, w.frames, w.logit, w.checked, w.mel}, append(w.states, w.newStates...)...) {
 		if t != nil {
-			t.Destroy()
+			_ = t.Destroy()
 		}
 	}
 }

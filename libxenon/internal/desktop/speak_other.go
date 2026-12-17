@@ -17,5 +17,5 @@ func sayCommand(text string) *exec.Cmd {
 // spd-say ends. It cancels other apps' speech too, so it is only called
 // while xenon speaks.
 func stopSaying() {
-	exec.Command(speechProgram, "--cancel").Run()
+	_ = exec.Command(speechProgram, "--cancel").Run()
 }

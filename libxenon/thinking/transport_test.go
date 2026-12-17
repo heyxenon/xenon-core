@@ -13,7 +13,7 @@ import (
 func TestStalledReply(t *testing.T) {
 	silent := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("data: hello\n\n"))
+		_, _ = w.Write([]byte("data: hello\n\n"))
 		w.(http.Flusher).Flush()
 		select {
 		case <-silent:

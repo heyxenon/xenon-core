@@ -146,7 +146,7 @@ func appFolder(settings json.RawMessage) string {
 	var network struct {
 		Dir string `json:"dir"`
 	}
-	json.Unmarshal(settings, &network)
+	_ = json.Unmarshal(settings, &network)
 	return filepath.Dir(network.Dir)
 }
 
@@ -247,5 +247,5 @@ func (a *app) send(message any) {
 	defer a.mu.Unlock()
 	// If the app has gone, the broken pipe ends this process, as it does
 	// any Go program whose stdout breaks.
-	a.out.Encode(message)
+	_ = a.out.Encode(message)
 }

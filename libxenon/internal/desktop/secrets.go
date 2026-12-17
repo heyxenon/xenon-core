@@ -125,8 +125,8 @@ func hasSecretService() bool {
 		return false
 	}
 	var running, startable []string
-	bus.BusObject().Call("org.freedesktop.DBus.ListNames", 0).Store(&running)
-	bus.BusObject().Call("org.freedesktop.DBus.ListActivatableNames", 0).Store(&startable)
+	_ = bus.BusObject().Call("org.freedesktop.DBus.ListNames", 0).Store(&running)
+	_ = bus.BusObject().Call("org.freedesktop.DBus.ListActivatableNames", 0).Store(&startable)
 	return slices.Contains(running, secretService) || slices.Contains(startable, secretService)
 }
 

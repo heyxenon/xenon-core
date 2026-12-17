@@ -32,7 +32,7 @@ func serveCallback(listener net.Listener, path string) (*callback, *http.Server)
 	routes := http.NewServeMux()
 	routes.Handle("GET "+path, back)
 	server := &http.Server{Handler: routes}
-	go server.Serve(listener)
+	go func() { _ = server.Serve(listener) }()
 	return back, server
 }
 
@@ -55,7 +55,7 @@ func (c *callback) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	backPage.Execute(w, shown)
+	_ = backPage.Execute(w, shown)
 }
 
 // end lets the page say whether the sign-in went through.
@@ -68,5 +68,5 @@ func (c *callback) end(ok bool) {
 func stop(server *http.Server) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	server.Shutdown(ctx)
+	_ = server.Shutdown(ctx)
 }

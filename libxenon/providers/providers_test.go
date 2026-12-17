@@ -46,18 +46,18 @@ func newIssuer(t *testing.T) *issuer {
 func (i *issuer) token(w http.ResponseWriter, r *http.Request) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	r.ParseForm()
+	_ = r.ParseForm()
 	w.Header().Set("Content-Type", "application/json")
 	if r.Form.Get("grant_type") == "refresh_token" {
 		if i.refuse || r.Form.Get("refresh_token") != fmt.Sprintf("refresh-%d", i.renewals) {
 			w.WriteHeader(http.StatusBadRequest)
-			json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant"})
 			return
 		}
 		i.renewals++
 	}
 	claims, _ := json.Marshal(map[string]string{"email": "a@b.c"})
-	json.NewEncoder(w).Encode(map[string]any{
+	_ = json.NewEncoder(w).Encode(map[string]any{
 		"access_token":  fmt.Sprintf("access-%d", i.renewals),
 		"refresh_token": fmt.Sprintf("refresh-%d", i.renewals),
 		"token_type":    "Bearer",
@@ -93,7 +93,7 @@ type app struct {
 }
 
 func (a *app) OpenURL(page string) error {
-	go http.Get(page)
+	go func() { _, _ = http.Get(page) }()
 	return nil
 }
 

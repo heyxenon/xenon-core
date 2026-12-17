@@ -30,7 +30,7 @@ func fakeProvider(t *testing.T) providers.Config {
 	routes.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
 		claims, _ := json.Marshal(map[string]string{"email": "a@b.c"})
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"access_token":  "plan-token",
 			"refresh_token": "refresh",
 			"token_type":    "Bearer",
@@ -66,7 +66,7 @@ func fakeProvider(t *testing.T) providers.Config {
 type browser struct{ bindtest.Host }
 
 func (b *browser) OpenURL(page string) error {
-	go http.Get(page)
+	go func() { _, _ = http.Get(page) }()
 	return nil
 }
 

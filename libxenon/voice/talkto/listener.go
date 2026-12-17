@@ -75,11 +75,11 @@ func (g *Guest) Tell(topic string, v any) {
 		g.hushes, g.heard = g.hushes+1, 0
 		g.mu.Unlock()
 	}
-	g.link.Send(g.Device, kindEvent, event{topic, body})
+	_ = g.link.Send(g.Device, kindEvent, event{topic, body})
 }
 
 // Speech sends the caller the natural voice's sound to play.
-func (g *Guest) Speech(pcm []byte) { g.link.Send(g.Device, kindSpeech, pcm) }
+func (g *Guest) Speech(pcm []byte) { _ = g.link.Send(g.Device, kindSpeech, pcm) }
 
 // Played is how much of what xenon said since the last hush the caller has
 // played, as it last told.
@@ -156,7 +156,7 @@ func (l *Listener) beat(g *Guest, done <-chan struct{}) {
 		case <-done:
 			return
 		case <-tick.C:
-			l.Link.Send(g.Device, kindBeat, struct{}{})
+			_ = l.Link.Send(g.Device, kindBeat, struct{}{})
 		}
 	}
 }

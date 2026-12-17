@@ -65,7 +65,7 @@ func (s *server) serveCode(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Too many codes waiting. Try again later.", http.StatusServiceUnavailable)
 		return
 	}
-	json.NewEncoder(w).Encode(network.Code{Code: code, Minutes: int(codeLife / time.Minute)})
+	_ = json.NewEncoder(w).Encode(network.Code{Code: code, Minutes: int(codeLife / time.Minute)})
 }
 
 // serveAdd adds the device waiting with the code typed to the caller's

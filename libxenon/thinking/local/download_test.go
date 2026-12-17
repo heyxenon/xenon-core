@@ -17,7 +17,7 @@ import (
 // file that came down otherwise is damaged.
 func TestGet(t *testing.T) {
 	served := []byte("a model's weights")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write(served) }))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(served) }))
 	defer server.Close()
 	sum := sha256.Sum256(served)
 	path := filepath.Join(t.TempDir(), "in", "model.gguf")
@@ -47,7 +47,7 @@ func TestGet(t *testing.T) {
 func TestGetCutShort(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Length", "100")
-		w.Write([]byte("half"))
+		_, _ = w.Write([]byte("half"))
 	}))
 	defer server.Close()
 	path := filepath.Join(t.TempDir(), "model.gguf")

@@ -153,6 +153,6 @@ func emailOf(token *oauth2.Token) string {
 		return ""
 	}
 	var claims struct{ Email string }
-	json.Unmarshal(payload, &claims)
+	_ = json.Unmarshal(payload, &claims)
 	return claims.Email
 }

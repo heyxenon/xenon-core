@@ -58,7 +58,7 @@ func (p *Plugins) record(name string, r Ran) {
 	runs, _ := p.readRuns(name)
 	runs = append(runs, r)
 	data, _ := json.Marshal(runs[max(0, len(runs)-keptRuns):])
-	atomicfile.WriteFile(p.runsFile(name), data, 0o644)
+	_ = atomicfile.WriteFile(p.runsFile(name), data, 0o644)
 }
 
 func (p *Plugins) readRuns(name string) ([]Ran, error) {

@@ -71,7 +71,7 @@ func (c *Caller) Send(pcm []float32) {
 	frame := int(c.Config.FrameSeconds * voice.Rate)
 	for len(pcm) > 0 && device != "" {
 		n := min(frame, len(pcm))
-		c.Link.Send(device, kindAudio, sound.Bytes(pcm[:n]))
+		_ = c.Link.Send(device, kindAudio, sound.Bytes(pcm[:n]))
 		pcm = pcm[n:]
 	}
 }
@@ -82,7 +82,7 @@ func (c *Caller) Hush() {
 	device := c.device
 	c.mu.Unlock()
 	if device != "" {
-		c.Link.Send(device, kindHush, struct{}{})
+		_ = c.Link.Send(device, kindHush, struct{}{})
 	}
 }
 
@@ -110,7 +110,7 @@ func (c *Caller) hangUp() (chat string) {
 	c.silence.Stop()
 	close(c.done)
 	c.mu.Unlock()
-	c.Link.Send(device, kindClose, struct{}{})
+	_ = c.Link.Send(device, kindClose, struct{}{})
 	return chat
 }
 
@@ -188,7 +188,7 @@ func (c *Caller) reportPlayed(device string, done <-chan struct{}) {
 		now := played{Heard: c.Played(), Hushes: hushes}
 		if now != last {
 			last = now
-			c.Link.Send(device, kindPlayed, now)
+			_ = c.Link.Send(device, kindPlayed, now)
 		}
 	}
 }

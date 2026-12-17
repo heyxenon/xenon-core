@@ -26,9 +26,9 @@ func (a *app) Event(topic, body string) {
 		return
 	}
 	var call struct{ ID, Name string }
-	json.Unmarshal([]byte(body), &call)
+	_ = json.Unmarshal([]byte(body), &call)
 	a.asked.Store(call.Name, true)
-	go a.x.Call("result", `{"id":"`+call.ID+`",`+a.reply(call.Name)+`}`)
+	go func() { _, _ = a.x.Call("result", `{"id":"`+call.ID+`",`+a.reply(call.Name)+`}`) }()
 }
 
 func TestAppToolRoundTrip(t *testing.T) {
@@ -59,9 +59,9 @@ type slowApp struct {
 
 func (a *slowApp) Event(topic, body string) {
 	var call struct{ ID string }
-	json.Unmarshal([]byte(body), &call)
+	_ = json.Unmarshal([]byte(body), &call)
 	time.Sleep(time.Second)
-	a.x.Call("result", `{"id":"`+call.ID+`","result":{}}`)
+	_, _ = a.x.Call("result", `{"id":"`+call.ID+`","result":{}}`)
 }
 
 // The wait for an app tool ends soon after its context does, even while the
@@ -91,7 +91,7 @@ type busyApp struct {
 
 func (a *busyApp) Event(topic, body string) {
 	var call struct{ ID string }
-	json.Unmarshal([]byte(body), &call)
+	_ = json.Unmarshal([]byte(body), &call)
 	a.heard <- topic + " " + call.ID
 }
 

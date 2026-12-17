@@ -26,10 +26,10 @@ func serve(t *testing.T, build []byte) *server {
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.hits++
 		if r.URL.Path == "/latest.json" {
-			w.Write(s.list)
+			_, _ = w.Write(s.list)
 			return
 		}
-		w.Write(s.build)
+		_, _ = w.Write(s.build)
 	}))
 	t.Cleanup(s.Close)
 	return s
@@ -128,7 +128,7 @@ func TestTheListIsFetchedOnceADayAndNeverUnaskedOnAMeteredNetwork(t *testing.T) 
 	}
 	check(Ask{Now: true})
 	dayAgo := time.Now().Add(-Every)
-	os.Chtimes(filepath.Join(folder, "checked"), dayAgo, dayAgo)
+	_ = os.Chtimes(filepath.Join(folder, "checked"), dayAgo, dayAgo)
 	check(Ask{})
 	if s.hits != 3 {
 		t.Fatalf("fetched %d times, want one each for the day, the click and the next day", s.hits)

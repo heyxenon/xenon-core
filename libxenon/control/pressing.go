@@ -61,9 +61,9 @@ func (b *Buddy) take(controller string) bool {
 // controller.
 func (b *Buddy) letGo(target string) {
 	if target == b.node.Name {
-		b.self(Input{Release: true})
+		_ = b.self(Input{Release: true})
 	} else {
-		b.Press(target, Input{Release: true})
+		_ = b.Press(target, Input{Release: true})
 	}
 	b.node.SetState(func(s *network.State) { s.ControlledBy = "" })
 }

@@ -64,7 +64,7 @@ func heard[T any](ctx context.Context, handle func(ctx context.Context, from str
 // chat, to catch up with.
 func (c *Chats) linked(peer string) {
 	if all, err := c.summaries(context.Background()); err == nil {
-		c.joined().Send(peer, "chats", all)
+		_ = c.joined().Send(peer, "chats", all)
 	}
 }
 
@@ -77,7 +77,7 @@ func (c *Chats) unlinked(peer string) {
 
 // catchUpWith catches up with the copies a peer sent as their link opened.
 func (c *Chats) catchUpWith(ctx context.Context, peer string, theirs []Summary) {
-	c.catchUpAll(ctx, c.joined(), peer, theirs)
+	_ = c.catchUpAll(ctx, c.joined(), peer, theirs)
 	c.caughtUpWith(peer)
 }
 

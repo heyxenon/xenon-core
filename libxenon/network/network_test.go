@@ -30,7 +30,7 @@ func TestTwoDevices(t *testing.T) {
 		routes := http.NewServeMux()
 		n.Routes(routes)
 		routes.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-			w.Write([]byte("hello " + Caller(r)))
+			_, _ = w.Write([]byte("hello " + Caller(r)))
 		})
 		if err := n.Serve(routes); err != nil {
 			t.Fatal(err)
@@ -101,7 +101,7 @@ func TestStatesArriveInOrder(t *testing.T) {
 	heard := make(chan string, 200)
 	two.Handle("state", func(from string, body json.RawMessage) {
 		var s State
-		json.Unmarshal(body, &s)
+		_ = json.Unmarshal(body, &s)
 		heard <- s.Label
 		two.hearState(from, body)
 	})

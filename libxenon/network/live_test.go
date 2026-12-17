@@ -27,7 +27,7 @@ func TestAsk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer node.Forget(c)
+	defer func() { _ = node.Forget(c) }()
 	t.Logf("signed in: joined as %s at %s", node.Name, node.IP)
 }
 

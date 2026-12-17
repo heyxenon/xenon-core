@@ -67,7 +67,7 @@ func serverName(hello []byte) (name string, complete bool, err error) {
 	if len(hello) < size {
 		return "", false, nil
 	}
-	tls.Server(helloConn{hello: bytes.NewReader(hello[:size])}, &tls.Config{
+	_ = tls.Server(helloConn{hello: bytes.NewReader(hello[:size])}, &tls.Config{
 		GetConfigForClient: func(h *tls.ClientHelloInfo) (*tls.Config, error) {
 			name = h.ServerName
 			return nil, io.EOF // stops the handshake, which only reads the hello

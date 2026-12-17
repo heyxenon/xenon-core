@@ -108,7 +108,7 @@ func TestSoundHushAndEndCross(t *testing.T) {
 // A report of what was played from before a hush is old, and is dropped.
 func TestPlayedFromBeforeAHushIsDropped(t *testing.T) {
 	p := newPair(t, true)
-	p.phone.Open("mac", Open{Chat: "c1"})
+	_ = p.phone.Open("mac", Open{Chat: "c1"})
 	waitFor(t, "the guest", func() bool { p.mac.mu.Lock(); defer p.mac.mu.Unlock(); return p.mac.guest != nil })
 	g := p.mac.guest
 	g.Tell("hush", struct{}{})
@@ -136,7 +136,7 @@ func TestPeerLossSaysSo(t *testing.T) {
 	}
 
 	p = newPair(t, true)
-	p.phone.Open("mac", Open{Chat: "c1"})
+	_ = p.phone.Open("mac", Open{Chat: "c1"})
 	waitFor(t, "the guest", func() bool { p.mac.mu.Lock(); defer p.mac.mu.Unlock(); return p.mac.guest != nil })
 	p.link.Cut()
 	if key(<-p.failed) != "voice.peer_lost" || !isClosed(p.mac.ended) {
@@ -144,7 +144,7 @@ func TestPeerLossSaysSo(t *testing.T) {
 	}
 
 	p = newPair(t, false) // nobody listens, so nothing answers
-	p.phone.Open("mac", Open{Chat: "c1"})
+	_ = p.phone.Open("mac", Open{Chat: "c1"})
 	select {
 	case why := <-p.failed:
 		if key(why) != "voice.peer_silent" {

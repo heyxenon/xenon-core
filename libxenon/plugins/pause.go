@@ -20,7 +20,7 @@ type Pause struct {
 func (p *Plugins) Paused() Pause {
 	var pause Pause
 	if data, err := os.ReadFile(p.pauseFile()); err == nil {
-		json.Unmarshal(data, &pause)
+		_ = json.Unmarshal(data, &pause)
 	}
 	return pause
 }

@@ -185,7 +185,7 @@ func (c *Chats) handOn(ctx context.Context, skip map[string]bool) {
 	}
 	for _, m := range waiting {
 		if !skip[m.Chat] && c.deliver(ctx, m) == nil {
-			c.unqueueHere(ctx, m.Chat, m.ID)
+			_ = c.unqueueHere(ctx, m.Chat, m.ID)
 		}
 	}
 }

@@ -36,7 +36,7 @@ func TestSend(t *testing.T) {
 	phone := Folder{Dir: t.TempDir()}
 	mac := sender(t, phone)
 	body := strings.Repeat("xenon", piece/2)
-	os.WriteFile(filepath.Join(mac.Dir, "notes.txt"), []byte(body), 0o644)
+	_ = os.WriteFile(filepath.Join(mac.Dir, "notes.txt"), []byte(body), 0o644)
 	for _, want := range []string{"notes.txt", "notes (2).txt"} {
 		_, got, err := mac.Send(t.Context(), nil, sendFilesArgs{Files: []string{"notes.txt"}, To: "phone"})
 		if err != nil || got.(sentList).Sent[0].As != want {
@@ -56,9 +56,9 @@ func TestSend(t *testing.T) {
 func TestSendChecksFirst(t *testing.T) {
 	phone := Folder{Dir: t.TempDir()}
 	mac := sender(t, phone)
-	os.WriteFile(filepath.Join(mac.Dir, "notes.txt"), nil, 0o644)
-	os.WriteFile(filepath.Join(mac.Dir, "film.mp4"), nil, 0o644)
-	os.Truncate(filepath.Join(mac.Dir, "film.mp4"), largestFile+1)
+	_ = os.WriteFile(filepath.Join(mac.Dir, "notes.txt"), nil, 0o644)
+	_ = os.WriteFile(filepath.Join(mac.Dir, "film.mp4"), nil, 0o644)
+	_ = os.Truncate(filepath.Join(mac.Dir, "film.mp4"), largestFile+1)
 	for bad, want := range map[string]string{
 		filepath.Join(t.TempDir(), "notes.txt"): "xenon needs files",
 		"missing.txt":                           "There is no file called missing.txt in xenon's folder.",
@@ -80,7 +80,7 @@ func TestReceive(t *testing.T) {
 			t.Errorf("%q was taken as a file name", name)
 		}
 	}
-	os.WriteFile(filepath.Join(f.Dir, "notes.txt"), nil, 0o644)
+	_ = os.WriteFile(filepath.Join(f.Dir, "notes.txt"), nil, 0o644)
 	if _, err := f.add("notes.txt", []byte("x")); err == nil {
 		t.Error("a file that isn't arriving was added to")
 	}
@@ -88,7 +88,7 @@ func TestReceive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	os.Truncate(filepath.Join(f.Dir, part), largestFile)
+	_ = os.Truncate(filepath.Join(f.Dir, part), largestFile)
 	if _, err := f.add(part, []byte("x")); err == nil {
 		t.Error("a part grew over the cap")
 	}
@@ -108,7 +108,7 @@ func TestPartsBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	long := time.Now().Add(-2 * partLife)
-	os.Chtimes(filepath.Join(f.Dir, old), long, long)
+	_ = os.Chtimes(filepath.Join(f.Dir, old), long, long)
 	for range mostParts {
 		if _, err := f.add("", nil); err != nil {
 			t.Fatal(err)

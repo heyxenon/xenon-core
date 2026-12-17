@@ -100,7 +100,7 @@ func (d Device) bluetoothTap(ctx context.Context, _ *mcp.CallToolRequest, in blu
 		return nil, nil, err
 	}
 	if err := pause(ctx, time.Duration(in.Seconds*float64(time.Second))); err != nil {
-		d.press(context.WithoutCancel(ctx), in.Device, up) // the finger lifts even when the call ends
+		_ = d.press(context.WithoutCancel(ctx), in.Device, up) // the finger lifts even when the call ends
 		return nil, nil, err
 	}
 	return d.pressed(ctx, in.Device, did+fmt.Sprintf(" for %g seconds", in.Seconds), up)
@@ -151,7 +151,7 @@ func (d Device) press(ctx context.Context, device string, inputs ...control.Inpu
 		return err
 	}
 	if !d.Screens.Shows(device) {
-		d.showHere(ctx, shareScreenArgs{Device: device}) // one that won't show is the result's "screen"
+		_ = d.showHere(ctx, shareScreenArgs{Device: device}) // one that won't show is the result's "screen"
 	}
 	return d.Bluetooth.Press(ctx, device, inputs)
 }

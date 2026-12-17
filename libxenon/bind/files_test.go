@@ -21,9 +21,9 @@ func TestSendFiles(t *testing.T) {
 	mac := join(t, control, device{Hostname: "mac", State: network.State{Platform: network.MacOS}})
 
 	elsewhere := filepath.Join(t.TempDir(), "notes.txt")
-	os.MkdirAll(mac.files, 0o755)
-	os.WriteFile(filepath.Join(mac.files, "notes.txt"), []byte("from xenon"), 0o644)
-	os.WriteFile(elsewhere, []byte("from elsewhere"), 0o644)
+	_ = os.MkdirAll(mac.files, 0o755)
+	_ = os.WriteFile(filepath.Join(mac.files, "notes.txt"), []byte("from xenon"), 0o644)
+	_ = os.WriteFile(elsewhere, []byte("from elsewhere"), 0o644)
 
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), ownTools{mac}, nil)
 	if err != nil {

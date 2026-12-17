@@ -162,7 +162,7 @@ func encodePNG(img image.Image, size int) ([]byte, error) {
 // windowsIcon is an .ico file holding the image at each size, each as a PNG.
 func windowsIcon(img image.Image, sizes ...int) ([]byte, error) {
 	var header, images bytes.Buffer
-	binary.Write(&header, binary.LittleEndian, [3]uint16{0, 1, uint16(len(sizes))})
+	_ = binary.Write(&header, binary.LittleEndian, [3]uint16{0, 1, uint16(len(sizes))})
 	offset := 6 + 16*len(sizes)
 	for _, size := range sizes {
 		data, err := encodePNG(img, size)
@@ -170,7 +170,7 @@ func windowsIcon(img image.Image, sizes ...int) ([]byte, error) {
 			return nil, err
 		}
 		side := byte(size) // 256 is written as 0
-		binary.Write(&header, binary.LittleEndian, struct {
+		_ = binary.Write(&header, binary.LittleEndian, struct {
 			Width, Height, Colors, Reserved byte
 			Planes, Bits                    uint16
 			Size, Offset                    uint32

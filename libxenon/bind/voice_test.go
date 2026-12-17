@@ -61,9 +61,9 @@ func TestHearingCalls(t *testing.T) {
 func TestNaturalVoiceOption(t *testing.T) {
 	x, app, dir := onThisDevice(t)
 	for _, p := range x.voice.NaturalVoice.Model.Parts() { // downloaded, as their size says
-		os.MkdirAll(filepath.Dir(p.Path(dir)), 0o700)
-		os.WriteFile(p.Path(dir), nil, 0o600)
-		os.Truncate(p.Path(dir), p.Size)
+		_ = os.MkdirAll(filepath.Dir(p.Path(dir)), 0o700)
+		_ = os.WriteFile(p.Path(dir), nil, 0o600)
+		_ = os.Truncate(p.Path(dir), p.Size)
 	}
 	h := x.hearing
 	h.mu.Lock()

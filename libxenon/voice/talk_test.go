@@ -187,7 +187,7 @@ func (a *app) playedAll(characters int64) {
 // the device voice has been heard out, never cutting it off.
 func TestTalkNaturalVoice(t *testing.T) {
 	tts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write(make([]byte, 4*SpeechRate/10)) // 0.1 s a piece
+		_, _ = w.Write(make([]byte, 4*SpeechRate/10)) // 0.1 s a piece
 	}))
 	defer tts.Close()
 	a := &app{}
@@ -278,7 +278,7 @@ func TestTalkCutIn(t *testing.T) {
 // doesn't is deaf while any voice, or its echo just after, may be heard.
 func TestTalkListensOverItsVoice(t *testing.T) {
 	tts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write(make([]byte, 4*SpeechRate/10))
+		_, _ = w.Write(make([]byte, 4*SpeechRate/10))
 	}))
 	defer tts.Close()
 	a := &app{}

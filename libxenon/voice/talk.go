@@ -211,7 +211,7 @@ func (t *Talk) readAhead() {
 		a, chat, want := t.ahead, t.chat, t.want
 		if want != t.read {
 			t.mu.Unlock()
-			a.Read(context.Background(), chat, want)
+			_ = a.Read(context.Background(), chat, want)
 			t.mu.Lock()
 			if t.ahead == a { // not another model meanwhile, which has read nothing
 				t.read = want
@@ -223,7 +223,7 @@ func (t *Talk) readAhead() {
 		}
 		t.drafted = want
 		t.mu.Unlock()
-		a.Draft(context.Background(), chat, want)
+		_ = a.Draft(context.Background(), chat, want)
 		t.mu.Lock()
 	}
 	t.reading = false

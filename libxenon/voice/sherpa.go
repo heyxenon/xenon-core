@@ -209,7 +209,7 @@ func (r *stt) words(pcm []float32) string {
 func looped(words string, ratio float64) bool {
 	var z bytes.Buffer
 	w := zlib.NewWriter(&z)
-	w.Write([]byte(words))
+	_, _ = w.Write([]byte(words))
 	w.Close()
 	return float64(len(words)) > ratio*float64(z.Len())
 }
