@@ -80,10 +80,8 @@ func answering(t *testing.T) (*Chats, *parrot) {
 	c, _ := open(t)
 	p := newParrot(c)
 	c.config.Agent = func() (Agent, error) { return p, nil }
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
 	c.Ready()
-	go c.Run(ctx)
+	go c.Run(context.Background())
 	return c, p
 }
 
@@ -152,27 +150,20 @@ func TestQueue(t *testing.T) {
 	}
 }
 
-// A message whose turn was cut short by the app closing stays queued, and
-// is answered when the app opens again.
+// A message whose turn was cut short by closing the chats stays queued,
+// and is answered when they open again.
 func TestQueueSurvivesClosing(t *testing.T) {
 	dir := t.TempDir()
 	c, _ := openIn(t, dir)
 	p := newParrot(c)
 	c.config.Agent = func() (Agent, error) { return p, nil }
-	ctx, closing := context.WithCancel(t.Context())
 	c.Ready()
-	ran := make(chan struct{})
-	go func() {
-		defer close(ran)
-		c.Run(ctx)
-	}()
-	sent, err := c.Send(ctx, "", "hi", "")
+	go c.Run(context.Background())
+	sent, err := c.Send(t.Context(), "", "hi", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.turnStarts(t)
-	closing()
-	<-ran
 	c.Close()
 
 	again, _ := openIn(t, dir)
@@ -182,7 +173,7 @@ func TestQueueSurvivesClosing(t *testing.T) {
 	p = newParrot(again)
 	again.config.Agent = func() (Agent, error) { return p, nil }
 	again.Ready()
-	go again.Run(t.Context())
+	go again.Run(context.Background())
 	if got := p.turnStarts(t); got != "hi" {
 		t.Fatalf("reopened, the turn answers %q", got)
 	}

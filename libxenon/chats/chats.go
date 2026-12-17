@@ -54,6 +54,10 @@ type Chats struct {
 	chatLocks sync.Map   // each chat's lock, held while it is caught up with a peer
 	handing   sync.Mutex // held while this device settles who runs a chat's next turn
 
+	closing context.Context // ended by Close, which ends Run
+	endRun  context.CancelFunc
+	runs    sync.WaitGroup // Run, while it runs
+
 	mu        sync.Mutex
 	running   *turn                        // the turn this device runs, or nil
 	leaving   bool                         // the device is leaving the network: no new messages or turns
@@ -105,6 +109,7 @@ func Open(c Config) (*Chats, error) {
 		lastTurns: map[string]turnNews{},
 		handed:    map[string]handover{},
 	}
+	chats.closing, chats.endRun = context.WithCancel(context.Background())
 	if err := chats.migrate(); err != nil {
 		chats.Close()
 		return nil, err
@@ -125,8 +130,13 @@ func (c *Chats) migrate() error {
 	return c.db.AutoMigrate(&chatRow{}, &Queued{})
 }
 
-// Close closes chats.db.
+// Close ends Run, cutting its turn short, and then closes chats.db, so no
+// turn outlives the database it stores in.
 func (c *Chats) Close() error {
+	c.mu.Lock()
+	c.endRun()
+	c.mu.Unlock()
+	c.runs.Wait()
 	db, err := c.db.DB()
 	if err != nil {
 		return err

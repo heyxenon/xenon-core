@@ -134,17 +134,8 @@ func openDevice(t *testing.T, name string, p *parrot, answerer string) *device {
 		t.Fatal(err)
 	}
 	d.Chats, p.chats = c, c
-	ctx, cancel := context.WithCancel(context.Background())
-	ran := make(chan struct{})
-	go func() {
-		defer close(ran)
-		c.Run(ctx)
-	}()
-	t.Cleanup(func() {
-		cancel()
-		<-ran
-		c.Close()
-	})
+	go c.Run(context.Background())
+	t.Cleanup(func() { c.Close() })
 	return d
 }
 

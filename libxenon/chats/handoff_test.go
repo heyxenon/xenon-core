@@ -192,9 +192,8 @@ func TestAMessageWaitingBehindAFailedTurn(t *testing.T) {
 			eventually(t, d.name+" hears nothing waits", func() bool { return len(d.app.queueOf(chat)) == 0 })
 		}
 	}
-	if got := pc.app.turnOf(ring.Chat); got != "pixel failed" {
-		t.Errorf("the pc hears the ring's turn %q", got)
-	}
+	// The pc's queues above were empty all along, so they don't show its news came.
+	eventually(t, "the pc hears the ring's turn failed", func() bool { return pc.app.turnOf(ring.Chat) == "pixel failed" })
 }
 
 // A device with no model refuses a message sent to it in its own name.
