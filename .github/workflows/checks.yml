@@ -4,7 +4,6 @@ on:
   # Runs once per pull request; with squash merges of up-to-date branches,
   # main gets exactly what the pull request tested.
   pull_request:
-    paths-ignore: ['**.md', 'docs/**', '.github/media/**', 'LICENSE']
   workflow_dispatch:
 
 concurrency:
