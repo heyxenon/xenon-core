@@ -29,8 +29,15 @@ type turn struct {
 // until ctx ends, passing over a chat whose turn stored none of its
 // messages, as with no model, until another message comes, so it doesn't
 // hold up the others. With no model but an answering peer, it hands the
-// queue to that peer.
+// queue to that peer. Close ends it too.
 func (c *Chats) Run(ctx context.Context) {
+	if !c.startRun() {
+		return
+	}
+	defer c.runs.Done()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(c.closing, cancel)()
 	select {
 	case <-c.ready:
 	case <-ctx.Done():
@@ -52,6 +59,18 @@ func (c *Chats) Run(ctx context.Context) {
 			passedOver[t.chat] = true
 		}
 	}
+}
+
+// startRun counts Run as running unless Close has begun, under the lock
+// Close takes, so Close waits for every Run it doesn't stop from starting.
+func (c *Chats) startRun() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closing.Err() != nil {
+		return false
+	}
+	c.runs.Add(1)
+	return true
 }
 
 // take starts a turn for the chat of the oldest queued message, with every
