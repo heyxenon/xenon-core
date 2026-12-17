@@ -6,8 +6,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/heyxenon/xenon/libxenon/network"
-	"github.com/heyxenon/xenon/libxenon/tools"
+	"github.com/heyxenon/xenon-core/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/tools"
 )
 
 // toolsOn reaches a device's tools: another device's over the network, this

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
-	"github.com/heyxenon/xenon/libxenon/thinking"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/thinking"
 )
 
 // endpointsMu guards endpoints.json, which a save reads and writes.

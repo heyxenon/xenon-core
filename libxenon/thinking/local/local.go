@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
-	"github.com/heyxenon/xenon/libxenon/thinking/local/device"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/thinking/local/device"
 )
 
 // Provider is the provider for models that run on this device. A model's

@@ -9,9 +9,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/heyxenon/xenon/libxenon/control"
-	"github.com/heyxenon/xenon/libxenon/internal/words"
-	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/control"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 // Bluetooth is what the bluetooth tools do on this device: through it, or

@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/nettest"
-	"github.com/heyxenon/xenon/libxenon/internal/sound"
-	"github.com/heyxenon/xenon/libxenon/voice"
+	"github.com/heyxenon/xenon-core/libxenon/internal/nettest"
+	"github.com/heyxenon/xenon-core/libxenon/internal/sound"
+	"github.com/heyxenon/xenon-core/libxenon/voice"
 )
 
 // TestTalkToLatency plays the recording in XENON_SPEECH, once into a device

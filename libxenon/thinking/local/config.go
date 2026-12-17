@@ -3,7 +3,7 @@ package local
 import (
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/thinking/local/device"
+	"github.com/heyxenon/xenon-core/libxenon/thinking/local/device"
 )
 
 // Config is xenon.jsonc's "local", in "thinking": the fixed values

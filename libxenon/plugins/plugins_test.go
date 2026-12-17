@@ -18,7 +18,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 )
 
 var morning = time.Date(2026, 11, 29, 7, 30, 0, 0, time.UTC)

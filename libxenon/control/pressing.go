@@ -3,8 +3,8 @@ package control
 import (
 	"context"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
-	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 var errBusy = &words.Word{Key: "control.other_pressing"}

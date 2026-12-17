@@ -9,7 +9,7 @@ import (
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 
-	"github.com/heyxenon/xenon/libxenon/thinking"
+	"github.com/heyxenon/xenon-core/libxenon/thinking"
 )
 
 // Entry is a stored event as the apps show it in a chat's history: what

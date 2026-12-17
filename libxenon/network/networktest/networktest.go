@@ -9,8 +9,8 @@ import (
 
 	"tailscale.com/tstest/integration/testcontrol"
 
-	"github.com/heyxenon/xenon/libxenon/internal/nettest"
-	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/internal/nettest"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 // Control is a control server with every device in one person's network.

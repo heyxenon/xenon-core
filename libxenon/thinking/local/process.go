@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 )
 
 // programs are the names llama-server can have in Settings.Folder. On

@@ -14,12 +14,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/sound"
-	"github.com/heyxenon/xenon/libxenon/internal/sqlite"
-	"github.com/heyxenon/xenon/libxenon/internal/words"
-	"github.com/heyxenon/xenon/libxenon/thinking/local"
-	"github.com/heyxenon/xenon/libxenon/voice"
-	"github.com/heyxenon/xenon/libxenon/voice/talkto"
+	"github.com/heyxenon/xenon-core/libxenon/internal/sound"
+	"github.com/heyxenon/xenon-core/libxenon/internal/sqlite"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/thinking/local"
+	"github.com/heyxenon/xenon-core/libxenon/voice"
+	"github.com/heyxenon/xenon-core/libxenon/voice/talkto"
 )
 
 // hearing is the Go end of the mic: the app hands it the sound, and it

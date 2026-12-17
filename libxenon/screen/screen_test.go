@@ -16,8 +16,8 @@ import (
 	"github.com/pion/webrtc/v4/pkg/media"
 	"tailscale.com/tstest/integration/testcontrol"
 
-	"github.com/heyxenon/xenon/libxenon/network"
-	"github.com/heyxenon/xenon/libxenon/network/networktest"
+	"github.com/heyxenon/xenon-core/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/network/networktest"
 )
 
 // TestMain makes a sharer stop encoding soon after its last watcher left,

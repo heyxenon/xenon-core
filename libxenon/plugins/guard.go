@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 )
 
 const (

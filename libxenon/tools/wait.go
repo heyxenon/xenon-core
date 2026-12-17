@@ -3,7 +3,7 @@ package tools
 import (
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/wait"
+	"github.com/heyxenon/xenon-core/libxenon/internal/wait"
 )
 
 // appWait is how long Go waits for one of the app's tools: wait.Limit, unless

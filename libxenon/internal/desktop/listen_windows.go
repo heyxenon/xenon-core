@@ -1,6 +1,6 @@
 package desktop
 
-import "github.com/heyxenon/xenon/libxenon/internal/echomic"
+import "github.com/heyxenon/xenon-core/libxenon/internal/echomic"
 
 // listenEchoFree hears through Windows' echo cancelling, which takes out all
 // the speaker plays: the natural voice and the device voice alike.

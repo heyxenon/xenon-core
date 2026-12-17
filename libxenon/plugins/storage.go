@@ -10,7 +10,7 @@ import (
 	"github.com/dop251/goja"
 	"tailscale.com/atomicfile"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 )
 
 const storageMost = 1 << 20 // how much a plugin may keep, as JSON

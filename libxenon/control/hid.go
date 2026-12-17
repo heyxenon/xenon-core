@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 // Report is one Bluetooth keyboard, mouse or touch message for the app to send, e.g.

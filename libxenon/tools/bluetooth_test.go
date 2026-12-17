@@ -7,8 +7,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/heyxenon/xenon/libxenon/control"
-	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/control"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 // The Bluetooth tools press only on a device whose keyboard is online, and

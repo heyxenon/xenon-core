@@ -43,9 +43,24 @@ func (g generated) render(path, name string, data any) error {
 	return nil
 }
 
-// write writes every file that changed, so builds see unchanged ones as up to
-// date, and deletes owned files that are no longer made.
+// apps maps each app folder to a file only that app has, so the command writes
+// into the app repo that holds this one and never into a folder that merely
+// shares the name.
+var apps = map[string]string{
+	"android": "settings.gradle.kts",
+	"apple":   "project.yml",
+	"desktop": "Xenon.Desktop.csproj",
+}
+
+// write writes every file that changed for the apps beside core, so builds see
+// unchanged ones as up to date, and deletes owned files that are no longer made.
 func (g generated) write(root string) error {
+	for path := range g {
+		app, _, _ := strings.Cut(path, "/")
+		if _, err := os.Stat(filepath.Join(root, app, apps[app])); err != nil {
+			delete(g, path)
+		}
+	}
 	leftovers, err := g.leftovers(root)
 	if err != nil {
 		return err

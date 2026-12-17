@@ -5,9 +5,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/control"
-	"github.com/heyxenon/xenon/libxenon/internal/words"
-	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/control"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 // An iPhone shows its screen only through a broadcast that someone starts

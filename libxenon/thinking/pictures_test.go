@@ -12,8 +12,8 @@ import (
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
 
-	"github.com/heyxenon/xenon/libxenon/network"
-	"github.com/heyxenon/xenon/libxenon/tools"
+	"github.com/heyxenon/xenon-core/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/tools"
 )
 
 // phoneTools are a phone's tools, whose app answers screen with a picture

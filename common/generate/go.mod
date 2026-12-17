@@ -1,4 +1,4 @@
-module github.com/heyxenon/xenon/common/generate
+module github.com/heyxenon/xenon-core/common/generate
 
 go 1.27
 

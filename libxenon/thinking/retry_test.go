@@ -12,7 +12,7 @@ import (
 	"google.golang.org/adk/v2/model/anthropicmodel"
 	"google.golang.org/genai"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 )
 
 // flaky fails each call with the next of fails, then replies "ok".

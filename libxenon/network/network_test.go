@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/nettest"
+	"github.com/heyxenon/xenon-core/libxenon/internal/nettest"
 	"tailscale.com/tstest/integration/testcontrol"
 )
 

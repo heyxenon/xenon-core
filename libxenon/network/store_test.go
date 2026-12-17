@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/bind/bindtest"
-	"github.com/heyxenon/xenon/libxenon/internal/nettest"
+	"github.com/heyxenon/xenon-core/libxenon/bind/bindtest"
+	"github.com/heyxenon/xenon-core/libxenon/internal/nettest"
 )
 
 // A device that keeps its keys in its secrets comes back as the same device

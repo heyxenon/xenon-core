@@ -25,12 +25,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/tailscale/hujson"
 
-	"github.com/heyxenon/xenon/libxenon/files"
-	"github.com/heyxenon/xenon/libxenon/internal/wait"
-	"github.com/heyxenon/xenon/libxenon/internal/words"
-	"github.com/heyxenon/xenon/libxenon/network"
-	"github.com/heyxenon/xenon/libxenon/permissions"
-	"github.com/heyxenon/xenon/libxenon/plugins"
+	"github.com/heyxenon/xenon-core/libxenon/files"
+	"github.com/heyxenon/xenon-core/libxenon/internal/wait"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/permissions"
+	"github.com/heyxenon/xenon-core/libxenon/plugins"
 )
 
 //go:embed catalogue/*/*.jsonc

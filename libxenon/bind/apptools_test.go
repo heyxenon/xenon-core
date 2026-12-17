@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/bind/bindtest"
+	"github.com/heyxenon/xenon-core/libxenon/bind/bindtest"
 )
 
 // app answers each "tool" event the way an app does, through Call("result"),

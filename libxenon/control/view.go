@@ -3,7 +3,7 @@ package control
 import (
 	"slices"
 
-	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 // View is a device's Control view: who presses on it and on whom it presses,

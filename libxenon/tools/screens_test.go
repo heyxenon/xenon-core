@@ -9,8 +9,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/heyxenon/xenon/libxenon/control"
-	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/control"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 // fakeDevice is one device of a network of tool servers in the test, which

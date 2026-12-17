@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/wait"
+	"github.com/heyxenon/xenon-core/libxenon/internal/wait"
 )
 
 // An app tool that never answers gives up after the limit with a sentence.

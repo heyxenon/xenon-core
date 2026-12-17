@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/network"
-	"github.com/heyxenon/xenon/libxenon/network/networktest"
+	"github.com/heyxenon/xenon-core/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/network/networktest"
 	"tailscale.com/tstest/integration/testcontrol"
 )
 

@@ -10,7 +10,7 @@ import (
 
 	ort "github.com/yalue/onnxruntime_go"
 
-	"github.com/heyxenon/xenon/libxenon/internal/libs"
+	"github.com/heyxenon/xenon-core/libxenon/internal/libs"
 )
 
 // Rate is the mic's samples a second.

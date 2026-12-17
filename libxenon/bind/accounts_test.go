@@ -12,11 +12,11 @@ import (
 
 	"google.golang.org/genai"
 
-	"github.com/heyxenon/xenon/libxenon/bind/bindtest"
-	"github.com/heyxenon/xenon/libxenon/internal/nettest"
-	"github.com/heyxenon/xenon/libxenon/network"
-	"github.com/heyxenon/xenon/libxenon/providers"
-	"github.com/heyxenon/xenon/libxenon/thinking"
+	"github.com/heyxenon/xenon-core/libxenon/bind/bindtest"
+	"github.com/heyxenon/xenon-core/libxenon/internal/nettest"
+	"github.com/heyxenon/xenon-core/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/providers"
+	"github.com/heyxenon/xenon-core/libxenon/thinking"
 )
 
 // fakeProvider signs anyone in as a@b.c with the token plan-token, and

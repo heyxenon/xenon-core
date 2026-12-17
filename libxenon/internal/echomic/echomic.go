@@ -16,7 +16,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/heyxenon/xenon/libxenon/internal/sound"
+	"github.com/heyxenon/xenon-core/libxenon/internal/sound"
 )
 
 // rate is the sound handed over: 16 kHz, as hearing takes it.

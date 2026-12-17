@@ -15,7 +15,7 @@ import (
 
 	"tailscale.com/util/limiter"
 
-	"github.com/heyxenon/xenon/libxenon/internal/asker"
+	"github.com/heyxenon/xenon-core/libxenon/internal/asker"
 )
 
 const (

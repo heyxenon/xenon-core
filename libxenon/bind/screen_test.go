@@ -3,8 +3,8 @@ package bind
 import (
 	"testing"
 
-	"github.com/heyxenon/xenon/libxenon/internal/nettest"
-	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/internal/nettest"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 // When share_screen can't take control of the device it shows, the app

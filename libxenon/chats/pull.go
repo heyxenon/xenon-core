@@ -15,8 +15,8 @@ import (
 
 	"google.golang.org/adk/v2/session"
 
-	"github.com/heyxenon/xenon/libxenon/network"
-	"github.com/heyxenon/xenon/libxenon/thinking"
+	"github.com/heyxenon/xenon-core/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/thinking"
 )
 
 // protocol is the version of how the devices keep the chats in sync. The

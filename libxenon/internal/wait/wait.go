@@ -5,7 +5,7 @@ package wait
 import (
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 )
 
 // Limit is how long a tool waits; a test shortens it.

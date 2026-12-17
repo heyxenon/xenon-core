@@ -49,10 +49,10 @@ func run() error {
 	if err := files.addFonts(root); err != nil {
 		return err
 	}
-	return files.write(root)
+	return files.write(filepath.Dir(root))
 }
 
-// repoRoot returns the repo's top folder, which every path here is relative
+// repoRoot returns core's top folder, which every path read here is relative
 // to, without needing git, since builds may run from a copy without it.
 func repoRoot() (string, error) {
 	dir, err := os.Getwd()
@@ -65,7 +65,7 @@ func repoRoot() (string, error) {
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", errors.New("run it inside the xenon repo")
+			return "", errors.New("run it inside xenon-core")
 		}
 		dir = parent
 	}

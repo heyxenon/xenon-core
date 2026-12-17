@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/chats"
-	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/chats"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 // chatCall is the chats call named name, or nil if there's none.

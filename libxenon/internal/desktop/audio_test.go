@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/sound"
+	"github.com/heyxenon/xenon-core/libxenon/internal/sound"
 )
 
 // The speaker plays what is queued, then quiet, and counts only what it

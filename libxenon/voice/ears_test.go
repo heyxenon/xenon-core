@@ -14,7 +14,7 @@ import (
 
 	"github.com/tailscale/hujson"
 
-	"github.com/heyxenon/xenon/libxenon/internal/sound"
+	"github.com/heyxenon/xenon-core/libxenon/internal/sound"
 )
 
 // config is xenon.jsonc's "voice".

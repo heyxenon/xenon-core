@@ -16,7 +16,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 )
 
 const hub = "https://huggingface.co"

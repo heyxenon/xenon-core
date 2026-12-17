@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/network"
-	"github.com/heyxenon/xenon/libxenon/thinking"
+	"github.com/heyxenon/xenon-core/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/thinking"
 )
 
 // maxPicture bounds a picture fetched from a peer: far more than a screen

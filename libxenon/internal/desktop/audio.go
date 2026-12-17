@@ -8,8 +8,8 @@ import (
 
 	"github.com/gen2brain/malgo"
 
-	"github.com/heyxenon/xenon/libxenon/internal/sound"
-	"github.com/heyxenon/xenon/libxenon/voice"
+	"github.com/heyxenon/xenon-core/libxenon/internal/sound"
+	"github.com/heyxenon/xenon-core/libxenon/voice"
 )
 
 // The desktop apps have no sound code: their Go side opens the default mic

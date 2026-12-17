@@ -3,7 +3,7 @@ package bind
 import (
 	"testing"
 
-	"github.com/heyxenon/xenon/libxenon/internal/nettest"
+	"github.com/heyxenon/xenon-core/libxenon/internal/nettest"
 )
 
 // Leaving ends the device as a removal does, so the app starts again once,

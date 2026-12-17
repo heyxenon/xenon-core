@@ -10,7 +10,7 @@ import (
 
 	"google.golang.org/adk/v2/session"
 
-	"github.com/heyxenon/xenon/libxenon/thinking"
+	"github.com/heyxenon/xenon-core/libxenon/thinking"
 )
 
 // deviceKey names, in an event's custom metadata, the device that stored it.

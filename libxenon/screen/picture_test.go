@@ -9,7 +9,7 @@ import (
 	"github.com/Eyevinn/hi264/pkg/encode"
 	"github.com/Eyevinn/hi264/pkg/yuv"
 
-	"github.com/heyxenon/xenon/libxenon/network/networktest"
+	"github.com/heyxenon/xenon-core/libxenon/network/networktest"
 )
 
 // A watcher's picture of a screen is the key frame the sharer sends when

@@ -6,7 +6,7 @@ the moment it is chosen to the moment xenon stops. Code is named by symbol, so i
 lines move.
 
 Paths: this folder's files are bare (`agent.go`), then `local/…`, `bind/…` and `chats/…` (all under
-`shared/libxenon`).
+`libxenon`).
 
 ## The packages
 
@@ -135,7 +135,7 @@ stopped or failed and Stop while it starts; the AI page's row for it also stops 
 ## iPhone
 
 iOS lets an app start no other program, so llama-server is compiled into the app
-(`shared/llama/patches/ios/server.patch`). `runLocal` sets `Settings.Serve` to `serveOnApp`: Go sends
+(`llama/patches/ios/server.patch`). `runLocal` sets `Settings.Serve` to `serveOnApp`: Go sends
 `serve_model {"args":[…]}`, the app's `ModelServer` runs it on a thread of its own, and calls
 `model_ended {"why":…}` once it returns; stopping sends `stop_model_server {"port":…}`. The socket is
 in the app's tmp folder, as its data folder is too deep for a socket's path.

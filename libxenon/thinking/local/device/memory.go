@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 )
 
 var errNoRoom = &words.Word{Key: "model.no_room"}

@@ -5,8 +5,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/heyxenon/xenon/libxenon/thinking/local"
-	"github.com/heyxenon/xenon/libxenon/thinking/local/device"
+	"github.com/heyxenon/xenon-core/libxenon/thinking/local"
+	"github.com/heyxenon/xenon-core/libxenon/thinking/local/device"
 )
 
 // Part is a file voice downloads: a file of a Hugging Face repo at a

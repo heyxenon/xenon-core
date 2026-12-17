@@ -6,9 +6,9 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/internal/words"
-	"github.com/heyxenon/xenon/libxenon/network"
-	"github.com/heyxenon/xenon/libxenon/plugins"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/plugins"
 )
 
 // pluginsKind is the message a device sends the ones it is linked to when

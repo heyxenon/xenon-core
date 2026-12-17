@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/heyxenon/xenon/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 // codeRetry is how soon a device asks again when the join service gave it

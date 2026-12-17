@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/heyxenon/xenon/libxenon/thinking/local/device"
+	"github.com/heyxenon/xenon-core/libxenon/thinking/local/device"
 )
 
 const (
@@ -20,7 +20,7 @@ const (
 	// on, beside socketName.
 	voiceSocket = "voice.sock"
 	// port is no port, as llama-server ignores it with a socket; the iPhone's
-	// in-app llama-server is stopped by it (shared/llama/patches/ios/server.patch).
+	// in-app llama-server is stopped by it (llama/patches/ios/server.patch).
 	port = 8080
 	// savedPrompt is the file in the model's own folder llama-server keeps the
 	// warmed-up prompt in between starts, so it is never another model's.
