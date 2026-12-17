@@ -1,0 +1,24 @@
+# Monthly and grouped, so updates come as a few pull requests, not dozens.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /libxenon
+    schedule:
+      interval: monthly
+    groups:
+      all:
+        patterns: ["*"]
+  - package-ecosystem: gomod
+    directory: /common/generate
+    schedule:
+      interval: monthly
+    groups:
+      all:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      all:
+        patterns: ["*"]
