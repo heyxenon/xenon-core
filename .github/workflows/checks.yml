@@ -1,9 +1,10 @@
 name: checks
 
 on:
-  # Runs once per pull request; with squash merges of up-to-date branches,
-  # main gets exactly what the pull request tested.
   pull_request:
+  # Public repos run free; main is checked too, which also keeps the badge true.
+  push:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
