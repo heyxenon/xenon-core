@@ -6,7 +6,7 @@ Anonymous usage sharing. It is **off** until the person turns on "Share anonymou
 
 Each event goes straight to Google Analytics (the address in `xenon.jsonc`, `usage`). Google Analytics receives your IP address and a rough location. Each event carries:
 
-- a random id made on the install, which ties one install's counts together and is not linked to a person, account or device name;
+- a random id made each time sharing turns on and dropped when it turns off, which ties counts together and is not linked to a person, account or device name;
 - the app's platform (such as `android`), device kind (such as `phone`), app version and language tag (such as `en-IN`), and the country in that tag;
 - the event's name and its counts.
 
@@ -29,7 +29,7 @@ Chat text, file names, device names, labels, addresses, keys, accounts or e-mail
 
 ## Where it is kept
 
-`usage.json`, beside the network folder, holds the id, the choice, the last version and the last snapshot day. The API secret is put in at build time (`USAGE_SECRET` for `build.sh`); a build without it never sends.
+`usage.json`, beside the network folder, holds the id (while sharing is on), the choice, the last version and the last snapshot day. The API secret is put in at build time (`USAGE_SECRET` for `build.sh`); a build without it never sends.
 
 ```sh
 go test ./internal/usage/ ./bind/

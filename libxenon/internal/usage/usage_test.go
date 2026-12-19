@@ -68,6 +68,20 @@ func TestOpenKeepsClientAndCountsFirstOpenThenUpdate(t *testing.T) {
 	}
 }
 
+func TestClientIsNewEachTimeSharingTurnsOn(t *testing.T) {
+	u, _ := opened(filepath.Join(t.TempDir(), "usage.json"), "1")
+	u.Share(true)
+	first := u.kept.Client
+	u.Share(false)
+	if u.kept.Client != "" {
+		t.Error("the client id was kept after sharing turned off")
+	}
+	u.Share(true)
+	if u.kept.Client == "" || u.kept.Client == first {
+		t.Error("turning sharing on again did not make a new client id")
+	}
+}
+
 func TestCountryOf(t *testing.T) {
 	for tag, want := range map[string]string{"en-IN": "IN", "en": "", "es_ES": "ES", "zh-Hans-CN": "CN", "": ""} {
 		if got := countryOf(tag); got != want {
