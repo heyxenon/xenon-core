@@ -13,6 +13,12 @@ A device in the network can also remove another device of its network, such as a
 service looks the caller up with WhoIs, so it only touches the caller's own network, and it never
 removes the caller itself, which leaves the network instead.
 
+A device can also delete its whole network, which is the person's account. The service first deletes
+the person's user in Zitadel, where they signed in, then each device of the network, the caller last,
+then the Headscale user. Each device then hears it was removed. If the Zitadel user can't be deleted,
+nothing is, so the person can ask again. The `devices.json` entries of the deleted devices go with them;
+codes are kept only in memory, for 10 minutes.
+
 ## Set up
 
 1. A Headscale API key, and a pre-auth key tagged `tag:xenon-join` for its first start.
@@ -20,4 +26,8 @@ removes the caller itself, which leaves the network instead.
    reach `tag:xenon-join:8791`.
 3. The web server sends `/add-device/` to it (`-listen`, `127.0.0.1:8792` by default), ahead of
    Headscale's own `/`.
-4. Run it with `HEADSCALE_URL`, `HEADSCALE_API_KEY` and `TS_AUTHKEY` in its environment.
+4. A Zitadel service user with the Org User Manager role and a personal access token, so deleting a
+   network deletes the person's sign-in too.
+5. Run it with `HEADSCALE_URL`, `HEADSCALE_API_KEY` and `TS_AUTHKEY` in its environment, and
+   `ZITADEL_URL`, Headscale's `oidc.issuer`, and `ZITADEL_TOKEN`, that token. Without them, deleting a
+   network whose person signed in with OIDC fails.

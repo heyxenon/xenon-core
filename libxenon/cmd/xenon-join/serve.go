@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -13,20 +14,23 @@ import (
 	"github.com/heyxenon/xenon-core/libxenon/network"
 	"tailscale.com/client/local"
 	"tailscale.com/tailcfg"
+	"tailscale.com/types/key"
 	"tailscale.com/util/limiter"
 )
 
 type server struct {
 	headscale headscale
+	zitadel   zitadel
 	whois     *local.Client
 	codes     *codes
 	asks      *limiter.Limiter[string]         // codes asked for, by the asker's address
 	tries     *limiter.Limiter[tailcfg.UserID] // codes typed, by network, as six digits are quick to guess
 }
 
-func newServer(api headscale, whois *local.Client) *server {
+func newServer(api headscale, signIns zitadel, whois *local.Client) *server {
 	return &server{
 		headscale: api,
+		zitadel:   signIns,
 		whois:     whois,
 		codes:     newCodes(),
 		asks:      &limiter.Limiter[string]{Size: 10_000, Max: 10, RefillInterval: 30 * time.Second},
@@ -45,6 +49,7 @@ func (s *server) waitingRoutes(routes *http.ServeMux) {
 func (s *server) memberRoutes(routes *http.ServeMux) {
 	routes.HandleFunc("POST "+network.AddPath, s.serveAdd)
 	routes.HandleFunc("POST "+network.RemovePath, s.serveRemove)
+	routes.HandleFunc("POST "+network.DeletePath, s.serveDelete)
 }
 
 // serveCode gives a device waiting at a sign-in link a code to show.
@@ -128,6 +133,38 @@ func (s *server) serveRemove(w http.ResponseWriter, r *http.Request) {
 		log.Printf("removed a device from user %d's network", caller.Node.User)
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// serveDelete deletes the caller's own network for good: every device of
+// it and the person's account. Each device then hears it was removed.
+func (s *server) serveDelete(w http.ResponseWriter, r *http.Request) {
+	caller, err := s.whois.WhoIs(r.Context(), r.RemoteAddr)
+	if err != nil || caller.Node.IsTagged() {
+		http.Error(w, "Only a device in a network can delete it.", http.StatusForbidden)
+		return
+	}
+	if err := s.deleteNetwork(r.Context(), caller.Node.User, caller.Node.Key); err != nil {
+		log.Print(err)
+		http.Error(w, "The network's server couldn't delete it now.", http.StatusBadGateway)
+		return
+	}
+	log.Printf("deleted user %d and their network", caller.Node.User)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteNetwork deletes the person's sign-in first, then the network: once
+// the caller's device is gone, nothing can ask again if a step fails.
+func (s *server) deleteNetwork(ctx context.Context, network tailcfg.UserID, caller key.NodePublic) error {
+	person, err := s.headscale.account(ctx, network)
+	if err != nil {
+		return err
+	}
+	if person.ProviderID != "" {
+		if err := s.zitadel.deleteUser(ctx, person.ProviderID); err != nil {
+			return err
+		}
+	}
+	return s.headscale.deleteNetwork(ctx, network, person.Name, caller)
 }
 
 // registrationIn is the sign-in a link is for, its last part, e.g.

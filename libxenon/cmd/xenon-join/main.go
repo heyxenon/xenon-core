@@ -1,7 +1,8 @@
 // Command xenon-join runs next to Headscale and adds a device that has no
 // browser, such as a watch, to a network: the device shows a code, and the
 // person types it on a device already in their network. A device in a
-// network can also remove another device of it. See README.md to set it up.
+// network can also remove another device of it, or delete the network and
+// the person's account. See README.md to set it up.
 package main
 
 import (
@@ -40,6 +41,10 @@ func main() {
 	if api.url == "" || api.key == "" {
 		log.Fatal("set HEADSCALE_URL and HEADSCALE_API_KEY")
 	}
+	signIns := zitadel{url: os.Getenv("ZITADEL_URL"), token: os.Getenv("ZITADEL_TOKEN"), client: api.client}
+	if signIns.url == "" || signIns.token == "" {
+		log.Print("ZITADEL_URL and ZITADEL_TOKEN aren't set, so deleting a network whose person signed in with OIDC fails")
+	}
 
 	envknob.SetNoLogsNoSupport() // don't upload logs to Tailscale Inc
 	// The first start signs in with TS_AUTHKEY, a key tagged tag:xenon-join.
@@ -60,7 +65,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	s := newServer(api, whois)
+	s := newServer(api, signIns, whois)
 	waiting, members := http.NewServeMux(), http.NewServeMux()
 	s.waitingRoutes(waiting)
 	s.memberRoutes(members)
