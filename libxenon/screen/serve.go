@@ -22,6 +22,10 @@ func (s *Screen) Routes(routes *http.ServeMux) {
 // serve is the peers' POST /screen: a watcher sends its WebRTC offer and gets
 // the answer, then this device's screen goes to it until either ends.
 func (s *Screen) serve(w http.ResponseWriter, r *http.Request) {
+	if err := s.node.MayAct(r.Context(), s.node.Name); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
 	var offer webrtc.SessionDescription
 	if err := network.Decode(w, r, &offer); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)

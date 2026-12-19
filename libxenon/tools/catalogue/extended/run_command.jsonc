@@ -16,5 +16,7 @@
   "whileLocked": true,
   // The app stops a command after two minutes, so Go waits a little longer.
   "waitSeconds": 150,
+  // Store rules leave it out of the store builds (network.Store).
+  "notInStore": true,
   "platforms": ["macos", "windows", "linux"],
 }

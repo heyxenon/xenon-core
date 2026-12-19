@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	"html/template"
 	"log"
 	"net/http"
 	"sync"
@@ -44,6 +45,7 @@ type Account struct {
 	app     App
 	changed func(Status)
 	web     *http.Client
+	appLink template.URL // opens the app, e.g. xenon://, from the page the browser comes back to
 
 	signing sync.Mutex // one sign-in at a time, as each listens on the callback port
 
@@ -55,10 +57,10 @@ type Account struct {
 }
 
 // Open opens each provider's account as the app keeps it, telling changed of every change.
-func Open(configs []Config, app App, changed func(Status)) []*Account {
+func Open(configs []Config, app App, appLink template.URL, changed func(Status)) []*Account {
 	var opened []*Account
 	for _, p := range configs {
-		a := &Account{Provider: p, app: app, changed: changed, web: &http.Client{Timeout: 30 * time.Second}}
+		a := &Account{Provider: p, app: app, appLink: appLink, changed: changed, web: &http.Client{Timeout: 30 * time.Second}}
 		saved, err := app.Secret(a.secretName())
 		if err == nil && saved != "" {
 			err = json.Unmarshal([]byte(saved), &a.kept)

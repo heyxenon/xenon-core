@@ -52,6 +52,8 @@ type entry struct {
 	Platforms    []network.Platform          `json:"platforms"`
 	WaitSeconds  int                         `json:"waitSeconds"` // how long Go waits for the app's answer, if not a minute
 	Acts         bool                        `json:"acts"`        // it acts on a screen, so it runs alone on its device
+	Sees         bool                        `json:"sees"`        // it reads this device's screen
+	NotInStore   bool                        `json:"notInStore"`  // store builds leave it out
 	Size         Size                        `json:"-"`
 }
 
@@ -71,8 +73,8 @@ func load() []entry {
 	if err != nil {
 		panic(err)
 	}
-	list := make([]entry, len(names))
-	for i, name := range names {
+	var list []entry
+	for _, name := range names {
 		raw, err := jsonc.ReadFile(name)
 		if err != nil {
 			panic(err)
@@ -80,14 +82,19 @@ func load() []entry {
 		if raw, err = hujson.Standardize(raw); err != nil {
 			panic(fmt.Sprintf("%s: %v", name, err))
 		}
-		if err := json.Unmarshal(raw, &list[i]); err != nil {
+		var e entry
+		if err := json.Unmarshal(raw, &e); err != nil {
 			panic(fmt.Sprintf("%s: %v", name, err))
 		}
-		list[i].Name = strings.TrimSuffix(path.Base(name), ".jsonc")
-		list[i].Size = Size(path.Base(path.Dir(name)))
-		if !slices.Contains([]Size{Essential, Standard, Extended}, list[i].Size) {
-			panic(fmt.Sprintf("%s: no size named %q", name, list[i].Size))
+		e.Name = strings.TrimSuffix(path.Base(name), ".jsonc")
+		e.Size = Size(path.Base(path.Dir(name)))
+		if !slices.Contains([]Size{Essential, Standard, Extended}, e.Size) {
+			panic(fmt.Sprintf("%s: no size named %q", name, e.Size))
 		}
+		if network.Store && e.NotInStore {
+			continue
+		}
+		list = append(list, e)
 	}
 	return list
 }
@@ -97,12 +104,13 @@ type Device struct {
 	Platform network.Platform
 	AppTools []string // the tools its app runs
 	RunOnApp func(ctx context.Context, name string, args map[string]any) (map[string]any, error)
-	SelfName func() (string, error)                        // its name in the network, once it has joined
-	Peers    func(context.Context) ([]network.Peer, error) // the other devices in the network
-	Reach    func(device string) mcp.Transport             // connects to a device's tools, this one's too
-	Files    string                                        // its xenon folder, where files sent to it arrive
-	Skills   string                                        // keeps <app>/<skill>/SKILL.md, what xenon learned about apps
-	Plugins  *plugins.Plugins                              // the programs xenon wrote to run on a schedule
+	SelfName func() (string, error)                         // its name in the network, once it has joined
+	MayAct   func(ctx context.Context, device string) error // network.Node.MayAct
+	Peers    func(context.Context) ([]network.Peer, error)  // the other devices in the network
+	Reach    func(device string) mcp.Transport              // connects to a device's tools, this one's too
+	Files    string                                         // its xenon folder, where files sent to it arrive
+	Skills   string                                         // keeps <app>/<skill>/SKILL.md, what xenon learned about apps
+	Plugins  *plugins.Plugins                               // the programs xenon wrote to run on a schedule
 
 	// Permissions asks the person for what a tool lacks, such as "files".
 	Permissions *permissions.Asking
@@ -122,7 +130,7 @@ func Server(d Device) (*Tools, error) {
 		}
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "xenon"}, nil)
-	s.AddReceivingMiddleware(plainArguments, unlisted, logged, oneActor())
+	s.AddReceivingMiddleware(plainArguments, unlisted, logged, d.ownScreen, oneActor())
 	folder := files.Folder{Dir: d.Files, Allow: d.allow, Open: d.open}
 	mcp.AddTool(s, files.ReceiveTool, folder.Receive)
 	goTools := d.goTools(folder)
@@ -315,6 +323,47 @@ func screenOf(call *mcp.CallToolRequest) string {
 	var args struct{ Device string }
 	_ = json.Unmarshal(call.Params.Arguments, &args)
 	return "bluetooth " + args.Device
+}
+
+// ownScreen keeps this device's screen from the agents of other devices as
+// network.Node.MayAct says, and in a store build from all of them: they
+// get no tool that acts on it or reads it.
+func (d Device) ownScreen(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		if _, remote := network.OriginOf(ctx); !remote {
+			return next(ctx, method, req)
+		}
+		if call, ok := req.(*mcp.CallToolRequest); ok && onOwnScreen(call.Params.Name) {
+			if err := d.mayActHere(ctx); err != nil {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, nil
+			}
+		}
+		res, err := next(ctx, method, req)
+		if list, ok := res.(*mcp.ListToolsResult); ok && network.Store {
+			list.Tools = slices.DeleteFunc(list.Tools, func(t *mcp.Tool) bool { return onOwnScreen(t.Name) })
+		}
+		return res, err
+	}
+}
+
+// mayActHere fails unless another device's agent may use this device's
+// screen for the call ctx serves.
+func (d Device) mayActHere(ctx context.Context) error {
+	if network.Store {
+		return &words.Word{Key: "control.not_for_others"}
+	}
+	self, err := d.SelfName()
+	if err != nil {
+		return err
+	}
+	return d.MayAct(ctx, self)
+}
+
+// onOwnScreen says whether the tool named acts on this device's screen or
+// reads it; a Bluetooth tool acts on its paired device's.
+func onOwnScreen(name string) bool {
+	e, ok := entryNamed(name)
+	return ok && (e.Sees || e.Acts && !strings.HasPrefix(name, "bluetooth_"))
 }
 
 // acts says whether the tool named acts on a screen.

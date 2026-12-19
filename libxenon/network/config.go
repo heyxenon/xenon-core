@@ -8,6 +8,7 @@ type Config struct {
 	ControlURL  string `json:"controlUrl"`
 	JoinSeconds int    `json:"joinSeconds"`
 	PeerPort    uint16 `json:"peerPort"`
+	HostPort    uint16 `json:"hostPort"`  // the first loopback port where the xenon apps of one device find each other; 0 leaves each on its own
 	JoinURL     string `json:"joinUrl"`   // the join service, for a device waiting to be added
 	MemberURL   string `json:"memberUrl"` // the join service inside the network, for a device adding or removing one
 

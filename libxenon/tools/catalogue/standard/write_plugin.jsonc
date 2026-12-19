@@ -38,5 +38,7 @@
     "additionalProperties": false,
   },
   "whileLocked": true,
+  // Store rules leave it out of the store builds (network.Store).
+  "notInStore": true,
   "platforms": ["android", "androidtv", "ios", "macos", "windows", "linux"],
 }

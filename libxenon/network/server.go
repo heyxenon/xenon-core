@@ -35,10 +35,15 @@ func (n *Node) Serve(h http.Handler) error {
 				http.Error(w, (&words.Word{Key: "devices.not_this_network"}).Error(), http.StatusForbidden)
 				return
 			}
-			ctx := context.WithValue(r.Context(), callerKey{}, shortName(n.suffix, who.Node.Name))
+			caller := shortName(n.suffix, who.Node.Name)
+			ctx := context.WithValue(r.Context(), callerKey{}, caller)
+			ctx = WithOrigin(ctx, n.originOf(r, caller))
 			h.ServeHTTP(w, r.WithContext(ctx))
 		}))
 	}()
+	if n.hostPort != 0 {
+		n.listenBeside()
+	}
 	go n.keepLinked()
 	return nil
 }

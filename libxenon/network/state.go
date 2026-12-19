@@ -9,7 +9,8 @@ import (
 // table is the state of every device this one knows, its own too.
 type table struct {
 	mu     sync.Mutex
-	states map[string]State // by device name
+	states map[string]State  // by device name
+	hosts  map[string]string // each device's last host, kept once its link closes
 
 	// stateArrived is rung when a device tells us its state, its link
 	// closes, or this device's own state changes. It holds one ring.
@@ -52,6 +53,7 @@ func (n *Node) SetState(change func(*State)) {
 	before := state
 	change(&state)
 	n.table.states[n.Name] = state
+	n.table.hosts[n.Name] = state.Host
 	if reflect.DeepEqual(state, before) { // nothing changed: nobody to tell
 		return
 	}
@@ -69,6 +71,9 @@ func (n *Node) hearState(from string, body json.RawMessage) {
 	n.table.mu.Lock()
 	defer n.table.mu.Unlock()
 	n.table.states[from] = state
+	if state.Host != "" {
+		n.table.hosts[from] = state.Host
+	}
 	n.table.ring()
 }
 

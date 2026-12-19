@@ -6,10 +6,12 @@
 package bind
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -128,6 +130,7 @@ type device struct {
 	Version  string `json:"version"`  // the app's version, for anonymous usage counts
 	Language string `json:"language"` // the person's language tag, e.g. "en-IN"
 	Source   string `json:"source"`   // how the app was installed, e.g. "sideload"
+	Scheme   string `json:"scheme"`   // the app's own links, e.g. "xenon"; each build of an app on one device has its own
 }
 
 // New reads the app's settings, e.g.
@@ -161,7 +164,7 @@ func New(settings string, host Host) (*Xenon, error) {
 	})
 	x.toolHolds = newHolds(toolIdle, x.releaseFromTools)
 	x.asking = x.newAsking()
-	x.accounts = providers.Open(c.Accounts, host, func(s providers.Status) {
+	x.accounts = providers.Open(c.Accounts, host, template.URL(cmp.Or(d.Scheme, "xenon")+"://"), func(s providers.Status) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
@@ -177,6 +180,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		AppTools: d.Tools,
 		RunOnApp: x.runOnApp,
 		SelfName: x.selfName,
+		MayAct:   x.mayAct,
 		Peers:    x.peers,
 		Reach:    func(device string) mcp.Transport { return toolsOn{x, device} },
 		Files:    x.files,

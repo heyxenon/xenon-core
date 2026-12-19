@@ -67,6 +67,8 @@ names, without AI or with it:
   `plugins/<name>/plugin.json`, with what it stores in `storage.json` and
   its runs in `runs.json` beside it, and Pause all in `plugins/paused.json`.
 
+A store build (`-tags store`) has no `write_plugin` and runs no code: goja isn't in it.
+
 The JS engine is [goja](https://github.com/dop251/goja) and the schedule is a
 cron line read by [gronx](https://github.com/adhocore/gronx).
 
@@ -162,7 +164,7 @@ person's own devices are trusted for both. `from` is the device that sent
 it, or what on this one did:
 - **iPhone and Mac:** the Shortcuts action Tell xenon, with a name and
   text, from `shortcut`.
-- **Android:** another app's broadcast `dev.xenon.SIGNAL` with the extras
+- **Android:** another app's broadcast `dev.xenon.SIGNAL` (`dev.xenon.play.SIGNAL` to the Play build) with the extras
   `name` and `text`, from that app's package when Android names it, or
   else `app`.
 - **Linux and Windows:** `Xenon.Desktop signal <name> [text]`, from

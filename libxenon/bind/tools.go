@@ -48,6 +48,14 @@ func (x *Xenon) selfName() (string, error) {
 	return node.Name, nil
 }
 
+func (x *Xenon) mayAct(ctx context.Context, device string) error {
+	node, err := x.node()
+	if err != nil {
+		return err
+	}
+	return node.MayAct(ctx, device)
+}
+
 func (x *Xenon) peers(ctx context.Context) ([]network.Peer, error) {
 	node, err := x.node()
 	if err != nil {
