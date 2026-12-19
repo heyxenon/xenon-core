@@ -92,10 +92,13 @@ linux-x64)
 	' sh "$server $every_cpu" "${JOBS:-2}" "$LLAMA" "$(id -u):$(id -g)"
 	;;
 linux-arm64)
+	# Ubuntu 22.04's gcc 11 rejects the armv9.2 (SME) CPU variant's -march; its clang 15 takes it.
+	# OpenMP stays off, as clang's libomp isn't on the computers xenon runs on.
 	docker run --rm --platform linux/arm64 --cpus "${JOBS:-2}" -v "$tmp:/w" -w /w "$UBUNTU" sh -euc '
 		export DEBIAN_FRONTEND=noninteractive
-		apt-get update -qq && apt-get install -qqy build-essential cmake > /dev/null
-		cmake -S src -B /tmp/build $1 -DCMAKE_INSTALL_RPATH="\$ORIGIN" > /dev/null
+		apt-get update -qq && apt-get install -qqy build-essential cmake clang-15 > /dev/null
+		cmake -S src -B /tmp/build $1 -DCMAKE_C_COMPILER=clang-15 -DCMAKE_CXX_COMPILER=clang++-15 -DGGML_OPENMP=OFF \
+			-DCMAKE_INSTALL_RPATH="\$ORIGIN" > /dev/null
 		nice -n 19 cmake --build /tmp/build --target llama-server -j "$2" > /dev/null
 		cp /tmp/build/bin/llama-server /tmp/build/bin/*.so "llama-$3/"
 		chown -R "$4" "llama-$3"
