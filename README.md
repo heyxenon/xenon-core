@@ -11,6 +11,7 @@
 
 [![checks](https://github.com/heyxenon/xenon-core/actions/workflows/checks.yml/badge.svg)](https://github.com/heyxenon/xenon-core/actions/workflows/checks.yml)
 [![licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-3366e6)](LICENSE)
+[![openssf scorecard](https://img.shields.io/ossf-scorecard/github.com/heyxenon/xenon-core)](https://scorecard.dev/viewer/?uri=github.com/heyxenon/xenon-core)
 
 </div>
 
