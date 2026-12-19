@@ -1,5 +1,7 @@
 #!/bin/sh
 # Builds the Go side of an app: ./build.sh android, apple or desktop.
+# android-store and apple-store build the library with the store tag, which
+# leaves out what the app stores forbid (network.Store), beside the full one.
 # -s -w leaves out Go's debug information, which cuts the library by a quarter.
 # -trimpath leaves the builder's folders out, so a build shows no local paths.
 # ts_omit_peerapiserver leaves out tsnet's peer API, which xenon doesn't use
@@ -9,12 +11,25 @@
 set -e
 cd "$(dirname "$0")"
 # USAGE_SECRET is the anonymous usage counts' API secret; without it they are never sent.
-ldflags="-s -w -X github.com/heyxenon/xenon-core/libxenon/internal/usage.secret=$USAGE_SECRET"
+# Store builds send no counts, so they never get it.
+secret=$USAGE_SECRET
 tags=ts_omit_peerapiserver
+store=
 case "$1" in
-android)
+*-store) tags=$tags,store store=-store secret= ;;
+esac
+ldflags="-s -w -X github.com/heyxenon/xenon-core/libxenon/internal/usage.secret=$secret"
+# NO_CHATGPT=1 leaves ChatGPT sign-in out, should its terms need that.
+[ -z "$NO_CHATGPT" ] || tags=$tags,no_chatgpt
+case "$1" in
+android | android-store)
 	mkdir -p ../../android/app/libs
-	gomobile bind -target="${ANDROID_TARGET:-android}" -androidapi 25 -trimpath -tags=$tags -ldflags="$ldflags -checklinkname=0" -o ../../android/app/libs/xenon.aar ./bind
+	gomobile bind -target="${ANDROID_TARGET:-android}" -androidapi 25 -trimpath -tags=$tags -ldflags="$ldflags -checklinkname=0" -o ../../android/app/libs/xenon$store.aar ./bind
+	;;
+apple-store)
+	# The iPhone and watch store app; it uses the llama and hearing frameworks that apple puts in Vendor.
+	mkdir -p ../../apple/Vendor/store
+	gomobile bind -target=ios -trimpath -tags=$tags -ldflags="$ldflags" -o ../../apple/Vendor/store/Xenon.xcframework ./bind
 	;;
 apple)
 	gomobile bind -target=ios,iossimulator,macos -trimpath -tags=$tags -ldflags="$ldflags" -o ../../apple/Vendor/Xenon.xcframework ./bind
@@ -52,5 +67,5 @@ desktop)
 		cp "$(../hearing/build.sh $flavour)"/* ../../desktop/libs/
 	fi
 	;;
-*) echo "usage: $0 android|apple|desktop" >&2; exit 2 ;;
+*) echo "usage: $0 android|android-store|apple|apple-store|desktop" >&2; exit 2 ;;
 esac

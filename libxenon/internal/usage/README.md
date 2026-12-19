@@ -1,6 +1,6 @@
 # usage
 
-Anonymous usage sharing. It is **off** until the person turns on "Share anonymous usage" (calls `usage` and `usage.share`). While it is off, nothing new is sent and no event is built; a count already on its way when it is turned off may still arrive.
+Anonymous usage sharing. It is **off** until the person turns on "Share usage counts" (calls `usage` and `usage.share`). A store build (`-tags store`) sends nothing, whatever the setting or secret, and `usage` answers `"offered":false` so its app hides the switch. While it is off, nothing new is sent and no event is built; a count already on its way when it is turned off may still arrive.
 
 ## What is sent
 

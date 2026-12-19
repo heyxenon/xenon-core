@@ -95,6 +95,22 @@ forgets them and hears "removed". A device can't remove itself; it leaves the ne
 joins by code sends it with `AskCode`, and the join service first deletes that device's old
 offline copy, so a reinstalled watch keeps its name instead of becoming "watch-2".
 
+### Host and origin
+
+`State.Host` names the phone or computer a device runs on, never by its name, which goes stale on a rename
+or a reinstall. It is this install's DeviceID hashed with the network (`hostSeed`), so one device has
+unrelated hosts in two networks. Two xenon apps on one device, such as the sideloaded and the store app on
+a phone, each tell their network address on the first free loopback port from `hostPort`, find each other
+there, and tell the least of their hosts (`agreeHost`). Until each has told its state, the host is "".
+
+Every call says whom it acts for, in the `Xenon-Origin` header: the agent's device and its host. A device
+that calls another for a third passes the third's origin on, so a chain of calls still counts as its first
+device's. `Serve` turns away every call from another xenon app of this device, or made for one, but the
+link: one found on the loopback, or one that tells this host. So an app beside it, such as a store build,
+can't use this one's tools, screen, chats or plugins. The loopback only finds xenon apps, by the address
+they tell there, and is used for nothing else. A host not known yet, as at the start or from an older
+version or the watch, counts as another device's, so a call from another device is never refused for it.
+
 ### Why links
 
 - Pushes go over one WebSocket, so a device hears a change at once and in order.

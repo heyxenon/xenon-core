@@ -104,7 +104,7 @@ func (a *app) changed(s Status) {
 }
 
 func (a *app) open(i *issuer) *Account {
-	return Open([]Config{i.provider()}, a, a.changed)[0]
+	return Open([]Config{i.provider()}, a, "xenon://", a.changed)[0]
 }
 
 func accessToken(t *testing.T, a *Account) string {

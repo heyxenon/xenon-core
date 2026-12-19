@@ -186,3 +186,35 @@ func TestResolve(t *testing.T) {
 		t.Errorf("the gate was asked %d times, want 2", asked)
 	}
 }
+
+// Through the app, a store build sends a file of a folder the person chose
+// and a photo they pick, each under its own name, and nothing elsewhere.
+func TestSendThroughTheApp(t *testing.T) {
+	phone := Folder{Dir: t.TempDir()}
+	mac := sender(t, phone)
+	mac.Allow = func(context.Context, string) error { return nil }
+	held := filepath.Join(t.TempDir(), "fd-7")
+	_ = os.WriteFile(held, []byte("pdf"), 0o644)
+	mac.App = func(_ context.Context, name string, args map[string]any) (map[string]any, error) {
+		switch name {
+		case "files.folders":
+			return map[string]any{"folders": []string{"/storage/Documents"}}, nil
+		case "files.open":
+			return map[string]any{"path": held, "name": "report.pdf"}, nil
+		case "files.pick":
+			return map[string]any{"path": held, "name": "IMG_1.jpg"}, nil
+		}
+		return nil, errors.New("no call " + name)
+	}
+
+	_, got, err := mac.Send(t.Context(), nil, sendFilesArgs{Files: []string{"/storage/Documents/report.pdf", "photo"}, To: "phone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent := got.(sentList).Sent; sent[0].As != "report.pdf" || sent[1].As != "IMG_1.jpg" {
+		t.Errorf("sent %+v", sent)
+	}
+	if _, _, err := mac.Send(t.Context(), nil, sendFilesArgs{Files: []string{"/storage/Music/song.mp3"}, To: "phone"}); err == nil {
+		t.Error("sent a file outside the chosen folders")
+	}
+}

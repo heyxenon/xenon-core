@@ -50,8 +50,13 @@ type entry struct {
 	mcp.Tool
 	Descriptions map[network.Platform]string `json:"descriptions"` // where a platform's words differ
 	Platforms    []network.Platform          `json:"platforms"`
-	WaitSeconds  int                         `json:"waitSeconds"` // how long Go waits for the app's answer, if not a minute
-	Acts         bool                        `json:"acts"`        // it acts on a screen, so it runs alone on its device
+	WaitSeconds  int                         `json:"waitSeconds"`       // how long Go waits for the app's answer, if not a minute
+	Acts         bool                        `json:"acts"`              // it acts on a screen, so it runs alone on its device
+	Sees         bool                        `json:"sees"`              // it reads this device's screen
+	NotInStore   bool                        `json:"notInStore"`        // it acts on this device without a screen tool, so store builds leave it out
+	StoreWords   map[network.Platform]string `json:"storeDescriptions"` // where a store build's words differ from Descriptions
+	InStore      bool                        `json:"inStore"`           // store builds keep it, though it acts
+	AsksInStore  bool                        `json:"asksInStore"`       // store builds ask the person first, with the word tools.<name>_ask
 	Size         Size                        `json:"-"`
 }
 
@@ -71,8 +76,8 @@ func load() []entry {
 	if err != nil {
 		panic(err)
 	}
-	list := make([]entry, len(names))
-	for i, name := range names {
+	list := make([]entry, 0, len(names))
+	for _, name := range names {
 		raw, err := jsonc.ReadFile(name)
 		if err != nil {
 			panic(err)
@@ -80,14 +85,16 @@ func load() []entry {
 		if raw, err = hujson.Standardize(raw); err != nil {
 			panic(fmt.Sprintf("%s: %v", name, err))
 		}
-		if err := json.Unmarshal(raw, &list[i]); err != nil {
+		var e entry
+		if err := json.Unmarshal(raw, &e); err != nil {
 			panic(fmt.Sprintf("%s: %v", name, err))
 		}
-		list[i].Name = strings.TrimSuffix(path.Base(name), ".jsonc")
-		list[i].Size = Size(path.Base(path.Dir(name)))
-		if !slices.Contains([]Size{Essential, Standard, Extended}, list[i].Size) {
-			panic(fmt.Sprintf("%s: no size named %q", name, list[i].Size))
+		e.Name = strings.TrimSuffix(path.Base(name), ".jsonc")
+		e.Size = Size(path.Base(path.Dir(name)))
+		if !slices.Contains([]Size{Essential, Standard, Extended}, e.Size) {
+			panic(fmt.Sprintf("%s: no size named %q", name, e.Size))
 		}
+		list = append(list, e)
 	}
 	return list
 }
@@ -124,18 +131,30 @@ func Server(d Device) (*Tools, error) {
 	s := mcp.NewServer(&mcp.Implementation{Name: "xenon"}, nil)
 	s.AddReceivingMiddleware(plainArguments, unlisted, logged, oneActor())
 	folder := files.Folder{Dir: d.Files, Allow: d.allow, Open: d.open}
+	if network.Store && d.Platform == network.Android {
+		folder.App = d.RunOnApp
+	}
 	mcp.AddTool(s, files.ReceiveTool, folder.Receive)
 	goTools := d.goTools(folder)
 	for _, e := range catalogue {
-		if !slices.Contains(e.Platforms, d.Platform) {
+		if !slices.Contains(e.Platforms, d.Platform) || network.Store && e.onOwnDevice() {
 			continue
 		}
 		t := e.Tool
 		t.Description = cmp.Or(e.Descriptions[d.Platform], t.Description)
+		if network.Store {
+			t.Description = cmp.Or(e.StoreWords[d.Platform], t.Description)
+		}
 		if add, ok := goTools[t.Name]; ok {
 			add(s, &t)
 		} else if slices.Contains(d.AppTools, t.Name) {
+			asks := network.Store && e.AsksInStore
 			mcp.AddTool(s, &t, func(ctx context.Context, _ *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, any, error) {
+				if asks {
+					if yes, err := d.Ask(ctx, &words.Word{Key: "tools." + t.Name + "_ask"}, &words.Word{Key: "common.allow"}); !yes || err != nil {
+						return said("The person didn't allow %s, so nothing was done.", t.Name), nil, err
+					}
+				}
 				return d.appToolResult(ctx, t.Name, args)
 			})
 		}
@@ -315,6 +334,14 @@ func screenOf(call *mcp.CallToolRequest) string {
 	var args struct{ Device string }
 	_ = json.Unmarshal(call.Params.Arguments, &args)
 	return "bluetooth " + args.Device
+}
+
+// onOwnDevice says whether e acts on this device itself, which a store
+// build never serves: it reads or acts on its screen, as a Bluetooth tool
+// doesn't, or acts otherwise, as a command does. An app launch is kept.
+func (e entry) onOwnDevice() bool {
+	onScreen := e.Sees || e.Acts && !strings.HasPrefix(e.Name, "bluetooth_")
+	return !e.InStore && (e.NotInStore || onScreen)
 }
 
 // acts says whether the tool named acts on a screen.

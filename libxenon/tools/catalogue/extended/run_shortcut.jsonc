@@ -10,5 +10,7 @@
     "additionalProperties": false,
   },
   "whileLocked": true,
+  // It acts on this device itself, which a store build never does.
+  "notInStore": true,
   "platforms": ["ios", "macos"],
 }

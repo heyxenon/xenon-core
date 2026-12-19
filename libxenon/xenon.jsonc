@@ -6,6 +6,7 @@
     "controlUrl": "https://heyxenon.store", // the Headscale server
     "joinSeconds": 60, // joining fails after this long
     "peerPort": 8790, // where devices reach each other's xenon
+    "hostPort": 47390, // the first of 8 loopback ports where the xenon apps of one device find each other
     "joinUrl": "https://heyxenon.store/add-device", // the join service, for a device waiting to be added
     "memberUrl": "http://xenon-join:8791", // the join service inside the network, for adding or removing a device
     "relayUrl": "https://heyxenon.store/relay", // the watch's connections, as watchOS opens no sockets

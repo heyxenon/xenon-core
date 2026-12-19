@@ -103,7 +103,7 @@ func (u *Usage) Share(on bool) {
 	case !on:
 		u.kept.Client = ""
 	}
-	u.kept.Share = on
+	u.kept.Share = on && Offered
 	u.save()
 	u.mu.Unlock()
 }
@@ -132,7 +132,7 @@ func (u *Usage) Count(name string, params map[string]any) {
 	u.mu.Lock()
 	sharing, id := u.kept.Share, u.kept.Client
 	u.mu.Unlock()
-	if !sharing || secret == "" || u.opts.MeasurementID == "" {
+	if !sharing || !Offered || secret == "" || u.opts.MeasurementID == "" {
 		return
 	}
 	d := u.opts.Device

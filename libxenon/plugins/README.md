@@ -72,6 +72,11 @@ names, without AI or with it:
   `plugins/<name>/plugin.json`, with what it stores in `storage.json` and
   its runs in `runs.json` beside it, and Pause all in `plugins/paused.json`.
 
+A store build (`-tags store`) keeps plugins, code too. They reach only the tools it serves, and it
+serves none that act on its own device; the Bluetooth tools still act on another device. A plugin there
+is turned on only from its own device's app, with `reviewed` still its review, never from another
+device's Plugins page, and Run now waits until it is on.
+
 The JS engine is [goja](https://github.com/dop251/goja) and the schedule is a
 cron line read by [gronx](https://github.com/adhocore/gronx).
 
@@ -167,7 +172,7 @@ person's own devices are trusted for both. `from` is the device that sent
 it, or what on this one did:
 - **iPhone and Mac:** the Shortcuts action Tell xenon, with a name and
   text, from `shortcut`.
-- **Android:** another app's broadcast `dev.xenon.SIGNAL` with the extras
+- **Android:** another app's broadcast `dev.xenon.SIGNAL` (`dev.xenon.play.SIGNAL` to the Play build) with the extras
   `name` and `text`, from that app's package when Android names it, or
   else `app`.
 - **Linux and Windows:** `Xenon.Desktop signal <name> [text]`, from
@@ -182,8 +187,8 @@ Each device tells its `hears` in its state.
 | Call | Takes | Answers |
 |---|---|---|
 | `plugins` | `{}` | `[Plugin]`, by title |
-| `plugin.on` | `{"device"?,"name","on"}` | `{}` |
-| `plugin.run` | `{"device"?,"name"}` | `{}`; runs it once now, even when it is off, since the person asked |
+| `plugin.on` | `{"device"?,"name","on","reviewed"?}` | `{}`; `reviewed` is the plugin's `review` from the list the app showed before On, a hash of its code, prompt, tools and triggers |
+| `plugin.run` | `{"device"?,"name"}` | `{}`; runs it once now, even when it is off, since the person asked (not in a store build) |
 | `plugin.remove` | `{"device"?,"name"}` | `{}` |
 | `plugin.event` | `Event` | `{}`; something the app heard, which sets off the plugins that wait for it |
 | `plugins.everywhere` | `{}` | `{"paused","devices":[{"device","online","plugins","problem"?}],"problem"?}`, this device first; an away device lists none, a device's `problem`, a Word, says why one online listed none, and the outer `problem`, a Word, says the other devices couldn't be known |

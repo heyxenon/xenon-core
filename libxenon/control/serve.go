@@ -20,6 +20,7 @@ const (
 	unlinkPath = "/unlink/"
 	ringPath   = "/ring/"
 	bellPath   = "/bell/"
+	stopPath   = "/stop"
 )
 
 // Routes adds to routes what the other devices call on this one for control.
@@ -28,6 +29,17 @@ func (b *Buddy) Routes(routes *http.ServeMux) {
 	routes.HandleFunc("POST "+unlinkPath+"{target}", b.serveUnlink)
 	routes.HandleFunc("POST "+ringPath+"{target}", b.serveRing)
 	routes.HandleFunc("GET "+bellPath+"{target}", b.serveBell)
+	routes.HandleFunc("POST "+stopPath, b.serveStop)
+}
+
+// serveStop is the peers' POST /stop: the device this keyboard is linked to
+// asks it to stop pressing there, as its person pressed Stop.
+func (b *Buddy) serveStop(w http.ResponseWriter, r *http.Request) {
+	if network.Caller(r) != b.node.StateOf(b.node.Name).LinkedTo {
+		http.Error(w, (&words.Word{Key: "control.not_pressing_you", Args: words.Args{"device": b.node.Name}}).Error(), http.StatusForbidden)
+		return
+	}
+	b.stopServed()
 }
 
 // serveUnlink is the peers' POST /unlink/{target}: another keyboard links

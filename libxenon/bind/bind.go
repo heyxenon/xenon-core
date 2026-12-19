@@ -6,14 +6,17 @@
 package bind
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 	_ "time/tzdata" // iOS has no tz database Go can read
@@ -132,6 +135,7 @@ type device struct {
 	Version  string `json:"version"`  // the app's version, for anonymous usage counts
 	Language string `json:"language"` // the person's language tag, e.g. "en-IN"
 	Source   string `json:"source"`   // how the app was installed, e.g. "sideload"
+	Scheme   string `json:"scheme"`   // the app's own links, e.g. "xenon"; each build of an app on one device has its own
 }
 
 // New reads the app's settings, e.g.
@@ -174,7 +178,8 @@ func New(settings string, host Host) (*Xenon, error) {
 	})
 	x.toolHolds = newHolds(toolIdle, x.releaseFromTools)
 	x.asking = x.newAsking()
-	x.accounts = providers.Open(c.Accounts, host, func(s providers.Status) {
+	c.Accounts = slices.DeleteFunc(c.Accounts, func(a providers.Config) bool { return slices.Contains(accountsLeftOut, a.ID) })
+	x.accounts = providers.Open(c.Accounts, host, template.URL(cmp.Or(d.Scheme, "xenon")+"://"), func(s providers.Status) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
@@ -474,8 +479,8 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		}) error {
 			return x.asking.Answer(a.ID, a.Allow)
 		})(args)
-	case "usage": // answers {"share":false}
-		return reply(map[string]bool{"share": x.usage.Sharing()}, nil)
+	case "usage": // answers {"share":false,"offered":true}; a store build offers no sharing, so its app hides the switch
+		return reply(map[string]bool{"share": x.usage.Sharing(), "offered": usage.Offered}, nil)
 	case "usage.share": // {"on":true}
 		return with(func(a struct{ On bool }) error { x.usage.Share(a.On); return nil })(args)
 	case "accounts":

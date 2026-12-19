@@ -92,7 +92,9 @@ func TestControlStartsAtOnceAndStopsFromTheTarget(t *testing.T) {
 	if err := first.Control(context.Background(), "target"); err != nil {
 		t.Fatal(err)
 	}
-	target.StopControl()
+	if err := target.StopControl(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case <-ended:
 	case <-time.After(20 * time.Second):
@@ -255,6 +257,43 @@ func TestBluetoothOffEnds(t *testing.T) {
 	}
 	if s := mac.node.StateOf("mac"); s.LinkedTo != "" || s.ControlledBy != "" {
 		t.Fatalf("the buddy still says it is linked to %q and controlled by %q", s.LinkedTo, s.ControlledBy)
+	}
+}
+
+// The person's Stop on a device a keyboard presses on ends that control,
+// also when the keyboard presses as its own controller.
+func TestStopFromTheKeyboardsTarget(t *testing.T) {
+	control := networktest.Control(t)
+	mac := networktest.Join(t, control, "mac")
+	keyboard, err := NewBuddy(mac, t.TempDir(), func(Op) error { return nil }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := keyboard.paired("iphone", network.IOS); err != nil {
+		t.Fatal(err)
+	}
+	serveOn(t, mac, keyboard)
+	ended := make(chan string, 1)
+	controller := NewController(mac, keyboard, func(device string) { ended <- device })
+	iphone := networktest.Join(t, control, "iphone")
+	target := pressingOn(t, iphone, nil)
+	serveOn(t, iphone, target)
+	if err := controller.Control(context.Background(), "iphone"); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); iphone.StateOf("mac").LinkedTo != "iphone"; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the iphone never heard the keyboard link")
+		}
+	}
+
+	if err := target.StopControl(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ended:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the keyboard kept pressing after Stop")
 	}
 }
 
