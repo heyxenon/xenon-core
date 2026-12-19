@@ -42,13 +42,14 @@ desktop)
 		cp "$(../hearing/build.sh windows-x64)"/* ../../desktop/libs/
 	else
 		go build -trimpath -tags=$tags -ldflags="$ldflags" -o ../../desktop/libs/xenon-stdio ./cmd/xenon-stdio
-		# GOARCH=arm64 builds for an arm64 computer from any machine.
+		# GOARCH=arm64, with CGO_ENABLED=1 and an arm64 CC, builds for an arm64 computer from any machine.
 		case $(go env GOARCH) in
-		arm64) lib=$(../llama/build.sh linux-arm64) ;;
-		*) lib=$(../llama/build.sh linux-x64) ;;
+		arm64) flavour=linux-arm64 ;;
+		*) flavour=linux-x64 ;;
 		esac
+		lib=$(../llama/build.sh $flavour)
 		cp "$lib"/llama-server "$lib"/*.so ../../desktop/libs/
-		cp "$(../hearing/build.sh linux-x64)"/* ../../desktop/libs/
+		cp "$(../hearing/build.sh $flavour)"/* ../../desktop/libs/
 	fi
 	;;
 *) echo "usage: $0 android|apple|desktop" >&2; exit 2 ;;
