@@ -42,6 +42,9 @@ func NewController(node *network.Node, buddy *Buddy, ended func(target string)) 
 // Control starts pressing on target through the first of route's tries
 // that works.
 func (c *Controller) Control(ctx context.Context, target string) error {
+	if err := c.node.MayAct(ctx, target); err != nil {
+		return err
+	}
 	peers, err := c.node.Peers(ctx)
 	if err != nil {
 		return err

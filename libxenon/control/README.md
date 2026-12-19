@@ -203,7 +203,8 @@ watch iphone, or hand it a chat
 - **An iPhone watching itself,** for its own model's tools, has its own broadcast's frames, with no
   connection. Its keyboard then goes Home, so typing lands in other apps, not in xenon's chat, and the
   broadcast keeps xenon running behind them. The model opens apps by tapping their icons there.
-- Pressing asks no one: the device is the same person's, and the person paired it.
+- Pressing asks no one: the device is the same person's, and the person paired it. `Control` and the
+  keyboard's `/press/` still keep `network.MayAct`: a store build's agent never presses on its own host.
 - None of them but `bluetooth_status` runs while the device the model runs on is locked.
 - Pressing takes control of the device through `Controller.Control`, as a person does, unless this
   device controls it already, and lets go when the turn ends, or 2 minutes after the tools last

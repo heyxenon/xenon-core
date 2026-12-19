@@ -89,6 +89,25 @@ keychain, the Mac's hardware UUID, Windows' `MachineGuid`, Linux's `/etc/machine
 devices have the same one, the one that joined earlier counts as removed, so reinstalling xenon
 leaves no copy behind.
 
+### Host and origin
+
+`State.Host` names the phone or computer a device runs on, never by its name, which goes stale on a rename
+or a reinstall. It is this install's DeviceID hashed with the network (`hostSeed`), so one device has
+unrelated hosts in two networks. Two xenon apps on one device, such as the sideloaded and the store app on
+a phone, each tell their network address on the first free loopback port from `hostPort`, find each other
+there, and tell the least of their hosts (`agreeHost`). Until each has told its state, the host is "".
+
+Every call says whom it acts for, in the `Xenon-Origin` header: the agent's host, and whether it is a store
+build's (`State.Store`). A device that calls another for a third passes the third's origin on, so a chain
+of calls still counts as its first device's. `MayAct(ctx, target)` keeps two rules, refusing when it can't
+tell:
+
+- A store build's agent never acts on its own host: on itself, another app of its phone, or through a
+  keyboard or a device in between.
+- A device acts on itself for its own agent, and for devices on other hosts only.
+
+The full build otherwise acts as before: the person's own devices trust each other.
+
 ### Why links
 
 - **All HTTP**, as before: a device can't push, so chats needed a "news" call followed by a "pull",

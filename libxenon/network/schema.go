@@ -9,6 +9,10 @@ type State struct {
 	Kind     Kind     `json:"kind"`
 	Platform Platform `json:"platform"`
 
+	// Host is the phone or computer it runs on: the same for every xenon there, and unrelated across networks.
+	Host  string `json:"host"`
+	Store bool   `json:"store"` // a store build, whose own agent never acts on its host
+
 	// Control: who can press on whom, and who is pressing now.
 	Presses      bool   `json:"presses"`      // it can press on itself now, e.g. its accessibility is on
 	ControlledBy string `json:"controlledBy"` // the device pressing through it now, or ""; set by whoever presses

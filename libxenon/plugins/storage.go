@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/dop251/goja"
 	"tailscale.com/atomicfile"
 
 	"github.com/heyxenon/xenon-core/libxenon/internal/words"
@@ -73,14 +72,6 @@ func (p *Plugins) saveStorage(name string, kept storage, read []byte) error {
 		return nil
 	}
 	return atomicfile.WriteFile(p.storageFile(name), data, 0o644)
-}
-
-// get is undefined for a key never set, as for a missing property in JS.
-func (s storage) get(key string) any {
-	if value, ok := s[key]; ok {
-		return value
-	}
-	return goja.Undefined()
 }
 
 func (s storage) set(key string, value any) { s[key] = value }

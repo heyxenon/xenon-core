@@ -33,7 +33,7 @@ func TestForgedStatePage(t *testing.T) {
 	i := newIssuer(t)
 	i.wrongState = true
 	a := reader{&app{}, make(chan string, 1)}
-	account := Open([]Config{i.provider()}, a, a.changed)[0]
+	account := Open([]Config{i.provider()}, a, "xenon://", a.changed)[0]
 	if _, err := account.SignIn(t.Context()); err == nil {
 		t.Fatal("a forged state signed in")
 	}

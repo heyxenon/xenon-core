@@ -63,6 +63,10 @@ func (b *Buddy) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, notPaired.Error(), http.StatusNotFound)
 		return
 	}
+	if err := b.node.MayAct(r.Context(), target); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
 	// Opened before answering, so a buddy that can't reach target or a device
 	// whose presser is off loses the race.
 	press, err := b.open(controller, target)

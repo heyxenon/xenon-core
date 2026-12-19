@@ -95,6 +95,7 @@ func (n *Node) watchPeers(changed func([]Peer)) error {
 	if err != nil {
 		return err
 	}
+	n.agreeHost(peers)
 	own := n.StateOf(n.Name)
 	changed(peers)
 
@@ -109,6 +110,7 @@ func (n *Node) watchPeers(changed func([]Peer)) error {
 		if err != nil {
 			return err
 		}
+		n.agreeHost(now)
 		// A peer can change in ways Peer doesn't show, like its keys.
 		if self := n.StateOf(n.Name); !reflect.DeepEqual(now, peers) || !reflect.DeepEqual(self, own) {
 			peers, own = now, self

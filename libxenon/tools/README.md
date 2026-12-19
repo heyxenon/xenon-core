@@ -7,6 +7,7 @@ The things the model can do on a device: press, open apps, read the calendar, se
 - An app's tool that lacks an access fails with `{"needs":["your calendar"]}`. Go then shows the app's "Needs your OK" card (`permissions/`), and runs the tool again once the person allows it. A Not now keeps xenon from asking again for half an hour, and the model reads why it can't go on.
 - The platform parts, such as Android accessibility or Mac events, live in the apps and are reached through `bind`.
 - `bluetooth.go` has the tools that press on a device through a Bluetooth keyboard; see [control](../control/README.md).
+- A store build (`-tags store`) leaves out the tools marked `"notInStore"`, and gives other devices no tool that acts on its own screen or reads it (`"acts"`, `"sees"`). Other devices get those tools of a full build only from another host ([network](../network/README.md#host-and-origin)).
 
 ```sh
 go test ./tools/...

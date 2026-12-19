@@ -44,7 +44,7 @@ func TestTwoDevices(t *testing.T) {
 	for seen := false; !seen; {
 		select {
 		case peers := <-lists:
-			seen = len(peers) == 1 && peers[0].Online && reflect.DeepEqual(peers[0].State, twoConfig.State)
+			seen = len(peers) == 1 && peers[0].Online && reflect.DeepEqual(peers[0].State, two.StateOf(two.Name))
 		case <-timeout:
 			t.Fatalf("%s never saw %s online with its state", one.Name, two.Name)
 		}

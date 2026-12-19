@@ -75,7 +75,7 @@ func (a *Account) signIn(ctx context.Context, deviceID string) (token *oauth2.To
 		asked = append(asked, oauth2.SetAuthURLParam(s.DeviceParam, deviceID))
 	}
 
-	back, server := serveCallback(listener, s.CallbackPath)
+	back, server := serveCallback(listener, s.CallbackPath, a.appLink)
 	defer stop(server)
 	defer func() { back.end(err == nil) }()
 

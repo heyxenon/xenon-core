@@ -49,6 +49,9 @@ func (s *Screen) Watch(ctx context.Context, device string, size int) error {
 // WatchShown is Watch that returns only once device's screen shows here, or
 // with why the watch ended before it did.
 func (s *Screen) WatchShown(ctx context.Context, device string, size int) error {
+	if err := s.node.MayAct(ctx, device); err != nil {
+		return err
+	}
 	if device == s.node.Name {
 		return s.watchOwn(ctx)
 	}
