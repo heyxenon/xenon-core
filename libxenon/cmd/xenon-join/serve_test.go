@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"tailscale.com/ipn"
+	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
 	"tailscale.com/tstest/integration/testcontrol"
 	"tailscale.com/types/logger"
@@ -32,7 +34,7 @@ func TestAddingADeviceByItsCode(t *testing.T) {
 	control := nettest.Control(t)
 	api := &fakeHeadscale{control: control, nodes: twoWatchesAndAPhone}
 	devices := keptDevices(t, map[string]string{"1": "watch-id", "3": "another-watch-id"})
-	waitingURL, memberURL := startServer(t, control, api, devices)
+	waitingURL, memberURL := startServer(t, control, api, zitadel{}, devices)
 	phone := networktest.Join(t, control, "phone")
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
@@ -103,7 +105,7 @@ func TestRemovingOnlyInTheCallersNetwork(t *testing.T) {
 	control := nettest.People(t)
 	api := &fakeHeadscale{}
 	devices := keptDevices(t, map[string]string{"20": "tablet-id"})
-	_, memberURL := startServer(t, control, api, devices)
+	_, memberURL := startServer(t, control, api, zitadel{}, devices)
 	phone := networktest.Join(t, control, "phone")
 	stranger := networktest.Join(t, control, "stranger")
 	phoneNode := nodeOf(t, control, "phone")
@@ -132,6 +134,106 @@ func TestRemovingOnlyInTheCallersNetwork(t *testing.T) {
 	}
 	if devices.of("20") != "" {
 		t.Errorf("kept %v", devices.byNode)
+	}
+}
+
+// A phone deletes its own network: the person's sign-in, each device of it,
+// itself last, then the network's user. Another network's devices and
+// account stay.
+func TestDeletingOnlyTheCallersNetwork(t *testing.T) {
+	control := nettest.People(t)
+	signIns := startZitadel(t)
+	api := &fakeHeadscale{issuer: signIns.url}
+	devices := keptDevices(t, map[string]string{"20": "tablet-id"})
+	_, memberURL := startServer(t, control, api, signIns.zitadel, devices)
+	phone := networktest.Join(t, control, "phone")
+	networktest.Join(t, control, "stranger")
+	phoneNode := nodeOf(t, control, "phone")
+	api.setNodes(phoneNode, fakeNode{ID: "20", GivenName: "tablet", user: phoneNode.user}, nodeOf(t, control, "stranger"))
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	if err := phone.DeleteNetwork(ctx, memberURL); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := api.deletedNodes(), []string{"20", phoneNode.ID}; !slices.Equal(got, want) {
+		t.Errorf("deleted nodes %v, want %v: the tablet, then the phone", got, want)
+	}
+	if got, want := api.deletedUsers(), []string{phoneNode.user}; !slices.Equal(got, want) {
+		t.Errorf("deleted users %v, want only the phone's, %v", got, want)
+	}
+	if got, want := signIns.deletedUsers(), []string{strings.TrimPrefix(phoneNode.user, "person-")}; !slices.Equal(got, want) {
+		t.Errorf("deleted sign-ins %v, want only the phone's, %v", got, want)
+	}
+	if devices.of("20") != "" {
+		t.Errorf("kept %v", devices.byNode)
+	}
+}
+
+// A network whose sign-in can't be deleted, here as Zitadel isn't set up,
+// stays whole, so the person can ask again.
+func TestDeletingKeepsTheNetworkWhenTheSignInStays(t *testing.T) {
+	control := nettest.People(t)
+	api := &fakeHeadscale{issuer: "https://auth.example"}
+	_, memberURL := startServer(t, control, api, zitadel{}, keptDevices(t, nil))
+	phone := networktest.Join(t, control, "phone")
+	api.setNodes(nodeOf(t, control, "phone"))
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	if err := phone.DeleteNetwork(ctx, memberURL); !isWord(err, "leave.delete_couldnt") {
+		t.Errorf("deleting: %v", err)
+	}
+	if len(api.deletedNodes()) != 0 || len(api.deletedUsers()) != 0 {
+		t.Errorf("deleted nodes %v and users %v, want none", api.deletedNodes(), api.deletedUsers())
+	}
+}
+
+// A reported answer is kept with the person's note and their network, and
+// nothing else.
+func TestReportKept(t *testing.T) {
+	control := nettest.People(t)
+	kept := &reports{path: filepath.Join(t.TempDir(), "reports.jsonl")}
+	_, memberURL := startServerKeeping(t, control, &fakeHeadscale{}, zitadel{}, keptDevices(t, nil), kept)
+	phone := networktest.Join(t, control, "phone")
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	if err := phone.SendReport(ctx, memberURL, network.Report{Answer: "Paris is in Italy.", Note: "wrong"}); err != nil {
+		t.Fatal(err)
+	}
+	line, _ := os.ReadFile(kept.path)
+	var got struct {
+		Network int64
+		network.Report
+	}
+	if err := json.Unmarshal(line, &got); err != nil || got.Answer != "Paris is in Italy." || got.Note != "wrong" || got.Network == 0 {
+		t.Errorf("kept %s", line)
+	}
+}
+
+// Reports go after 30 days, and with their account.
+func TestReportsGo(t *testing.T) {
+	kept := &reports{path: filepath.Join(t.TempDir(), "reports.jsonl")}
+	old, _ := json.Marshal(report{Time: time.Now().AddDate(0, 0, -31), Network: 1, Report: network.Report{Answer: "old"}})
+	_ = os.WriteFile(kept.path, append(old, '\n'), reportMode)
+	for user, answer := range map[tailcfg.UserID]string{1: "mine", 2: "theirs"} {
+		if err := kept.keep(user, network.Report{Answer: answer}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := kept.purge(); err != nil {
+		t.Fatal(err)
+	}
+	if err := kept.forget(1); err != nil {
+		t.Fatal(err)
+	}
+	left, _ := os.ReadFile(kept.path)
+	if strings.Contains(string(left), "old") || strings.Contains(string(left), "mine") || !strings.Contains(string(left), "theirs") {
+		t.Errorf("left %s", left)
+	}
+	if info, err := os.Stat(kept.path); err != nil || info.Mode().Perm() != reportMode {
+		t.Errorf("the file's mode is %v, %v", info.Mode(), err)
 	}
 }
 
@@ -165,7 +267,12 @@ func keptDevices(t *testing.T, byNode map[string]string) *devices {
 
 // startServer runs the server as a device of its own, and returns where a
 // device waiting asks for a code and where a device in the network adds one.
-func startServer(t *testing.T, control *testcontrol.Server, api *fakeHeadscale, devices *devices) (waitingURL, memberURL string) {
+func startServer(t *testing.T, control *testcontrol.Server, api *fakeHeadscale, signIns zitadel, devices *devices) (waitingURL, memberURL string) {
+	return startServerKeeping(t, control, api, signIns, devices, &reports{path: filepath.Join(t.TempDir(), "reports.jsonl")})
+}
+
+// startServerKeeping is startServer keeping reports in kept.
+func startServerKeeping(t *testing.T, control *testcontrol.Server, api *fakeHeadscale, signIns zitadel, devices *devices, kept *reports) (waitingURL, memberURL string) {
 	headscaleAPI := httptest.NewServer(api)
 	t.Cleanup(headscaleAPI.Close)
 
@@ -178,7 +285,7 @@ func startServer(t *testing.T, control *testcontrol.Server, api *fakeHeadscale, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := newServer(headscale{url: headscaleAPI.URL, key: "key", client: headscaleAPI.Client(), devices: devices}, whois)
+	s := newServer(headscale{url: headscaleAPI.URL, key: "key", client: headscaleAPI.Client(), devices: devices}, signIns, kept, whois)
 	waiting, members := http.NewServeMux(), http.NewServeMux()
 	s.waitingRoutes(waiting)
 	s.memberRoutes(members)
@@ -225,15 +332,53 @@ func isWord(err error, key string) bool {
 	return errors.As(err, &word) && word.Key == key
 }
 
+// fakeZitadel deletes users by ID, as Zitadel's user API does.
+type fakeZitadel struct {
+	zitadel
+	mu      sync.Mutex
+	deleted []string
+}
+
+func startZitadel(t *testing.T) *fakeZitadel {
+	f := &fakeZitadel{}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, found := strings.CutPrefix(r.URL.Path, "/v2/users/")
+		if r.Method != http.MethodDelete || !found || r.Header.Get("Authorization") != "Bearer zitadel-token" {
+			http.Error(w, "refused", http.StatusForbidden)
+			return
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if slices.Contains(f.deleted, id) {
+			http.Error(w, `{"code":5,"message":"User could not be found"}`, http.StatusNotFound)
+			return
+		}
+		f.deleted = append(f.deleted, id)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(api.Close)
+	f.zitadel = zitadel{url: api.URL, token: "zitadel-token", client: api.Client()}
+	return f
+}
+
+func (f *fakeZitadel) deletedUsers() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.deleted
+}
+
 // fakeHeadscale answers Headscale's user lookup, node list and deletion, and
 // registration, signing the registered device in to control as the real one
-// would. Each user is called "person-" and their ID.
+// would. Each user is called "person-" and their ID, and with issuer, signed
+// in with OIDC as their ID there too.
 type fakeHeadscale struct {
+	issuer  string
 	control *testcontrol.Server
 	mu      sync.Mutex
 	nodes   []fakeNode
 	user    string   // whom the last device was added to
 	deleted []string // the IDs of the nodes deleted
+	users   []string // the names of the users deleted
 }
 
 // fakeNode is a node as Headscale lists it, with its user.
@@ -271,6 +416,18 @@ func (f *fakeHeadscale) deletedNodes() []string {
 	return f.deleted
 }
 
+func (f *fakeHeadscale) deletedUsers() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.users
+}
+
+// emptied reports whether every node of user was deleted, as Headscale
+// deletes only a user with no nodes.
+func (f *fakeHeadscale) emptied(user string) bool {
+	return !slices.ContainsFunc(f.nodes, func(n fakeNode) bool { return n.user == user && !slices.Contains(f.deleted, n.ID) })
+}
+
 func (f *fakeHeadscale) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "Bearer key" {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -279,10 +436,18 @@ func (f *fakeHeadscale) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	id, deleting := strings.CutPrefix(r.URL.Path, "/api/v1/node/")
+	userID, deletingUser := strings.CutPrefix(r.URL.Path, "/api/v1/user/")
 	switch {
+	case r.Method == http.MethodDelete && deletingUser && f.emptied("person-"+userID):
+		f.users = append(f.users, "person-"+userID)
+		_, _ = w.Write([]byte(`{}`))
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/user":
 		id := r.URL.Query().Get("id")
-		fmt.Fprintf(w, `{"users":[{"id":%q,"name":"person-%s"}]}`, id, id)
+		providerID := ""
+		if f.issuer != "" {
+			providerID = f.issuer + "/" + id
+		}
+		fmt.Fprintf(w, `{"users":[{"id":%q,"name":"person-%s","providerId":%q}]}`, id, id, providerID)
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/node":
 		user := r.URL.Query().Get("user")
 		mine := slices.DeleteFunc(slices.Clone(f.nodes), func(n fakeNode) bool { return n.user != user })

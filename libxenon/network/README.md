@@ -22,6 +22,8 @@ Node
 │  └─ the other packages' Routes ─────────────► /press/ /unlink/ /ring/ /bell/ /screen /chats /plugins /mcp
 ├─ OnRemoved: the server stops accepting it ──► Forget the keys ──► "removed" ──► the app joins again
 ├─ Remove(device): cmd/xenon-join deletes another device of this network, which then hears "removed"
+├─ DeleteNetwork: cmd/xenon-join deletes every device of it and the person's account; each hears "removed"
+├─ SendReport: cmd/xenon-join keeps an answer the person reported, with their note
 └─ Close (keys kept) · SignOut (the server drops the keys) · Forget (keys gone)
 ```
 
