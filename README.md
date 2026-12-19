@@ -43,7 +43,7 @@ Each app repository has this one as a submodule at `core/`, pinned to a tested c
 core/libxenon/build.sh android   # or apple, or desktop
 ```
 
-which builds the library into the app (an `.aar`, an `.xcframework`, a DLL or `xenon-stdio`), and runs `common/generate`, which writes the look, icons and words into the app beside it.
+which builds the library into the app (an `.aar`, an `.xcframework`, a DLL or `xenon-stdio`), and runs `common/generate`, which writes the look, icons, words and licence notices into the app beside it.
 
 ## Build and test
 
@@ -65,5 +65,7 @@ A release of xenon-core is a tag (`v1.2.3`) with notes; the apps move their subm
 Pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). A change an app needs lands here first. Report vulnerabilities privately, as in [SECURITY.md](https://github.com/heyxenon/.github/blob/main/SECURITY.md).
 
 ## Licence
+
+Copyright (C) 2026 Gokul Adethya and Indresh P.
 
 [AGPL-3.0](LICENSE). Third-party licences are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

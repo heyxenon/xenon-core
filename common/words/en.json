@@ -298,12 +298,17 @@
     "tv_remote": "TV remote"
   },
   "general": {
+    "agpl": "GNU Affero General Public License 3.0",
     "check": "Check for updates",
     "checking": "Checking for updates…",
+    "copyright": "Copyright (C) 2026 Gokul Adethya and Indresh P",
     "install_failed": "The update didn't install. Try again later.",
     "installing": "Installing… xenon restarts by itself.",
+    "licences": "Licences and source",
+    "no_warranty": "xenon comes with ABSOLUTELY NO WARRANTY. You may share and change it under the GNU Affero General Public License 3.0.",
     "ready": "xenon {version} is ready.",
     "restart": "Restart to update",
+    "source": "Source code of this version",
     "title": "General",
     "up_to_date": "xenon is up to date.",
     "update_busy": "xenon is already downloading an update.",
