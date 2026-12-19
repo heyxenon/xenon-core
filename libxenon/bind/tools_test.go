@@ -169,7 +169,7 @@ func join(t *testing.T, control *testcontrol.Server, d device) *Xenon {
 
 // joinAs is join with m as the device's app.
 func joinAs(t *testing.T, d device, m *member) *Xenon {
-	d.Dir = t.TempDir()
+	d.Dir, d.Files = t.TempDir(), t.TempDir()
 	settings, _ := json.Marshal(d)
 	x, err := New(string(settings), m)
 	if err != nil {

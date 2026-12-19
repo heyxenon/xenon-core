@@ -191,6 +191,14 @@ func tellTo(told chan<- []Plugin) func(string, any) {
 	}
 }
 
+// postTo is a Post that hands each notice to posted, as shown.
+func postTo(posted chan<- Notice) func(context.Context, Notice) error {
+	return func(_ context.Context, n Notice) error {
+		posted <- n
+		return nil
+	}
+}
+
 // settled waits until the app is told of a change while no plugin runs,
 // as after the last run going ends.
 func settled(p *Plugins, told <-chan []Plugin) {
@@ -457,16 +465,11 @@ func TestNotify(t *testing.T) {
 	told := make(chan []Plugin, 100)
 	tools, called := fakeTools(t)
 	var p *Plugins
-	p = &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Tell: func(event string, body any) {
-		switch event {
-		case "notify":
-			n := body.(Notice)
-			posted <- n
-			// The run that posted it is still under way.
-			answered <- p.Answer(context.Background(), Answer{Plugin: n.Plugin, Button: "Done"})
-		case "plugins":
-			told <- body.([]Plugin)
-		}
+	p = &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Tell: tellTo(told), Post: func(_ context.Context, n Notice) error {
+		posted <- n
+		// The run that posted it is still under way.
+		answered <- p.Answer(context.Background(), Answer{Plugin: n.Plugin, Button: "Done"})
+		return nil
 	}}
 	text := Text{Name: "drink-water", Title: "Drink water", About: "Reminds me every 2 hours.", When: []Trigger{{At: "0 */2 * * *"}, {On: "reply"}}, Tools: []string{"notify", "ring"},
 		Code: `if (event.kind === "reply") { if (event.button === "Done") xenon.call("ring", {}) } else xenon.call("notify", {title: "Drink water", text: "Time for a glass.", buttons: ["Done"]})`}
@@ -484,11 +487,29 @@ func TestNotify(t *testing.T) {
 	}
 	<-called.rang
 	waitRan(told, waitRan(told, time.Time{}))
-	if _, err := p.Notify("", Notice{Title: "x", Buttons: []string{"a", "b", "c", "d"}}); err == nil {
+	if _, err := p.Notify(t.Context(), "", Notice{Title: "x", Buttons: []string{"a", "b", "c", "d"}}); err == nil {
 		t.Error("a notice with 4 buttons posts")
 	}
-	if _, err := p.Notify("", Notice{Title: "x", Reply: "How many?"}); err == nil {
+	if _, err := p.Notify(t.Context(), "", Notice{Title: "x", Reply: "How many?"}); err == nil {
 		t.Error("a device that can't show a reply box posts one")
+	}
+}
+
+// A notice the app couldn't show fails the run that posted it, with the
+// app's reason as it is.
+func TestNotifyOff(t *testing.T) {
+	tools, _ := fakeTools(t)
+	told := make(chan []Plugin, 100)
+	off := &words.Word{Key: "tools.notifications_off_macos"}
+	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Tell: tellTo(told), Post: func(context.Context, Notice) error { return off }}
+	text := Text{Name: "nudge", Title: "Nudge", About: "Nudges me.", When: []Trigger{{On: "run"}}, Tools: []string{"notify"}, Code: `xenon.call("notify", {title: "Stand up"})`}
+	if err := p.Write(text); err != nil {
+		t.Fatal(err)
+	}
+	_ = p.RunNow(t.Context(), text.Name)
+	settled(p, told)
+	if runs, _ := p.Runs(text.Name); runs[0].Outcome != outcomeFailed || runs[0].Why != off.Error() {
+		t.Errorf("runs %+v", runs)
 	}
 }
 
@@ -615,14 +636,7 @@ func TestNotifyHome(t *testing.T) {
 	told := make(chan []Plugin, 100)
 	phone := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Self: func() string { return "phone" },
 		Think: func(_ context.Context, text string) error { asked <- text; return nil },
-		Tell: func(event string, body any) {
-			switch event {
-			case "notify":
-				posted <- body.(Notice)
-			case "plugins":
-				told <- body.([]Plugin)
-			}
-		}}
+		Tell:  tellTo(told), Post: postTo(posted)}
 	routes := http.NewServeMux()
 	phone.Routes(routes)
 	server := httptest.NewServer(routes)
@@ -720,14 +734,7 @@ func TestAskReply(t *testing.T) {
 	tools, called := fakeTools(t)
 	p := &Plugins{Dir: t.TempDir(), Zone: time.UTC, Tools: tools, Hears: []string{"notice"},
 		Think: func(_ context.Context, text string) error { asked <- text; return nil },
-		Tell: func(event string, body any) {
-			switch event {
-			case "notify":
-				posted <- body.(Notice)
-			case "plugins":
-				told <- body.([]Plugin)
-			}
-		}}
+		Tell:  tellTo(told), Post: postTo(posted)}
 	text := Text{Name: "mom", Title: "Mom", About: "Answers Mom.", When: []Trigger{{On: "notice", From: "mom"}}, Tools: []string{"notify", "act_on_notice"},
 		Code: `if (!xenon.ask("Reply that I'm driving.", {then: "reply"}).asked) throw new Error("not asked")`}
 	if err := p.Write(text); err != nil {

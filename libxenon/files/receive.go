@@ -53,7 +53,7 @@ type received struct {
 
 // Receive keeps one piece of a file another device sends. Once the last
 // piece came, the file takes its own name or, if that is taken,
-// "name (2).ext" and so on.
+// "name (1).ext" and so on.
 func (f Folder) Receive(_ context.Context, _ *mcp.CallToolRequest, in receiveArgs) (*mcp.CallToolResult, any, error) {
 	if !plainName(in.Name) {
 		return nil, nil, fmt.Errorf("%q is not a file name.", in.Name)
@@ -69,7 +69,7 @@ func (f Folder) Receive(_ context.Context, _ *mcp.CallToolRequest, in receiveArg
 	if !in.Last {
 		return nil, received{Part: part}, nil
 	}
-	as, err := keep(f.Dir, in.Name, part)
+	as, err := keep(f.Dir, in.Name, filepath.Join(f.Dir, part))
 	if err != nil {
 		os.Remove(filepath.Join(f.Dir, part))
 		return nil, nil, err
@@ -107,8 +107,11 @@ func (f Folder) add(part string, data []byte) (string, error) {
 func (f Folder) sweep() (count int, size int64) {
 	entries, _ := os.ReadDir(f.Dir)
 	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), partPrefix) {
+			continue // the folder may be Downloads, with many files
+		}
 		info, err := e.Info()
-		if err != nil || !strings.HasPrefix(e.Name(), partPrefix) {
+		if err != nil {
 			continue
 		}
 		if time.Since(info.ModTime()) > partLife {
@@ -136,19 +139,35 @@ func (f Folder) openPart(part string) (*os.File, error) {
 	return os.OpenFile(filepath.Join(f.Dir, part), os.O_WRONLY|os.O_APPEND, 0)
 }
 
-// keep gives the whole part its name in folder, never replacing a file
-// there, and returns that name.
-func keep(folder, name, part string) (string, error) {
+// keep moves the file at from into folder under name, never replacing a
+// file there, and returns the name it took.
+func keep(folder, name, from string) (string, error) {
 	f, err := create(folder, name)
 	if err != nil {
 		return "", err
 	}
 	f.Close()
-	if err := os.Rename(filepath.Join(folder, part), f.Name()); err != nil {
+	if err := os.Rename(from, f.Name()); err != nil {
 		os.Remove(f.Name())
 		return "", err
 	}
 	return filepath.Base(f.Name()), os.Chmod(f.Name(), 0o644)
+}
+
+// MoveFrom moves the files in old, where files arrived before, into f under
+// names that replace none there, and removes old once it is empty. A file
+// that can't move, such as one on another disk, stays.
+func (f Folder) MoveFrom(old string) {
+	entries, err := os.ReadDir(old)
+	if err != nil || os.MkdirAll(f.Dir, 0o755) != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() && !strings.HasPrefix(e.Name(), partPrefix) {
+			_, _ = keep(f.Dir, e.Name(), filepath.Join(old, e.Name()))
+		}
+	}
+	os.Remove(old)
 }
 
 // send sends the file at path through a device's ReceiveTool, a piece at a
@@ -205,7 +224,7 @@ func create(folder, name string) (*os.File, error) {
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
 	try := name
-	for n := 2; ; n++ {
+	for n := 1; ; n++ {
 		f, err := os.OpenFile(filepath.Join(folder, try), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 		if !errors.Is(err, fs.ErrExist) {
 			return f, err
