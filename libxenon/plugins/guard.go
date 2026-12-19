@@ -164,9 +164,9 @@ func (p *Plugins) notifyHome(ctx context.Context, l limits, args map[string]any)
 	path := "/plugins/" + url.PathEscape(l.Plugin) + "/notices"
 	switch {
 	case p.IsHere(l.Device) && l.Draft != "":
-		return p.draftFor(l, args)
+		return p.draftFor(ctx, l, args)
 	case p.IsHere(l.Device):
-		return p.notifyFor(l.Plugin, args)
+		return p.notifyFor(ctx, l.Plugin, args)
 	case l.Draft != "":
 		path = "/plugins/" + url.PathEscape(l.Plugin) + "/drafts"
 		args = map[string]any{"key": l.Draft, "text": args["text"]}

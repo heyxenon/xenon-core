@@ -400,11 +400,14 @@ func (p *Plugins) startNext(ctx context.Context, name string, t trigger) {
 func whyFailed(err error) string {
 	var own wordError
 	var refused refusedError
+	var said *words.Word
 	switch {
 	case errors.As(err, &own):
 		return string(own)
 	case errors.As(err, &refused):
 		return string(refused)
+	case errors.As(err, &said):
+		return said.Error()
 	}
 	return word("plugins.why_threw", words.Args{"why": err.Error()})
 }

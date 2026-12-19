@@ -223,12 +223,17 @@ The event `plugins` carries the same list, once for each change: whenever
 it changes, including after each run, and after a change this device asked
 of another one, when the list may be the same, and when a device it is
 linked to changes its plugins, so the page shows those too. The app loads
-`plugins.everywhere` again each time it hears it. The event `notify` is a notice to show:
-`{"id","plugin"?,"title","text","buttons"?,"reply"?}`. The app shows it with
-its buttons and reply box, and calls `plugin.answer` with its `plugin` and
-`id` once the person answers, even with no `plugin`: a drafted reply's
-notice has none, and its Send still goes to Go. Labels and text may be
-Words, as JSON, such as that Send.
+`plugins.everywhere` again each time it hears it. Go asks the app to show a
+notice as it asks for a tool, with the event `tool` named `notify`, whose
+arguments are `{"id","plugin"?,"title","text","buttons"?,"reply"?}`. The app
+shows it with its buttons and reply box and answers `{"posted": true}`, or
+`{"posted": false}` when the system won't show it, as when the person turned
+xenon's notifications off; then `notify` fails with
+`tools.notifications_off_<platform>`, which says how to turn them on, and so
+does the run of code that called it. The app calls `plugin.answer` with its
+`plugin` and `id` once the person answers, even with no `plugin`: a drafted
+reply's notice has none, and its Send still goes to Go. Labels and text may
+be Words, as JSON, such as that Send.
 
 `Event` is `{"kind", …}`, with the fields in the table above, as the app
 hears them:

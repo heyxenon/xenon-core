@@ -18,7 +18,8 @@ import (
 	"github.com/heyxenon/xenon-core/libxenon/internal/wait"
 )
 
-// Folder is a device's xenon folder, where the files sent to it arrive.
+// Folder is a device's xenon folder, where the files sent to it arrive: one
+// the person sees, such as Downloads.
 type Folder struct {
 	Dir string
 	// Allow asks the person for an access, here "files", unless the app allows it.
@@ -37,8 +38,9 @@ type listFilesArgs struct {
 }
 
 type fileList struct {
-	Files []file `json:"files"`
-	Total int    `json:"total"` // how many are in the folder
+	Folder string `json:"folder"` // where it is, so the person can be told
+	Files  []file `json:"files"`
+	Total  int    `json:"total"` // how many are in the folder
 }
 
 type file struct {
@@ -94,7 +96,7 @@ func (f Folder) List(ctx context.Context, _ *mcp.CallToolRequest, in listFilesAr
 		files = append(files, item)
 	}
 	slices.SortFunc(files, func(a, b file) int { return b.Modified.Compare(a.Modified) })
-	return nil, fileList{Files: files[:min(len(files), listed)], Total: len(files)}, nil
+	return nil, fileList{Folder: folder, Files: files[:min(len(files), listed)], Total: len(files)}, nil
 }
 
 // Send is the tool send_files: it sends files to a device's xenon folder

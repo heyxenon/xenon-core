@@ -22,6 +22,7 @@ import (
 	"github.com/heyxenon/xenon-core/libxenon"
 	"github.com/heyxenon/xenon-core/libxenon/chats"
 	"github.com/heyxenon/xenon-core/libxenon/control"
+	"github.com/heyxenon/xenon-core/libxenon/files"
 	"github.com/heyxenon/xenon-core/libxenon/internal/secrets"
 	"github.com/heyxenon/xenon-core/libxenon/internal/update"
 	"github.com/heyxenon/xenon-core/libxenon/internal/usage"
@@ -67,11 +68,12 @@ type Host interface {
 
 // Xenon is the Go side of the app.
 type Xenon struct {
-	host   Host
-	config network.Config
-	files  string // the xenon folder, where files sent here arrive
-	ctx    context.Context
-	cancel context.CancelFunc
+	host     Host
+	config   network.Config
+	files    string           // the xenon folder, where files sent here arrive
+	platform network.Platform // whose settings say how to turn notices on
+	ctx      context.Context
+	cancel   context.CancelFunc
 
 	chats    *chats.Chats
 	answered chan struct{} // closed when chats.Run returns
@@ -113,6 +115,7 @@ type Xenon struct {
 // device is the part of the settings that differs per device.
 type device struct {
 	Dir      string `json:"dir"`
+	Files    string `json:"files"` // where files sent here arrive, such as Downloads: one the person sees, outside Dir, which leaving deletes
 	Hostname string `json:"hostname"`
 	network.State
 	Zone  string     `json:"zone"`
@@ -131,13 +134,16 @@ type device struct {
 }
 
 // New reads the app's settings, e.g.
-// {"dir":"…","hostname":"mac","label":"My Mac","kind":"laptop","platform":"macos",
+// {"dir":"…","files":"…/Downloads","hostname":"mac","label":"My Mac","kind":"laptop","platform":"macos",
 // "zone":"Asia/Kolkata","model":{"provider":"anthropic","name":"claude-opus-5-5","key":"…"}};
 // "model" is what the call "model" takes.
 func New(settings string, host Host) (*Xenon, error) {
 	var d device
 	if err := json.Unmarshal([]byte(settings), &d); err != nil {
 		return nil, err
+	}
+	if d.Files == "" {
+		return nil, errors.New("the settings name no files folder, where files sent here arrive")
 	}
 	// tsnet keeps a little log state; by default it looks in system folders
 	// an app can't write to.
@@ -151,7 +157,9 @@ func New(settings string, host Host) (*Xenon, error) {
 	c.Network.Hostname = d.Hostname
 	c.Network.State = d.State
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, voice: c.Voice, update: c.Update, zone: d.Zone, dir: d.Dir, libs: d.Libs, joinWithCode: d.JoinWithCode, files: filepath.Join(d.Dir, "xenon"), ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}}
+	x := &Xenon{host: host, config: c.Network, thinking: c.Thinking, voice: c.Voice, update: c.Update, zone: d.Zone, dir: d.Dir, libs: d.Libs, joinWithCode: d.JoinWithCode, files: d.Files, platform: d.Platform, ctx: ctx, cancel: cancel, toolCalls: map[string]chan toolResult{}}
+	// Files sent here once arrived in the network folder, which leaving deletes.
+	files.Folder{Dir: d.Files}.MoveFrom(filepath.Join(d.Dir, "xenon"))
 	// Beside the network folder, which leaving the network deletes: the choice and the install's id outlive it.
 	x.usage = usage.Open(usage.Options{
 		Config: c.Usage,
@@ -165,7 +173,7 @@ func New(settings string, host Host) (*Xenon, error) {
 		x.send("account", s)
 		x.tellSources() // a sign-in or sign-out changes the accounts listed
 	})
-	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Hears: d.Hears, NoticeReply: d.NoticeReply, Tell: x.tellPlugins, Tools: ownTools{x}, Think: x.think, Self: x.deviceName, ThinksHere: x.thinksHere, Call: x.callPeer}
+	x.plugins = &plugins.Plugins{Dir: filepath.Join(d.Dir, "plugins"), Zone: zoneOf(d.Zone), Hears: d.Hears, NoticeReply: d.NoticeReply, Tell: x.tellPlugins, Post: x.postNotice, Tools: ownTools{x}, Think: x.think, Self: x.deviceName, ThinksHere: x.thinksHere, Call: x.callPeer}
 	x.hearing = newHearing(x)
 	x.chats, err = chats.Open(chats.Config{Dir: d.Dir, Device: x.deviceName, Agent: x.ownAgent, Answerer: x.answererName, Tell: x.tell, Wake: x.wake})
 	if err != nil {
