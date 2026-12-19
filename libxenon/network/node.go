@@ -32,7 +32,7 @@ type Node struct {
 	life     context.Context // ends on Close, which stops the listeners
 	end      context.CancelFunc
 	network  tailcfg.UserID // the server keeps each network as one user
-	suffix   string         // e.g. "aither.internal"
+	suffix   string         // e.g. "xenon.internal"
 	peerPort uint16
 	table    table
 	links    links
@@ -247,7 +247,7 @@ func mustSignIn(msg ipn.Notify) bool {
 	return msg.State != nil && *msg.State == ipn.NeedsLogin || msg.BrowseToURL != nil
 }
 
-// shortName turns "mac-1.aither.internal." into "mac-1".
+// shortName turns "mac-1.xenon.internal." into "mac-1".
 func shortName(suffix, dnsName string) string {
 	return strings.TrimSuffix(dnsName, "."+suffix+".")
 }
