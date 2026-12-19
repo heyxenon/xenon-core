@@ -25,7 +25,7 @@ require (
 	github.com/tailscale/hujson v0.0.0-20260727124030-b80ff77dac4f
 	github.com/tidwall/gjson v1.21.2
 	github.com/tidwall/sjson v1.2.12
-	github.com/yalue/onnxruntime_go v1.38.0
+	github.com/yalue/onnxruntime_go v1.32.0
 	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/image v0.49.0
 	golang.org/x/oauth2 v0.38.0
