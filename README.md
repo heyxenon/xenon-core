@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/media/header-dark.svg">
-  <img src=".github/media/header-light.svg" width="421" alt="xenon">
+  <img src=".github/media/header-light.svg" width="720" alt="xenon-core: the shared Go library every xenon app is built on">
 </picture>
 
 # xenon-core
