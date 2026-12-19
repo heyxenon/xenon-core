@@ -1,10 +1,10 @@
 name: checks
 
 on:
-  # Runs once per pull request; with squash merges of up-to-date branches,
-  # main gets exactly what the pull request tested.
+  # Every pull request runs, docs too, since main requires these checks.
   pull_request:
-    paths-ignore: ['**.md', 'docs/**', '.github/media/**', 'LICENSE']
+  push:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
