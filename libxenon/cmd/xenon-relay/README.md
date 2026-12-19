@@ -20,3 +20,11 @@ once it carried 256 MB either way.
 
 The web server sends `/relay/` to it as it is (`-listen`, `127.0.0.1:8794` by default, with a timeout
 longer than the 25 s poll), ahead of Headscale's own `/`; `-control` names Headscale.
+
+## Container
+
+```sh
+docker run -p 127.0.0.1:8794:8794 ghcr.io/heyxenon/xenon-relay -control https://your-headscale.example
+```
+
+The image listens on `0.0.0.0:8794`; publish the port only to the web server in front.

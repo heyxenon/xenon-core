@@ -21,3 +21,13 @@ removes the caller itself, which leaves the network instead.
 3. The web server sends `/add-device/` to it (`-listen`, `127.0.0.1:8792` by default), ahead of
    Headscale's own `/`.
 4. Run it with `HEADSCALE_URL`, `HEADSCALE_API_KEY` and `TS_AUTHKEY` in its environment.
+
+## Container
+
+```sh
+docker run -p 127.0.0.1:8792:8792 -v xenon-join:/var/lib/xenon-join \
+  -e HEADSCALE_URL -e HEADSCALE_API_KEY -e TS_AUTHKEY \
+  ghcr.io/heyxenon/xenon-join -control https://your-headscale.example
+```
+
+The volume keeps the node's keys and `devices.json`. The image listens on `0.0.0.0:8792`; publish the port only to the web server in front. `TS_AUTHKEY` is needed on the first start only.
