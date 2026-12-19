@@ -531,6 +531,8 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return with(func(a struct{ Code string }) error { return node.Add(x.ctx, x.config.MemberURL, a.Code) })(args)
 	case "devices.remove": // {"device":"old-phone"} takes that device off this network
 		return with(func(a struct{ Device string }) error { return node.Remove(x.ctx, x.config.MemberURL, a.Device) })(args)
+	case "network.delete": // {} deletes this network for good, every device of it and the person's account; each then hears "removed"
+		return with(func(struct{}) error { return node.DeleteNetwork(x.ctx, x.config.MemberURL) })(args)
 	}
 	if do := controlCall(x.ctx, name, buddy, controller, x.toolHolds); do != nil {
 		return do(args)
