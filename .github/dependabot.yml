@@ -5,6 +5,9 @@ updates:
     directory: /libxenon
     schedule:
       interval: monthly
+    ignore:
+      # Its C API version must match the ONNX Runtime hearing/build.sh ships (ORT there).
+      - dependency-name: github.com/yalue/onnxruntime_go
     groups:
       all:
         patterns: ["*"]

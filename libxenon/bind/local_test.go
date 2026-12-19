@@ -183,7 +183,7 @@ func onThisDevice(t *testing.T) (*Xenon, *modelApp, string) {
 	}
 	// A crashed xenon's llama-server left its socket behind.
 	_ = os.WriteFile(filepath.Join(dir, "llama.sock"), nil, 0o600)
-	d := device{Dir: dir, Zone: "UTC", Libs: folder, Model: whoAnswers{Model: thinking.Model{Provider: local.Provider, Name: "stand-in:Q4_0"}}}
+	d := device{Dir: dir, Files: t.TempDir(), Zone: "UTC", Libs: folder, Model: whoAnswers{Model: thinking.Model{Provider: local.Provider, Name: "stand-in:Q4_0"}}}
 	settings, _ := json.Marshal(d)
 	app := &modelApp{status: make(chan string, 100), turns: make(chan turnEnd, 10), reply: make(chan string, 100), spoke: make(chan string, 100), speech: make(chan int, 100), hearing: make(chan string, 100), heard: make(chan time.Time, 100)}
 	x, err := New(string(settings), app)

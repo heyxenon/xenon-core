@@ -1,32 +1,38 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/media/mark.svg">
-  <img src=".github/media/mark-light.svg" width="96" alt="xenon">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/media/header-dark.svg">
+  <img src=".github/media/header-light.svg" width="421" alt="xenon">
 </picture>
 
 # xenon-core
 
-**The shared heart of [xenon](https://github.com/heyxenon/heyxenon): one Go library every app runs.**
+**The Go library every [xenon](https://github.com/heyxenon/heyxenon) app runs.**
 
 [![checks](https://github.com/heyxenon/xenon-core/actions/workflows/checks.yml/badge.svg)](https://github.com/heyxenon/xenon-core/actions/workflows/checks.yml)
 [![licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-3366e6)](LICENSE)
+[![openssf scorecard](https://img.shields.io/ossf-scorecard/github.com/heyxenon/xenon-core)](https://scorecard.dev/viewer/?uri=github.com/heyxenon/xenon-core)
 
 </div>
 
-<br>
+Each xenon app is native, but the network, the chats, the tools, the plugins, voice and the model calls are this same Go code on every device. This repository also holds what every app shares so they look and read the same: words, icons, colours, logo and font.
 
-xenon is one assistant across your phone, watch, TV and computers. Each app is native, but the network, the chats, the tools and the model calls are the same Go code on every device. This is that code, plus what every app shares so they look and read the same.
+## What it runs on
 
-## What's here
+The library is built into the Android app (Android phone, Fire TV, Wear OS) and the Mac and iPhone apps with gomobile, into Windows as a C library, and into Linux as a `xenon-stdio` process. The Apple Watch carries its own network core, in [xenon-apple](https://github.com/heyxenon/xenon-apple).
+
+## The code
 
 | Folder | What it is |
 |---|---|
-| [`libxenon/`](libxenon/README.md) | the Go library: the private network, chats, tools, plugins, voice and model calls, bound into each app with gomobile or as a C library |
-| [`common/`](common/README.md) | words, icons, look, logo and font, and the generator that turns them into Kotlin, Swift and C# |
-| [`llama/`](llama/README.md) | the `llama-server` build for models that run on your own device |
+| [`libxenon/`](libxenon/README.md) | the Go library: network, chats, tools, plugins, voice, screens and model calls |
+| [`libxenon/cmd/`](libxenon/cmd/README.md) | `xenon-stdio` and `xenon-c` for desktop, and the servers `xenon-join` (join by code) and `xenon-relay` (the watch's connections) |
+| [`libxenon/xenon.jsonc`](libxenon/xenon.jsonc) | the settings the apps ship with: server addresses, models, limits |
+| [`common/`](common/README.md) | words, icons, look, logo and font, and the generator that writes them into Kotlin, Swift and C# |
+| [`llama/`](llama/README.md) | the `llama-server` build for models that run on the device |
 | [`hearing/`](hearing/build.sh) | the speech-to-text libraries voice uses on the device |
-| [`libxenon/cmd/`](libxenon/cmd/README.md) | the small servers: `xenon-join` (join by code) and `xenon-relay` |
+
+How the parts fit is in [architecture](https://github.com/heyxenon/heyxenon/blob/main/docs/architecture.md).
 
 ## How the apps use it
 
@@ -47,9 +53,7 @@ Needs Go 1.27.3 or newer. `gomobile` for Android and Apple (`go install golang.o
 (cd common/generate && go test ./...)
 ```
 
-The servers are plain Go programs: `go build ./cmd/xenon-join` in `libxenon`.
-
-Part of [xenon](https://github.com/heyxenon/heyxenon), with the [Android](https://github.com/heyxenon/xenon-android), [Apple](https://github.com/heyxenon/xenon-apple) and [desktop](https://github.com/heyxenon/xenon-desktop) apps.
+The servers are plain Go programs: `go build ./cmd/xenon-join` in `libxenon`. To run your own network, run Headscale and these servers, and change the addresses in `xenon.jsonc` before you build the apps.
 
 ## Releases
 
@@ -57,7 +61,7 @@ A release of xenon-core is a tag (`v1.2.3`) with notes; the apps move their subm
 
 ## Contributing
 
-Pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately, as in [SECURITY.md](SECURITY.md).
+Pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). A change an app needs lands here first. Report vulnerabilities privately, as in [SECURITY.md](https://github.com/heyxenon/.github/blob/main/SECURITY.md).
 
 ## Licence
 

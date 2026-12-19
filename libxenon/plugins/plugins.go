@@ -68,6 +68,9 @@ type Plugins struct {
 	NoticeReply bool
 	Tell        func(string, any) // tells the app of the event "plugins"
 	Tools       mcp.Transport     // the device's tools, which code calls
+	// Post has the app show a notice, and fails when it couldn't, as when
+	// the person turned xenon's notifications off.
+	Post func(ctx context.Context, n Notice) error
 
 	// Think starts a chat with text, which the device's model answers.
 	Think func(ctx context.Context, text string) error

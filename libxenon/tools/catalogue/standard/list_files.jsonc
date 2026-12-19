@@ -1,8 +1,8 @@
 // Runs in Go, in the files package.
 {
-  "description": "List the files in a folder, newest first; without path, this device's xenon folder, where files sent here arrive. Works while locked; a folder outside the xenon folder may need the person to allow file access.",
+  "description": "List the files in a folder, newest first, and name the folder; without path, this device's xenon folder, such as Downloads, where files sent here arrive. Works while locked; a folder outside the xenon folder may need the person to allow file access.",
   "descriptions": {
-    "ios": "List the files in this device's xenon folder, where files sent here arrive, newest first; works while locked.",
+    "ios": "List the files in this device's xenon folder, where files sent here arrive, newest first; the Files app shows it as xenon. Works while locked.",
   },
   "inputSchema": {
     "type": "object",

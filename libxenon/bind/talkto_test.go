@@ -51,7 +51,7 @@ func (a *callerApp) told(t *testing.T, topic, want string) {
 // aPhone is a device whose chats are answered by mac, linked to mac by link.
 func aPhone(t *testing.T) (*Xenon, *callerApp) {
 	app := &callerApp{events: make(chan [2]string, 1000), speech: make(chan int, 100), heard: make(chan time.Time, 100)}
-	settings, _ := json.Marshal(device{Dir: t.TempDir(), Zone: "UTC", Model: whoAnswers{ThinkOn: "mac"}})
+	settings, _ := json.Marshal(device{Dir: t.TempDir(), Files: t.TempDir(), Zone: "UTC", Model: whoAnswers{ThinkOn: "mac"}})
 	x, err := New(string(settings), app)
 	if err != nil {
 		t.Fatal(err)
@@ -137,7 +137,7 @@ func (desktopApp) Listen(func(pcm []byte)) (stop func(), cancelsEcho bool, err e
 func TestTalkFromAComputerCancelsEcho(t *testing.T) {
 	mac, _, _ := onThisDevice(t)
 	app := &callerApp{events: make(chan [2]string, 1000), speech: make(chan int, 100), heard: make(chan time.Time, 100)}
-	settings, _ := json.Marshal(device{Dir: t.TempDir(), Zone: "UTC", Model: whoAnswers{ThinkOn: "mac"}})
+	settings, _ := json.Marshal(device{Dir: t.TempDir(), Files: t.TempDir(), Zone: "UTC", Model: whoAnswers{ThinkOn: "mac"}})
 	computer, err := New(string(settings), desktopApp{app})
 	if err != nil {
 		t.Fatal(err)
