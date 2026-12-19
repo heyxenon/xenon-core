@@ -23,4 +23,4 @@ By contributing you agree to follow the [code of conduct](https://github.com/hey
 
 ## Licence
 
-By sending a pull request you agree that your contribution is licensed under the [AGPL-3.0](LICENSE), and you sign the [contributor licence agreement](CLA.md) once, by a comment the CLA bot asks for. You keep your copyright.
+By sending a pull request you agree that your contribution is licensed under the [AGPL-3.0](LICENSE), and you sign the [contributor licence agreement](https://github.com/heyxenon/heyxenon/blob/main/CLA.md) once, by a comment the CLA bot asks for. You keep your copyright.
