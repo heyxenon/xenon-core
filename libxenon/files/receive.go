@@ -10,7 +10,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -139,24 +141,57 @@ func (f Folder) openPart(part string) (*os.File, error) {
 	return os.OpenFile(filepath.Join(f.Dir, part), os.O_WRONLY|os.O_APPEND, 0)
 }
 
+// rename is os.Rename, which a test swaps to act as if two folders were on
+// two disks.
+var rename = os.Rename
+
 // keep moves the file at from into folder under name, never replacing a
-// file there, and returns the name it took.
+// file there, and returns the name it took. A file on another disk, as on
+// Android from xenon's own storage to Download, is copied, then removed.
 func keep(folder, name, from string) (string, error) {
 	f, err := create(folder, name)
 	if err != nil {
 		return "", err
 	}
 	f.Close()
-	if err := os.Rename(from, f.Name()); err != nil {
-		os.Remove(f.Name())
+	to := f.Name()
+	err = rename(from, to)
+	// Windows names no error for another disk, so any failure there tries a copy.
+	if errors.Is(err, syscall.EXDEV) || err != nil && runtime.GOOS == "windows" {
+		err = copyOver(from, to)
+	}
+	if err != nil {
+		os.Remove(to)
 		return "", err
 	}
-	return filepath.Base(f.Name()), os.Chmod(f.Name(), 0o644)
+	return filepath.Base(to), os.Chmod(to, 0o644)
+}
+
+// copyOver copies from onto to and removes from only once to is whole on
+// disk, so a failure leaves from as it was.
+func copyOver(from, to string) error {
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	out, err := os.OpenFile(to, os.O_WRONLY|os.O_TRUNC, 0)
+	if err == nil {
+		_, err = io.Copy(out, in)
+		if err == nil {
+			err = out.Sync()
+		}
+		err = errors.Join(err, out.Close())
+	}
+	in.Close() // Windows removes no open file
+	if err != nil {
+		return err
+	}
+	return os.Remove(from)
 }
 
 // MoveFrom moves the files in old, where files arrived before, into f under
 // names that replace none there, and removes old once it is empty. A file
-// that can't move, such as one on another disk, stays.
+// that can't move stays where it was.
 func (f Folder) MoveFrom(old string) {
 	entries, err := os.ReadDir(old)
 	if err != nil || os.MkdirAll(f.Dir, 0o755) != nil {

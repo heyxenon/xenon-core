@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -72,6 +73,24 @@ func TestMoveFrom(t *testing.T) {
 	f.MoveFrom(old)
 	if _, err := os.Stat(old); err == nil {
 		t.Error("the empty old folder stayed")
+	}
+}
+
+// A file on another disk is copied, then removed, as rename can't move it.
+func TestMoveFromAnotherDisk(t *testing.T) {
+	rename = func(from, to string) error {
+		return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.EXDEV}
+	}
+	t.Cleanup(func() { rename = os.Rename })
+	f := Folder{Dir: t.TempDir()}
+	old := t.TempDir()
+	_ = os.WriteFile(filepath.Join(old, "photo.jpg"), []byte("photo"), 0o600)
+	f.MoveFrom(old)
+	if body, _ := os.ReadFile(filepath.Join(f.Dir, "photo.jpg")); string(body) != "photo" {
+		t.Errorf("photo.jpg arrived as %q", body)
+	}
+	if _, err := os.Stat(old); err == nil {
+		t.Error("the old folder stayed")
 	}
 }
 
