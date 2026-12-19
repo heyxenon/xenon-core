@@ -502,7 +502,6 @@
     "about_qwen3vl_2b": "Small, reads pictures well",
     "about_qwen35_4b": "Smarter, for newer phones",
     "about_qwen3vl_8b": "Sharp with pictures, for computers",
-    "about_ui_venus_9b": "Best at using apps, for computers",
     "about_qwen4_35b": "Smartest, for computers with 24 GB or more",
     "in_use": "That model is in use. Choose another one first.",
     "no_source": "That model isn't on this device any more."
