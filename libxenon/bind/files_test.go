@@ -43,7 +43,7 @@ func TestSendFiles(t *testing.T) {
 		t.Fatalf("send_files gave %s", text)
 	}
 
-	want := map[string]string{"notes.txt": "from xenon", "notes (2).txt": "from elsewhere"}
+	want := map[string]string{"notes.txt": "from xenon", "notes (1).txt": "from elsewhere"}
 	for i, s := range got.Sent {
 		body, _ := os.ReadFile(filepath.Join(phone.files, s.As))
 		if want[s.As] != string(body) {
@@ -61,8 +61,8 @@ func TestSendFiles(t *testing.T) {
 		"files": []string{"notes.txt"},
 		"to":    mac.net.Name,
 	}})
-	// notes.txt is the file sent, so its copy is kept as notes (2).txt.
-	copied, _ := os.ReadFile(filepath.Join(mac.files, "notes (2).txt"))
+	// notes.txt is the file sent, so its copy is kept as notes (1).txt.
+	copied, _ := os.ReadFile(filepath.Join(mac.files, "notes (1).txt"))
 	if err != nil || res.IsError || string(copied) != "from xenon" {
 		t.Errorf("sending to the Mac itself gave %+v, %v", res, err)
 	}

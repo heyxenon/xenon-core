@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -32,18 +33,20 @@ type Answer struct {
 }
 
 // Notify posts n for plugin, or for nobody when plugin is "", and answers
-// {"notice": its ID}.
-func (p *Plugins) Notify(plugin string, n Notice) (map[string]any, error) {
+// {"notice": its ID} once the app showed it.
+func (p *Plugins) Notify(ctx context.Context, plugin string, n Notice) (map[string]any, error) {
 	if err := checkNotice(n, p.NoticeReply); err != nil {
 		return nil, err
 	}
 	n.ID, n.Plugin = rand.Text(), plugin
-	p.Tell("notify", n)
+	if err := p.Post(ctx, n); err != nil {
+		return nil, err
+	}
 	return map[string]any{"notice": n.ID}, nil
 }
 
 // notifyFor posts the notice a plugin's call to notify describes.
-func (p *Plugins) notifyFor(plugin string, args map[string]any) (map[string]any, error) {
+func (p *Plugins) notifyFor(ctx context.Context, plugin string, args map[string]any) (map[string]any, error) {
 	var n Notice
 	data, err := json.Marshal(args)
 	if err == nil {
@@ -52,7 +55,7 @@ func (p *Plugins) notifyFor(plugin string, args map[string]any) (map[string]any,
 	if err != nil {
 		return nil, errors.New(`notify takes {title, text, buttons?: up to 3 labels, reply?: the reply box's hint}.`)
 	}
-	return p.Notify(plugin, n)
+	return p.Notify(ctx, plugin, n)
 }
 
 // checkNotice says what is wrong with n, in words the model can fix, on a

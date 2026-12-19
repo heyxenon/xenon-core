@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -37,7 +38,7 @@ func TestSend(t *testing.T) {
 	mac := sender(t, phone)
 	body := strings.Repeat("xenon", piece/2)
 	_ = os.WriteFile(filepath.Join(mac.Dir, "notes.txt"), []byte(body), 0o644)
-	for _, want := range []string{"notes.txt", "notes (2).txt"} {
+	for _, want := range []string{"notes.txt", "notes (1).txt"} {
 		_, got, err := mac.Send(t.Context(), nil, sendFilesArgs{Files: []string{"notes.txt"}, To: "phone"})
 		if err != nil || got.(sentList).Sent[0].As != want {
 			t.Fatalf("got %+v, %v; want %s", got, err, want)
@@ -48,6 +49,48 @@ func TestSend(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(phone.Dir); len(entries) != 2 {
 		t.Errorf("the phone kept %v", entries)
+	}
+}
+
+// Files left where files arrived before move in beside the ones here,
+// under names that replace none; parts and folders stay, and so does the
+// old folder until it is empty.
+func TestMoveFrom(t *testing.T) {
+	f := Folder{Dir: filepath.Join(t.TempDir(), "Downloads")}
+	old := t.TempDir()
+	_ = os.MkdirAll(f.Dir, 0o755)
+	_ = os.WriteFile(filepath.Join(f.Dir, "notes.txt"), []byte("here"), 0o644)
+	_ = os.WriteFile(filepath.Join(old, "notes.txt"), []byte("old"), 0o644)
+	_ = os.WriteFile(filepath.Join(old, partPrefix+"1"), nil, 0o644)
+	f.MoveFrom(old)
+	if body, _ := os.ReadFile(filepath.Join(f.Dir, "notes (1).txt")); string(body) != "old" {
+		t.Errorf("the old notes.txt moved as %q", body)
+	}
+	if left, _ := os.ReadDir(old); len(left) != 1 || left[0].Name() != partPrefix+"1" {
+		t.Errorf("left %v", left)
+	}
+	_ = os.Remove(filepath.Join(old, partPrefix+"1"))
+	f.MoveFrom(old)
+	if _, err := os.Stat(old); err == nil {
+		t.Error("the empty old folder stayed")
+	}
+}
+
+// A file on another disk is copied, then removed, as rename can't move it.
+func TestMoveFromAnotherDisk(t *testing.T) {
+	rename = func(from, to string) error {
+		return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.EXDEV}
+	}
+	t.Cleanup(func() { rename = os.Rename })
+	f := Folder{Dir: t.TempDir()}
+	old := t.TempDir()
+	_ = os.WriteFile(filepath.Join(old, "photo.jpg"), []byte("photo"), 0o600)
+	f.MoveFrom(old)
+	if body, _ := os.ReadFile(filepath.Join(f.Dir, "photo.jpg")); string(body) != "photo" {
+		t.Errorf("photo.jpg arrived as %q", body)
+	}
+	if _, err := os.Stat(old); err == nil {
+		t.Error("the old folder stayed")
 	}
 }
 

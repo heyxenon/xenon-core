@@ -27,6 +27,22 @@ func (x *Xenon) tellPlugins(topic string, v any) {
 	}
 }
 
+// postNotice has the app show n, which it answers {"posted": false} when
+// the system wouldn't show it, so the caller learns how to turn notices on.
+func (x *Xenon) postNotice(ctx context.Context, n plugins.Notice) error {
+	var args map[string]any
+	data, _ := json.Marshal(n)
+	_ = json.Unmarshal(data, &args)
+	shown, err := x.runOnApp(ctx, "notify", args)
+	if err != nil {
+		return err
+	}
+	if shown["posted"] != true {
+		return &words.Word{Key: "tools.notifications_off_" + string(x.platform)}
+	}
+	return nil
+}
+
 // pluginsChangedElsewhere tells the app that another device's plugins
 // changed. It doesn't tell the other devices in turn.
 func (x *Xenon) pluginsChangedElsewhere(string, json.RawMessage) {
