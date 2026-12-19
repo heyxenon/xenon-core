@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 	_ "time/tzdata" // iOS has no tz database Go can read
@@ -142,6 +143,10 @@ func New(settings string, host Host) (*Xenon, error) {
 	// tsnet keeps a little log state; by default it looks in system folders
 	// an app can't write to.
 	os.Setenv("TS_LOGS_DIR", d.Dir)
+	// Go's local zone is UTC on Android, which plugins' dates would show.
+	if runtime.GOOS == "android" {
+		time.Local = zoneOf(d.Zone)
+	}
 	c, err := libxenon.LoadConfig()
 	if err != nil {
 		return nil, err
