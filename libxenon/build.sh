@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the Go side of an app: ./build.sh android, apple or desktop.
 # -s -w leaves out Go's debug information, which cuts the library by a quarter.
+# -trimpath leaves the builder's folders out, so a build shows no local paths.
 # ts_omit_peerapiserver leaves out tsnet's peer API, which xenon doesn't use
 # and which listens on a real port on Apple devices.
 # pion reads Android's network interfaces through anet, which needs
@@ -13,10 +14,10 @@ tags=ts_omit_peerapiserver
 case "$1" in
 android)
 	mkdir -p ../../android/app/libs
-	gomobile bind -target="${ANDROID_TARGET:-android}" -androidapi 25 -tags=$tags -ldflags="$ldflags -checklinkname=0" -o ../../android/app/libs/xenon.aar ./bind
+	gomobile bind -target="${ANDROID_TARGET:-android}" -androidapi 25 -trimpath -tags=$tags -ldflags="$ldflags -checklinkname=0" -o ../../android/app/libs/xenon.aar ./bind
 	;;
 apple)
-	gomobile bind -target=ios,iossimulator,macos -tags=$tags -ldflags="$ldflags" -o ../../apple/Vendor/Xenon.xcframework ./bind
+	gomobile bind -target=ios,iossimulator,macos -trimpath -tags=$tags -ldflags="$ldflags" -o ../../apple/Vendor/Xenon.xcframework ./bind
 	# llama-server for local models: the Mac app runs it from its Frameworks;
 	# the iPhone app runs it inside itself.
 	lib=$(../llama/build.sh macos-arm64)
@@ -35,12 +36,12 @@ desktop)
 	# its own (see cmd/xenon-stdio for why). llama-server for local models runs
 	# beside it, and hearing's libraries are beside it too.
 	if [ "$(go env GOOS)" = windows ]; then
-		go build -buildmode=c-shared -tags=$tags -ldflags="$ldflags" -o ../../desktop/libs/xenon.dll ./cmd/xenon-c
+		go build -buildmode=c-shared -trimpath -tags=$tags -ldflags="$ldflags" -o ../../desktop/libs/xenon.dll ./cmd/xenon-c
 		lib=$(../llama/build.sh windows-x64)
 		cp "$lib"/llama-server.exe "$lib"/*.dll ../../desktop/libs/
 		cp "$(../hearing/build.sh windows-x64)"/* ../../desktop/libs/
 	else
-		go build -tags=$tags -ldflags="$ldflags" -o ../../desktop/libs/xenon-stdio ./cmd/xenon-stdio
+		go build -trimpath -tags=$tags -ldflags="$ldflags" -o ../../desktop/libs/xenon-stdio ./cmd/xenon-stdio
 		# GOARCH=arm64 builds for an arm64 computer from any machine.
 		case $(go env GOARCH) in
 		arm64) lib=$(../llama/build.sh linux-arm64) ;;
