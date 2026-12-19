@@ -6,12 +6,31 @@
 |---|---|---|
 | Fluent System Icons (Microsoft) | `common/icons`, licence in `common/icons/LICENSE` | MIT |
 | Inter font | `common/fonts`, licence in `common/fonts/OFL.txt` | SIL OFL 1.1 |
+| sherpa-onnx C API header | `libxenon/third_party/sherpa-onnx`, licence in its `LICENSE` | Apache-2.0 |
 
 ## Built and shipped with the apps
 
 | What | Where it comes from | Licence |
 |---|---|---|
 | llama.cpp (`llama-server`) | `llama/build.sh`, pinned release plus the patches in `llama/patches` | MIT |
+| sherpa-onnx 2.0.3 (`sherpa-onnx-c-api`), with the kaldi-native-fbank, kaldi-decoder, kaldi-hmm-gmm, kaldi-native-io, kaldifst, OpenFst and simple-sentencepiece code it links in | `hearing/build.sh`, from sherpa-onnx's release, or built from its source for iPhone | Apache-2.0 |
+| ONNX Runtime 1.28.2, with the third-party code its [ThirdPartyNotices.txt](https://github.com/microsoft/onnxruntime/blob/v1.28.2/ThirdPartyNotices.txt) lists | `hearing/build.sh`, with sherpa-onnx | MIT |
+
+## Downloaded at run time
+
+Models and voices xenon downloads from Hugging Face when a feature that needs them is turned on. They are not part of the apps.
+
+| Model | Source | Licence | Credit |
+|---|---|---|---|
+| Qwen3.5 0.8B, Qwen3.5 4B, Qwen4 35B-A3B | `unsloth/*-GGUF`, quantised by Unsloth from `Qwen/*` | Apache-2.0 | Qwen, by Alibaba Cloud |
+| Qwen3-VL 2B, Qwen3-VL 8B | `Qwen/Qwen3-VL-*-Instruct-GGUF` | Apache-2.0 | Qwen, by Alibaba Cloud |
+| Silero VAD v5 | `csukuangfj/vad`, from `snakers4/silero-vad` | MIT | Silero Team |
+| Moonshine base and tiny, English | `csukuangfj2/sherpa-onnx-moonshine-*-en-quantized-2026-02-27` | MIT | Moonshine, by Useful Sensors (Moonshine AI) |
+| xenon-wake | `FrozenWolf/xenon-wake` | CC BY-SA 4.0 | Trained on The People's Speech and Multilingual Spoken Words (MLCommons), LibriSpeech and MUSAN |
+| WeSpeaker ResNet34-LM | `csukuangfj/speaker-embedding-models`, from `Wespeaker/wespeaker-voxceleb-resnet34-LM` | CC BY 4.0 | WeSpeaker, trained on VoxCeleb |
+| Pocket TTS and its voices | `FrozenWolf/xenon-voices`, from `kyutai/pocket-tts` | CC BY 4.0 | Pocket TTS by Kyutai; the alba voice by Alba MacKenna, through Kyutai; the azelma, eponine and fantine voices from the VCTK corpus (CSTR, University of Edinburgh) |
+
+Kyutai's use policy also applies to Pocket TTS: no impersonating or cloning a voice without explicit and lawful consent, and no presenting its audio as a genuine recording of a real person.
 
 ## Go modules
 

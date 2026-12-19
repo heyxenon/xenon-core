@@ -1,4 +1,4 @@
-// Command generate writes every app's look, icons, words, logo and font from the sources in common/.
+// Command generate writes every app's look, icons, words, logo, font and licence notices from the sources in common/.
 //
 // Each app's build runs it, so what it writes isn't checked in: Gradle's
 // generate task, the desktop project's Generate target, and Xcode's pre-build
@@ -47,6 +47,9 @@ func run() error {
 		return err
 	}
 	if err := files.addFonts(root); err != nil {
+		return err
+	}
+	if err := files.addNotices(root, filepath.Dir(root)); err != nil {
 		return err
 	}
 	return files.write(filepath.Dir(root))

@@ -14,6 +14,7 @@
   "delete":          {"fluent": "Delete"},
   "desktop":         {"fluent": "Desktop"},
   "devices":         {"fluent": "Phone Laptop"},
+  "document":        {"fluent": "Document Text"},
   "download":        {"fluent": "Arrow Download"},
   "error":           {"fluent": "Error Circle"},
   "exit-full-screen":{"fluent": "Full Screen Minimize"},
