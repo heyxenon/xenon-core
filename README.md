@@ -69,3 +69,5 @@ Pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). A change an a
 Copyright (C) 2026 Gokul Adethya and Indresh P.
 
 [AGPL-3.0](LICENSE). Third-party licences are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Additional permission under GNU AGPL version 3 section 7: the copyright holders also allow you to distribute this program, or a work based on it, through an app store whose terms add restrictions the AGPL would otherwise forbid (for example, limits on devices or copy protection), as long as you still offer the Corresponding Source under the AGPL. This permission covers only the code we own; third-party code keeps its own licence.
