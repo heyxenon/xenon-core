@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Questions and ideas
+    url: https://github.com/heyxenon/heyxenon/discussions
+    about: Ask a question or share an idea in Discussions.
   - name: Security report
     url: https://github.com/heyxenon/heyxenon/security/policy
     about: Report a vulnerability privately, not in an issue.
