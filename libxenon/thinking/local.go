@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 
+	"github.com/openai/openai-go/v3/option"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/model/openaimodel"
 	"google.golang.org/genai"
@@ -22,14 +23,22 @@ func Local(c Config, s *local.Server) (*Agent, error) {
 	return localAgent(c, s.Client(), s.Window)
 }
 
+// Borrowed returns an Agent for c.Model, which another device runs and
+// client reaches as if it were llama-server here; it holds window tokens.
+// The turn and its tools stay on this device. No retries: client already
+// says why a call failed, and a retry would only wait out a busy lender again.
+func Borrowed(c Config, client *http.Client, window int) (*Agent, error) {
+	return localAgent(c, client, window, option.WithMaxRetries(0))
+}
+
 // localAgent answers with the llama-server client reaches, whose model
 // holds window tokens.
-func localAgent(c Config, client *http.Client, window int) (*Agent, error) {
+func localAgent(c Config, client *http.Client, window int, opts ...option.RequestOption) (*Agent, error) {
 	captures := *client // through which Request keeps a turn's body instead of sending it
 	captures.Transport = capture{cmp.Or(client.Transport, http.DefaultTransport)}
 	llm, err := openaimodel.NewModel(context.Background(), c.Model.Name, &openaimodel.ClientConfig{
 		// Any key: llama-server asks for none, and an empty one would send OPENAI_API_KEY from the environment.
-		APIKey: "none", BaseURL: "http://llama/v1", HTTPClient: &captures, API: openaimodel.APIChatCompletions,
+		APIKey: "none", BaseURL: "http://llama/v1", HTTPClient: &captures, API: openaimodel.APIChatCompletions, Options: opts,
 	})
 	if err != nil {
 		return nil, err
