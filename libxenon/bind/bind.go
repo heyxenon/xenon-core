@@ -37,6 +37,7 @@ import (
 	"github.com/heyxenon/xenon-core/libxenon/providers"
 	"github.com/heyxenon/xenon-core/libxenon/screen"
 	"github.com/heyxenon/xenon-core/libxenon/thinking"
+	"github.com/heyxenon/xenon-core/libxenon/thinking/lend"
 	"github.com/heyxenon/xenon-core/libxenon/tools"
 	"github.com/heyxenon/xenon-core/libxenon/voice"
 )
@@ -107,6 +108,8 @@ type Xenon struct {
 	model    thinking.Model  // the model agent answers with, or the one that failed
 	answerer string          // the device that answers the chats this one would, or ""
 	buddy    *control.Buddy
+
+	lentSeen map[string]network.Lent // what the peers lend, by device, as the app last heard
 
 	controller *control.Controller
 	screen     *screen.Screen
@@ -237,10 +240,14 @@ func (x *Xenon) think(ctx context.Context, text string) error {
 	return err
 }
 
-// thinksHere reports whether this device's own model answers its chats.
+// thinksHere reports whether this device's own model answers its chats,
+// not another device's, whether it answers them all or lends its model.
 func (x *Xenon) thinksHere() bool {
+	x.mu.Lock()
+	_, borrowed := lend.DeviceOf(x.model.Provider)
+	x.mu.Unlock()
 	on := x.answererName()
-	return on == "" || on == x.deviceName()
+	return (on == "" || on == x.deviceName()) && !borrowed
 }
 
 // zoneOf is the device's time zone, or the system's when Go can't read it.
@@ -257,6 +264,9 @@ func (x *Xenon) newAgent(m thinking.Model) (*thinking.Agent, error) {
 	c, err := x.agentConfig(m)
 	if err != nil {
 		return nil, err
+	}
+	if device, ok := lend.DeviceOf(m.Provider); ok {
+		return x.borrow(c, device)
 	}
 	return thinking.New(c)
 }
@@ -349,6 +359,7 @@ func (x *Xenon) Start() error {
 	x.chats.Routes(routes)
 	x.tools.Routes(routes)
 	x.plugins.Routes(routes)
+	lend.NewLender(x.lendable, x.lendBusy).Routes(routes)
 	x.chats.Join(x.ctx, node)
 	x.hearing.join(node)
 	node.Handle(pluginsKind, x.pluginsChangedElsewhere)
@@ -367,7 +378,7 @@ func (x *Xenon) Start() error {
 	app := x.config.State // what the app set while joining, not the buddy's own fields
 	paused := x.plugins.Paused()
 	node.SetState(func(s *network.State) {
-		s.Buddy, s.Presses, s.Model, s.Front, s.Offering = app.Buddy, app.Presses, app.Model, app.Front, app.Offering
+		s.Buddy, s.Presses, s.Model, s.Lends, s.Front, s.Offering = app.Buddy, app.Presses, app.Model, app.Lends, app.Front, app.Offering
 		s.PluginsPaused, s.PluginsPausedAt = paused.On, paused.At
 		s.Hears = x.plugins.Hears
 	})
@@ -382,6 +393,7 @@ func (x *Xenon) Start() error {
 		x.send("state", own)
 		x.send("control", control.ViewOf(node.Name, own, peers))
 		x.send("status", x.status(peers))
+		x.followLenders(peers)
 		x.followPause(peers)
 		presence.heard(peers)
 		x.countPeers(peers)
@@ -462,6 +474,10 @@ func (x *Xenon) Call(name, args string) (string, error) {
 		return x.addEndpoint(args)
 	case "source.remove":
 		return x.removeSource(args)
+	case "lending": // answers {"on":true}: whether this device lends the model it runs to the others
+		return reply(map[string]bool{"on": x.lending()}, nil)
+	case "lending.set": // {"on":false}
+		return with(func(a struct{ On bool }) error { return x.setLending(a.On) })(args)
 	case "start_model":
 		return x.startModel()
 	case "stop_model":

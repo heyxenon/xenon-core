@@ -10,6 +10,7 @@ import (
 	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 	"github.com/heyxenon/xenon-core/libxenon/network"
 	"github.com/heyxenon/xenon-core/libxenon/thinking"
+	"github.com/heyxenon/xenon-core/libxenon/thinking/lend"
 	"github.com/heyxenon/xenon-core/libxenon/thinking/local"
 )
 
@@ -138,6 +139,7 @@ func (x *Xenon) use(who whoAnswers, agent *thinking.Agent, agentErr error) {
 		answersWith = ""
 	}
 	x.setState(func(s *network.State) { s.Model = answersWith })
+	x.lendNow()
 	x.chats.AgentChanged()
 }
 
@@ -177,12 +179,15 @@ func (x *Xenon) tellStatus() {
 // no model, or {} when all is well.
 func (x *Xenon) status(peers []network.Peer) words.Word {
 	x.mu.Lock()
-	hasAgent, agentErr, answerer := x.agent != nil, x.agentErr, x.answerer
+	hasAgent, agentErr, answerer, model := x.agent != nil, x.agentErr, x.answerer, x.model
 	x.mu.Unlock()
 	here := x.deviceName()
 	if answerer == "" || answerer == here {
 		var why *words.Word
+		lender, borrowed := lend.DeviceOf(model.Provider)
 		switch {
+		case hasAgent && borrowed && here != "":
+			return borrowedStatus(model, lender, x.label(lender), peers)
 		case hasAgent:
 			return words.Word{}
 		case errors.As(agentErr, &why):
@@ -194,10 +199,7 @@ func (x *Xenon) status(peers []network.Peer) words.Word {
 		return words.Word{} // off the network, it can't tell yet
 	}
 	i := slices.IndexFunc(peers, func(p network.Peer) bool { return p.Name == answerer })
-	shown := answerer
-	if node, err := x.node(); err == nil {
-		shown = node.Label(answerer)
-	}
+	shown := x.label(answerer)
 	offline := words.Word{Key: "chat.offline", Args: words.Args{"device": shown}}
 	switch {
 	case i < 0 || !peers[i].Online:
