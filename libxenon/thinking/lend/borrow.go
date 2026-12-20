@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 	"github.com/heyxenon/xenon-core/libxenon/network"
@@ -31,21 +32,26 @@ func Client(node func() (*network.Node, error), device string) *http.Client {
 		if err != nil {
 			return peer{label: device}, err
 		}
+		state := n.StateOf(device)
 		return peer{
-			label:  n.Label(device),
-			online: n.StateOf(device).Platform != "", // its link is open
-			url:    n.URL(device, prefix),
-			next:   n.HTTPClient().Transport,
+			label:   n.Label(device),
+			online:  state.Platform != "", // its link is open
+			lent:    state.Lends,
+			changed: n.Changed(),
+			url:     n.URL(device, prefix),
+			next:    n.HTTPClient().Transport,
 		}, nil
 	}}}
 }
 
 // peer is the lender as a borrowed call reaches it.
 type peer struct {
-	label  string
-	online bool
-	url    string // where its lent model's API is
-	next   http.RoundTripper
+	label   string
+	online  bool
+	lent    network.Lent
+	changed <-chan struct{} // closed at the next change of a device's state
+	url     string          // where its lent model's API is
+	next    http.RoundTripper
 }
 
 // borrowed sends a model call to the lender, and turns how it fails into
@@ -75,8 +81,29 @@ func (b borrowed) RoundTrip(r *http.Request) (*http.Response, error) {
 		resp.Body.Close()
 		return nil, said(key, p.label)
 	}
-	resp.Body = &awayBody{ReadCloser: resp.Body, ctx: r.Context(), away: said("chat.away", p.label)}
+	resp.Body = &cutBody{ReadCloser: resp.Body, ctx: r.Context(), cut: b.cut}
 	return resp, nil
+}
+
+// stateWait is how long a cut reply waits for the lender's state, which
+// can come just after the cut.
+var stateWait = 2 * time.Second
+
+// cut is the word for a reply cut short: the model stopped, when the lender
+// says so, else the lender went away.
+func (b borrowed) cut() error {
+	p, err := b.reach()
+	if err == nil && p.online && p.lent.State == "ready" {
+		select {
+		case <-p.changed:
+		case <-time.After(stateWait):
+		}
+		p, err = b.reach()
+	}
+	if err == nil && p.online && p.lent.State != "ready" {
+		return said("model.stopped_on", p.label)
+	}
+	return said("chat.away", p.label)
 }
 
 // refusals are the words for the lender's answers that no model gave.
@@ -96,17 +123,17 @@ func closeBody(r *http.Request) {
 	}
 }
 
-// awayBody is a reply that says the lender went away when it breaks off.
-type awayBody struct {
+// cutBody is a reply that says why it broke off.
+type cutBody struct {
 	io.ReadCloser
-	ctx  context.Context
-	away error
+	ctx context.Context
+	cut func() error
 }
 
-func (b *awayBody) Read(p []byte) (int, error) {
+func (b *cutBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	if err != nil && !errors.Is(err, io.EOF) && b.ctx.Err() == nil {
-		err = b.away
+		err = b.cut()
 	}
 	return n, err
 }

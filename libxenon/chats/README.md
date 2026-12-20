@@ -222,8 +222,9 @@ and "That device answers the whole chat" for thinking on.
   it, then fails with `model.busy_on`. Its own chats wait for one call at most.
 - A lender never starts its model for a borrower: while it is stopped, a
   turn fails with `model.stopped_on`.
-- When the lender goes offline mid-reply, the turn fails with `chat.away`,
-  and the next with `chat.offline`. Nothing answers instead: choose another
+- When the reply breaks off, the turn fails with `model.stopped_on` if the
+  lender says its model stopped, else with `chat.away`; the next turn fails
+  with `chat.offline` while the lender is offline. Nothing answers instead: choose another
   model, or wait for it.
 - A plugin set off by a notice doesn't run on a borrowed model, as with
   thinking on.

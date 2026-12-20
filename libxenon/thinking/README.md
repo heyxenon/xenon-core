@@ -106,7 +106,7 @@ Each device tells the others, in its state's `lends`, the model it lends: its ID
 on by default, as only the person's own devices can borrow and only a model already running is
 lent; `lending.set` turns it off. A borrowed model's window is the one the lender said when it was
 chosen, or 8,192 tokens if it hadn't said yet, as when xenon starts. The client turns how the lender fails into words: `chat.offline`, `chat.away` (gone
-mid-reply), `model.busy_on`, `model.stopped_on`, `model.not_lent`, and makes no retries.
+mid-reply, or `model.stopped_on` when the lender's state says its model stopped), `model.busy_on`, `model.stopped_on`, `model.not_lent`, and makes no retries.
 
 ## What exists when
 

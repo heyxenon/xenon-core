@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 // A borrowed call waits for the one before it, but not for ever.
@@ -97,9 +98,10 @@ func TestBorrowedSaysWhyInWords(t *testing.T) {
 		}
 	}))
 	defer lender.Close()
-	online := true
+	online, lentState := true, "ready"
+	stateWait = time.Millisecond
 	client := &http.Client{Transport: borrowed{func() (peer, error) {
-		return peer{label: "My laptop", online: online, url: lender.URL + "/model", next: http.DefaultTransport}, nil
+		return peer{label: "My laptop", online: online, lent: network.Lent{Model: "m", State: lentState}, url: lender.URL + "/model", next: http.DefaultTransport}, nil
 	}}}
 	ask := func() error {
 		resp, err := client.Post("http://llama/v1/chat/completions", "application/json", strings.NewReader("{}"))
@@ -114,17 +116,19 @@ func TestBorrowedSaysWhyInWords(t *testing.T) {
 		status int
 		cut    bool
 		online bool
+		lent   string
 		want   string
 	}{
-		{http.StatusOK, false, true, ""},
-		{http.StatusBadRequest, false, true, ""}, // the model's own refusal, for the model client to read
-		{http.StatusTooManyRequests, false, true, "model.busy_on"},
-		{http.StatusServiceUnavailable, false, true, "model.stopped_on"},
-		{http.StatusForbidden, false, true, "model.not_lent"},
-		{http.StatusOK, true, true, "chat.away"},
-		{http.StatusOK, false, false, "chat.offline"},
+		{http.StatusOK, false, true, "ready", ""},
+		{http.StatusBadRequest, false, true, "ready", ""}, // the model's own refusal, for the model client to read
+		{http.StatusTooManyRequests, false, true, "ready", "model.busy_on"},
+		{http.StatusServiceUnavailable, false, true, "ready", "model.stopped_on"},
+		{http.StatusForbidden, false, true, "ready", "model.not_lent"},
+		{http.StatusOK, true, true, "ready", "chat.away"},
+		{http.StatusOK, true, true, "stopped", "model.stopped_on"}, // its model stopped mid-reply
+		{http.StatusOK, false, false, "ready", "chat.offline"},
 	} {
-		status, cut, online = c.status, c.cut, c.online
+		status, cut, online, lentState = c.status, c.cut, c.online, c.lent
 		err := ask()
 		var word *words.Word
 		switch {
