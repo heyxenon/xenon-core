@@ -26,3 +26,5 @@ jobs:
           path-to-signatures: signatures/v1/cla.json
           branch: signatures
           allowlist: indreshp135,FrozenWolf-Cyber,dependabot[bot],github-actions[bot]
+          # release-please comments on its merged pull request
+          lock-pullrequest-aftermerge: false
