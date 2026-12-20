@@ -33,12 +33,23 @@ type State struct {
 
 	Model string `json:"model"` // the ID of the model it answers chats with, or "" when it has none
 
+	Lends Lent `json:"lends,omitzero"` // the model on it the other devices can use, while it lends one
+
 	Hears []string `json:"hears"` // the events its app tells plugins of, such as "notice"
 
 	// Pause all for plugins, and when it last changed, which every device
 	// follows once it hears of a later change.
 	PluginsPaused   bool      `json:"pluginsPaused"`
 	PluginsPausedAt time.Time `json:"pluginsPausedAt"`
+}
+
+// Lent is the model a device lends: the others send it the model calls of
+// their own turns, and keep the turn, its tools and the chat themselves.
+type Lent struct {
+	Model  string `json:"model"`            // its ID, e.g. "unsloth/Qwen3.5-4B-GGUF:Q4_0"
+	State  string `json:"state"`            // "ready", "starting" or "stopped"
+	Window int    `json:"window,omitempty"` // the tokens it holds, once it runs
+	Busy   bool   `json:"busy,omitempty"`   // a call from another device is running on it
 }
 
 // Kind is the shape of a device: what it can be used for.
