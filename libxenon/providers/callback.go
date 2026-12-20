@@ -24,11 +24,12 @@ type callback struct {
 	answers chan url.Values
 	ended   chan struct{} // closed once the sign-in went through or failed
 	ok      bool          // whether it went through, once ended is closed
+	appLink template.URL  // the page's Open xenon
 }
 
 // serveCallback serves the browser's way back at path on listener.
-func serveCallback(listener net.Listener, path string) (*callback, *http.Server) {
-	back := &callback{answers: make(chan url.Values, 1), ended: make(chan struct{})}
+func serveCallback(listener net.Listener, path string, appLink template.URL) (*callback, *http.Server) {
+	back := &callback{answers: make(chan url.Values, 1), ended: make(chan struct{}), appLink: appLink}
 	routes := http.NewServeMux()
 	routes.Handle("GET "+path, back)
 	server := &http.Server{Handler: routes}
@@ -46,7 +47,10 @@ func (c *callback) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case c.answers <- answer:
 	default: // the page was loaded again
 	}
-	var shown struct{ Ended, OK bool }
+	shown := struct {
+		Ended, OK bool
+		AppLink   template.URL
+	}{AppLink: c.appLink}
 	select {
 	case <-c.ended:
 		shown.Ended, shown.OK = true, c.ok

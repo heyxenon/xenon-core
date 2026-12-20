@@ -205,15 +205,15 @@ func (f Folder) MoveFrom(old string) {
 	os.Remove(old)
 }
 
-// send sends the file at path through a device's ReceiveTool, a piece at a
-// time, and returns its name there.
-func send(ctx context.Context, session *mcp.ClientSession, path string) (string, error) {
-	file, err := os.Open(path)
+// send sends src through a device's ReceiveTool, a piece at a time, and
+// returns its name there.
+func send(ctx context.Context, session *mcp.ClientSession, src source) (string, error) {
+	file, err := os.Open(src.path)
 	if err != nil {
 		return "", err
 	}
 	defer file.Close()
-	in := receiveArgs{Name: filepath.Base(path)}
+	in := receiveArgs{Name: src.name}
 	buf := make([]byte, piece)
 	for {
 		n, err := io.ReadFull(file, buf)

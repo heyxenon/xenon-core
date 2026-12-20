@@ -13,5 +13,7 @@
     "additionalProperties": false,
   },
   "acts": true,
+  // It launches an app the way the launcher does, which the stores allow.
+  "inStore": true,
   "platforms": ["android", "androidtv", "wearos", "macos", "windows", "linux"],
 }

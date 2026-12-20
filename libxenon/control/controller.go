@@ -126,6 +126,7 @@ func (c *Controller) Release(target string) {
 	delete(c.selfPresses, target)
 	c.mu.Unlock()
 	if press != nil { // self press
+		c.buddy.serving(nil)
 		c.buddy.letGo(target)
 		c.ended(target)
 	}
@@ -203,6 +204,7 @@ func (c *Controller) local(target string) error {
 	c.mu.Lock()
 	c.selfPresses[target] = press
 	c.mu.Unlock()
+	c.buddy.serving(func() { c.Release(target) }) // so the person's Stop ends it too
 	return nil
 }
 

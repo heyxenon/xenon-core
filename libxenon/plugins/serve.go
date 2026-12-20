@@ -40,6 +40,11 @@ func (p *Plugins) serveOn(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if network.Store && on {
+		// The person turns it on here, where the app shows its code and tools first.
+		network.Reply(w, struct{}{}, &words.Word{Key: "plugins.on_there"})
+		return
+	}
 	network.Reply(w, struct{}{}, p.SetOn(r.PathValue("name"), on))
 }
 

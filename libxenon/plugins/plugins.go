@@ -5,6 +5,8 @@ package plugins
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +22,7 @@ import (
 	"tailscale.com/atomicfile"
 
 	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 // nameRule is how a plugin's name looks, so it can't reach outside the
@@ -57,6 +60,7 @@ type Plugin struct {
 	Ran     time.Time `json:"ran,omitzero"`
 	Problem string    `json:"problem,omitempty"` // why its last run failed
 	Next    time.Time `json:"next,omitzero"`     // when its next schedule comes while it is on; only in List, never kept
+	Review  string    `json:"review,omitempty"`  // what the app's review shows, as reviewOf; only in List, never kept
 }
 
 // Plugins are the plugins kept in Dir.
@@ -114,6 +118,7 @@ func (p *Plugins) List() ([]Plugin, error) {
 		if plugin.On {
 			plugin.Next = plugin.nextTick(time.Now().In(p.Zone))
 		}
+		plugin.Review = reviewOf(plugin.Text)
 		list = append(list, plugin)
 	}
 	slices.SortFunc(list, func(a, b Plugin) int { return strings.Compare(a.Title, b.Title) })
@@ -151,6 +156,28 @@ func (p *Plugins) Get(name string) (Plugin, error) {
 		return plugin, noPlugin(name)
 	}
 	return plugin, nil
+}
+
+// TurnOnReviewed turns a plugin on from this device's own app, where the
+// person saw what reviewed, its Review in List, stands for. A store build
+// turns on only a plugin that is still what the person saw.
+func (p *Plugins) TurnOnReviewed(name, reviewed string) error {
+	plugin, err := p.Get(name)
+	if err != nil {
+		return err
+	}
+	if network.Store && reviewed != reviewOf(plugin.Text) {
+		return &words.Word{Key: "plugins.changed_since", Args: words.Args{"title": plugin.Title}}
+	}
+	return p.SetOn(name, true)
+}
+
+// reviewOf stands for what the review before On shows: the code or prompt,
+// the tools and the triggers.
+func reviewOf(t Text) string {
+	shown, _ := json.Marshal([]any{t.Code, t.Prompt, t.Tools, t.When})
+	sum := sha256.Sum256(shown)
+	return hex.EncodeToString(sum[:])
 }
 
 // SetOn turns a plugin on or off.

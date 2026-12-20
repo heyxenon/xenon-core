@@ -15,6 +15,7 @@ import (
 	"tailscale.com/tstest/integration/testcontrol"
 
 	"github.com/heyxenon/xenon-core/libxenon/internal/nettest"
+	"github.com/heyxenon/xenon-core/libxenon/internal/wait"
 	"github.com/heyxenon/xenon-core/libxenon/network"
 	"github.com/heyxenon/xenon-core/libxenon/plugins"
 )
@@ -177,6 +178,7 @@ func joinAs(t *testing.T, d device, m *member) *Xenon {
 	}
 	m.x = x
 	x.config.ControlURL = m.control.HTTPTestServer.URL
+	x.config.HostPort = 0 // each its own host, though all run on this computer
 	t.Cleanup(x.Stop)
 	if err := x.Start(); err != nil {
 		t.Fatal(err)
@@ -204,4 +206,61 @@ func TestPluginsChangedElsewhere(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	t.Error("the Mac's app was never told of the phone's plugin")
+}
+
+// A phone's own agent may press on the phone through another device's
+// keyboard, directly or through a device in between, but another xenon app
+// on the phone, such as a store build, gets no tool of it at all.
+func TestOnlyTheAgentBesideIsRefused(t *testing.T) {
+	wait.Limit = time.Second // the mac's press waits this long for the phone's screen, which never shows
+	t.Cleanup(func() { wait.Limit = time.Minute })
+	control := nettest.Control(t)
+	phone := join(t, control, device{Hostname: "phone", State: network.State{Platform: network.Android}, Tools: []string{"tap", "act_on_notice"}})
+	phone2 := join(t, control, device{Hostname: "phone2", State: network.State{Platform: network.Android}})
+	mac := join(t, control, device{Hostname: "mac", State: network.State{Platform: network.MacOS}})
+	join(t, control, device{Hostname: "tv", State: network.State{Platform: network.AndroidTV}})
+	host := phone.net.HostOf("phone")
+	phone2.net.SetState(func(s *network.State) { s.Host = host })
+	mac.net.SetState(func(s *network.State) { s.BuddyFor = []string{"phone"} })
+	for range 100 { // until the phone knows phone2's host
+		if phone.net.HostOf("phone2") == host && mac.net.HostOf("phone") == host {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	press := map[string]any{"device": "mac", "tool": "bluetooth_tap", "arguments": map[string]any{"device": "phone", "x": 500, "y": 500}}
+	if got := useDevice(t, phone, press); strings.Contains(got, "control.") {
+		t.Errorf("the phone was refused a press on itself through the mac: %s", got)
+	}
+	through := map[string]any{"device": "tv", "tool": "use_device", "arguments": press}
+	if got := useDevice(t, phone, through); strings.Contains(got, "control.") {
+		t.Errorf("the phone was refused a press on itself through the tv and the mac: %s", got)
+	}
+	for tool, args := range map[string]map[string]any{
+		"tap":           {"ref": "e1"},
+		"list_files":    {},
+		"send_files":    {"files": []string{"notes.txt"}, "to": "phone2"},
+		"act_on_notice": {"key": "k", "do": "dismiss"},
+	} {
+		call := map[string]any{"device": "phone", "tool": tool, "arguments": args}
+		if got := useDevice(t, phone2, call); !strings.Contains(got, "control.caller_beside") {
+			t.Errorf("phone2 used %s of the phone it runs on: %s", tool, got)
+		}
+	}
+}
+
+// useDevice has x's own model call use_device with args, and returns what
+// it said.
+func useDevice(t *testing.T, x *Xenon, args map[string]any) string {
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), ownTools{x}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "use_device", Arguments: args})
+	if err != nil {
+		return err.Error()
+	}
+	return res.Content[0].(*mcp.TextContent).Text
 }

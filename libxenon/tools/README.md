@@ -8,6 +8,7 @@ The things the model can do on a device: press, open apps, read the calendar, se
 - The platform parts, such as Android accessibility or Mac events, live in the apps and are reached through `bind`.
 - `skills.go` keeps the skills the model writes about apps, one `SKILL.md` per skill in `skills/<app>/<skill>/`, in ADK's skill format. App and skill names are lower-case words joined by hyphens, so a name can't reach outside the skills folder.
 - `bluetooth.go` has the tools that press on a device through a Bluetooth keyboard; see [control](../control/README.md).
+- A store build (`-tags store`) serves no tool that acts on its own device, to anyone: none marked `"acts"` (but the Bluetooth ones, which act on another device, and those marked `"inStore"`, such as `open_app`), `"sees"` or `"notInStore"`. It asks the person before each call of a tool marked `"asksInStore"`. No build serves another xenon app of its own device ([network](../network/README.md#host-and-origin)).
 
 ```sh
 go test ./tools/...

@@ -3,9 +3,13 @@ package bind
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 	"github.com/heyxenon/xenon-core/libxenon/network"
 	"github.com/heyxenon/xenon-core/libxenon/tools"
 )
@@ -25,10 +29,29 @@ func (t toolsOn) Connect(ctx context.Context) (mcp.Connection, error) {
 	if t.device == node.Name {
 		return t.x.tools.Connect(ctx)
 	}
+	client := node.HTTPClient()
+	client.Transport = refusals{client.Transport}
 	return (&mcp.StreamableClientTransport{
 		Endpoint:   node.URL(t.device, tools.Path),
-		HTTPClient: node.HTTPClient(),
+		HTTPClient: client,
 	}).Connect(ctx)
+}
+
+// refusals turns a device's refusal, a 403 that says why as a Word, into
+// that Word as the error, which the MCP client would otherwise drop.
+type refusals struct{ http.RoundTripper }
+
+func (r refusals) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := r.RoundTripper.RoundTrip(req)
+	if err != nil || resp.StatusCode != http.StatusForbidden {
+		return resp, err
+	}
+	said, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	resp.Body.Close()
+	if w := words.Of(strings.TrimSpace(string(said))); w != nil {
+		return nil, w
+	}
+	return nil, errors.New(http.StatusText(http.StatusForbidden))
 }
 
 // ownTools reaches this device's own tools in this process, so the model has
