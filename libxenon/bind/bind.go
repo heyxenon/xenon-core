@@ -271,14 +271,6 @@ func (x *Xenon) agentConfig(m thinking.Model) (thinking.Config, error) {
 	return c, nil
 }
 
-// SetBuddy says whether this device can be another device's Bluetooth
-// keyboard, mouse and touchscreen, the touchscreen being the only exact
-// pointer on an iPhone. A Mac is a keyboard and mouse only, so it sets
-// "buddy" and "touch" in New's settings instead (see control/README.md).
-func (x *Xenon) SetBuddy(can bool) {
-	x.setState(func(s *network.State) { s.Buddy, s.Touch = can, can })
-}
-
 // SetPresses says whether this device can press on itself now, e.g. while
 // its accessibility service is on.
 func (x *Xenon) SetPresses(can bool) {

@@ -136,7 +136,7 @@ func (n *Node) write(l *link) {
 	}
 }
 
-// keepLinked opens a link to each online device that has none, until the
+// keepLinked opens a link to each online device of this person that has none, until the
 // node closes. Of two devices, the one whose name sorts first opens it.
 func (n *Node) keepLinked() {
 	ticker := time.NewTicker(linkCheck)
@@ -148,7 +148,7 @@ func (n *Node) keepLinked() {
 		}
 		for _, p := range status.Peer {
 			device := shortName(n.suffix, p.DNSName)
-			if p.Online && n.Name < device && n.startDialing(device) {
+			if p.Online && n.owns(p) && n.Name < device && n.startDialing(device) {
 				go n.openLink(device)
 			}
 		}
