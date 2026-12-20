@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"time"
@@ -94,34 +95,60 @@ func (b *Buddy) ring(op, target string) error {
 // Learn finds which of peers this keyboard is bonded with: it asks each
 // listener that holds its doorbell's secret, isn't known yet and is online,
 // through the doorbell, and the bond whose link answers is that device's.
-// A device that doesn't say is asked again later and later.
+// A device that doesn't say is asked again later and later. Runs take turns.
 func (b *Buddy) Learn(peers []network.Peer) {
-	own := b.node.StateOf(b.node.Name)
-	if !own.Buddy || !own.Doorbell || !b.learning.TryLock() {
+	if own := b.node.StateOf(b.node.Name); !own.Buddy || !own.Doorbell {
 		return
 	}
+	b.learning.Lock()
 	defer b.learning.Unlock()
+	own := b.node.StateOf(b.node.Name) // read again, as the run before may have learned a bond
 	linked := b.node.Linked()
 	for _, p := range peers {
 		next := b.asked[p.Name]
 		if !p.State.Listens || !slices.Contains(linked, p.Name) || slices.Contains(own.BuddyFor, p.Name) || time.Now().Before(next.at) {
 			continue
 		}
-		if b.ring("know", p.Name) == nil {
+		err := b.ring("know", p.Name)
+		if err == nil {
 			delete(b.asked, p.Name)
 			_ = b.paired(p.Name, p.State.Platform)
 			continue
 		}
+		log.Printf("control: couldn't learn %s's bond: %v", p.Name, err)
 		next.wait = min(max(2*next.wait, askFirst), askAtMost)
 		b.asked[p.Name] = ask{time.Now().Add(next.wait), next.wait}
+	}
+	b.relearnSoonest()
+}
+
+// relearnSoonest has Learn run again when the soonest wait for an ask ends,
+// as no change of peers may come to run it then.
+func (b *Buddy) relearnSoonest() {
+	var soonest time.Time
+	for _, next := range b.asked {
+		if next.at.After(time.Now()) && (soonest.IsZero() || next.at.Before(soonest)) {
+			soonest = next.at
+		}
+	}
+	if soonest.IsZero() {
+		b.relearn.Stop()
+		return
+	}
+	b.relearn.Reset(time.Until(soonest))
+}
+
+// learnAgain runs Learn with the peers now.
+func (b *Buddy) learnAgain() {
+	if peers, err := b.node.Peers(context.Background()); err == nil {
+		b.Learn(peers)
 	}
 }
 
 // LearnBells keeps in keep, under doorbells, the secret of each doorbell
 // among peers, when this device listens for them: it fetches one from each
-// online doorbell it has none of, and drops one whose device left the
-// network or, as its fresh state tells, serves none. A run while another
-// runs does nothing.
+// online doorbell, and drops one whose device left the network or, as its
+// fresh state tells, serves none. A run while another runs does nothing.
 func (b *Buddy) LearnBells(ctx context.Context, peers []network.Peer, keep secrets.Store) error {
 	if !b.node.StateOf(b.node.Name).Listens || !b.learning.TryLock() {
 		return nil
@@ -151,15 +178,14 @@ func (b *Buddy) LearnBells(ctx context.Context, peers []network.Peer, keep secre
 		if !slices.Contains(linked, p.Name) {
 			continue // its state is fresh only while linked
 		}
-		_, known := bells.Bells[p.Name]
-		switch {
-		case p.State.Doorbell && !known:
-			var secret []byte
-			if b.node.Call(ctx, p.Name, "GET", bellPath+b.node.Name, nil, &secret) == nil && len(secret) > 0 {
-				bells.Bells[p.Name] = secret
-			}
-		case !p.State.Doorbell:
+		if !p.State.Doorbell {
 			delete(bells.Bells, p.Name)
+			continue
+		}
+		// Fetched each run, as the doorbell may hold none for this device's current name.
+		var secret []byte
+		if b.node.Call(ctx, p.Name, "GET", bellPath+b.node.Name, nil, &secret) == nil && len(secret) > 0 {
+			bells.Bells[p.Name] = secret
 		}
 	}
 	body, _ := json.Marshal(bells)

@@ -1,6 +1,7 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -393,6 +394,13 @@ func TestBell(t *testing.T) {
 	_, _ = fmt.Sscanf(ring.Bell, "%d %s", &number, &signature)
 	if ring.Do != "ring" || ring.Device != "phone" || signature != sign(secret, "ring", "phone", number) || ring.Answer != sign(secret, "answer", "phone", number) {
 		t.Fatalf("the ring %q, answering %q, isn't signed with the phone's secret", ring.Bell, ring.Answer)
+	}
+	// A doorbell that lost the phone's secret, as when the phone rejoins renamed, gives it a new one.
+	buddy.db.Delete(&bell{Device: "phone"})
+	_ = phoneBuddy.LearnBells(context.Background(), peers, kept)
+	var fresh []byte
+	if err := phone.Call(context.Background(), "helper", "GET", "/bell/phone", nil, &fresh); err != nil || bytes.Equal(fresh, secret) || !strings.Contains(kept[doorbells], base64.StdEncoding.EncodeToString(fresh)) {
+		t.Fatalf("the phone kept %q, not the new secret %x, %v", kept[doorbells], fresh, err)
 	}
 	// A doorbell that left the network takes its secret with it.
 	if err := phoneBuddy.LearnBells(context.Background(), nil, kept); err != nil || strings.Contains(kept[doorbells], "helper") {
