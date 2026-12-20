@@ -150,11 +150,16 @@ func (b *Buddy) learnAgain() {
 // online doorbell, and drops one whose device left the network or, as its
 // fresh state tells, serves none. A run while another runs does nothing.
 func (b *Buddy) LearnBells(ctx context.Context, peers []network.Peer, keep secrets.Store) error {
+	log.Printf("bells: run listens=%v peers=%d linked=%v", b.node.StateOf(b.node.Name).Listens, len(peers), b.node.Linked())
 	if !b.node.StateOf(b.node.Name).Listens || !b.learning.TryLock() {
+		log.Printf("bells: skipped (not listening or busy)")
 		return nil
 	}
 	defer b.learning.Unlock()
-	kept, err := keep.Secret(doorbells) // "" when nothing is kept yet
+	kept, err := keep.Secret(doorbells)
+	if err != nil {
+		log.Printf("bells: secret: %v", err)
+	} // "" when nothing is kept yet
 	if err != nil {
 		return err
 	}
@@ -176,6 +181,7 @@ func (b *Buddy) LearnBells(ctx context.Context, peers []network.Peer, keep secre
 	}
 	for _, p := range peers {
 		if !slices.Contains(linked, p.Name) {
+			log.Printf("bells: %s not linked", p.Name)
 			continue // its state is fresh only while linked
 		}
 		if !p.State.Doorbell {
@@ -184,7 +190,9 @@ func (b *Buddy) LearnBells(ctx context.Context, peers []network.Peer, keep secre
 		}
 		// Fetched each run, as the doorbell may hold none for this device's current name.
 		var secret []byte
-		if b.node.Call(ctx, p.Name, "GET", bellPath+b.node.Name, nil, &secret) == nil && len(secret) > 0 {
+		callErr := b.node.Call(ctx, p.Name, "GET", bellPath+b.node.Name, nil, &secret)
+		log.Printf("bells: GET %s%s from %s: err=%v len=%d", bellPath, b.node.Name, p.Name, callErr, len(secret))
+		if callErr == nil && len(secret) > 0 {
 			bells.Bells[p.Name] = secret
 		}
 	}
