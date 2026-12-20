@@ -111,6 +111,8 @@ type Xenon struct {
 
 	lentSeen map[string]network.Lent // what the peers lend, by device, as the app last heard
 
+	borrowedWindow int // the window the borrowed model's agent was built with
+
 	controller *control.Controller
 	screen     *screen.Screen
 	toolCalls  map[string]chan toolResult
@@ -266,7 +268,7 @@ func (x *Xenon) newAgent(m thinking.Model) (*thinking.Agent, error) {
 		return nil, err
 	}
 	if device, ok := lend.DeviceOf(m.Provider); ok {
-		return x.borrow(c, device)
+		return x.borrow(c, device, x.lentWindow(device, m.Name))
 	}
 	return thinking.New(c)
 }

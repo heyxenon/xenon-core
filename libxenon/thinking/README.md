@@ -104,8 +104,9 @@ llama-server has one slot: its own chats wait behind one call at most.
 Each device tells the others, in its state's `lends`, the model it lends: its ID, `ready`,
 `starting` or `stopped`, its window once it runs, and `busy` while a borrowed call runs. Lending is
 on by default, as only the person's own devices can borrow and only a model already running is
-lent; `lending.set` turns it off. A borrowed model's window is the one the lender said when it was
-chosen, or 8,192 tokens if it hadn't said yet, as when xenon starts. The client turns how the lender fails into words: `chat.offline`, `chat.away` (gone
+lent; `lending.set` turns it off. A borrowed model's window is the lender's, or 8,192 tokens until it says,
+as when xenon starts; once it says another, the agent is built again, and a
+running turn keeps the one it began with. The client turns how the lender fails into words: `chat.offline`, `chat.away` (gone
 mid-reply, or `model.stopped_on` when the lender's state says its model stopped), `model.busy_on`, `model.stopped_on`, `model.not_lent`, and makes no retries.
 
 ## What exists when

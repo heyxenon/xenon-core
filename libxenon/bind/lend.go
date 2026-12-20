@@ -16,9 +16,8 @@ import (
 	"github.com/heyxenon/xenon-core/libxenon/thinking/local"
 )
 
-// borrowWindow is what a borrowed model is taken to hold when its lender
-// hasn't said, as at launch: small, so the chat and its tools fit any model.
-// ponytail: kept until the model is chosen again; rebuild the agent on the lender's state if it matters.
+// borrowWindow is what a borrowed model is taken to hold until its lender
+// says, as at launch: small, so the chat and its tools fit any model.
 const borrowWindow = 8192
 
 // lending says whether this device lends the model it runs to its other
@@ -103,15 +102,55 @@ func (x *Xenon) lendBusy(busy bool) {
 	x.setState(func(s *network.State) { s.Lends.Busy = busy && s.Lends.Model != "" })
 }
 
-// borrow is an agent that answers with c.Model, which device lends.
-func (x *Xenon) borrow(c thinking.Config, device string) (*thinking.Agent, error) {
-	window := borrowWindow
+// lentWindow is the window device says the model it lends holds, or borrowWindow.
+func (x *Xenon) lentWindow(device, model string) int {
 	if node, err := x.node(); err == nil {
-		if lent := node.StateOf(device).Lends; lent.Model == c.Model.Name && lent.Window > 0 {
-			window = lent.Window
+		if lent := node.StateOf(device).Lends; lent.Model == model && lent.Window > 0 {
+			return lent.Window
 		}
 	}
-	return thinking.Borrowed(c, lend.Client(x.node, device), window)
+	return borrowWindow
+}
+
+// borrow is an agent that answers with c.Model, which device lends, holding window tokens.
+func (x *Xenon) borrow(c thinking.Config, device string, window int) (*thinking.Agent, error) {
+	agent, err := thinking.Borrowed(c, lend.Client(x.node, device), window)
+	if err == nil {
+		x.mu.Lock()
+		x.borrowedWindow = window
+		x.mu.Unlock()
+	}
+	return agent, err
+}
+
+// followWindow builds the borrowed model's agent again once its lender
+// says a window other than the one it was built with. A running turn keeps
+// the agent it began with.
+func (x *Xenon) followWindow(peers []network.Peer) {
+	x.mu.Lock()
+	who, built := whoAnswers{Model: x.model, ThinkOn: x.answerer}, x.borrowedWindow
+	x.mu.Unlock()
+	device, ok := lend.DeviceOf(who.Provider)
+	if !ok {
+		return
+	}
+	i := slices.IndexFunc(peers, func(p network.Peer) bool { return p.Name == device })
+	if i < 0 || peers[i].State.Lends.Model != who.Name || peers[i].State.Lends.Window == built || peers[i].State.Lends.Window == 0 {
+		return
+	}
+	c, err := x.agentConfig(who.Model)
+	if err != nil {
+		return
+	}
+	agent, err := x.borrow(c, device, peers[i].State.Lends.Window)
+	if err != nil {
+		return
+	}
+	x.local.mu.Lock()
+	defer x.local.mu.Unlock()
+	if x.chosen() == who { // not chosen anew meanwhile
+		x.use(who, agent, nil)
+	}
 }
 
 // borrowedStatus is the word for model, which device lends, given the
@@ -149,5 +188,6 @@ func (x *Xenon) followLenders(peers []network.Peer) {
 	x.mu.Unlock()
 	if !same {
 		x.tellSources()
+		x.followWindow(peers)
 	}
 }
