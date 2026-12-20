@@ -11,13 +11,14 @@ import (
 	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
-// The Bluetooth tools press only on a device whose keyboard is online, and
-// not while this device is locked.
+// The Bluetooth tools press only on a device whose keyboard is online and
+// not stopped there, and not while this device is locked.
 func TestBluetoothPressesOnlyWhenPaired(t *testing.T) {
 	settle = 0
 	phone := &fakeDevice{state: network.State{BuddyFor: []string{"tv"}, LinkedTo: "tv", ControlledBy: "phone"}}
-	mac := &fakeDevice{state: network.State{BuddyFor: []string{"ipad"}}}
-	session := fakeNetwork(t, []string{"phone", "mac"}, map[string]*fakeDevice{"phone": phone, "mac": mac})
+	mac := &fakeDevice{state: network.State{BuddyFor: []string{"ipad", "iphone"}}}
+	iphone := &fakeDevice{state: network.State{StoppedFor: []string{"mac"}}}
+	session := fakeNetwork(t, []string{"phone", "mac", "iphone"}, map[string]*fakeDevice{"phone": phone, "mac": mac, "iphone": iphone})
 
 	if got := call(t, session, "bluetooth_tap", map[string]any{"device": "tv", "x": 500, "y": 500}); got != "" {
 		t.Fatal(got)
@@ -27,6 +28,9 @@ func TestBluetoothPressesOnlyWhenPaired(t *testing.T) {
 	}
 	if got := call(t, session, "bluetooth_key", map[string]any{"device": "fridge", "key": "enter"}); got != "No Bluetooth keyboard is paired with fridge. Pair one in fridge's Bluetooth settings." {
 		t.Errorf("an unpaired device gave %q", got)
+	}
+	if got := call(t, session, "bluetooth_tap", map[string]any{"device": "iphone", "x": 1, "y": 1}); got != "Stopped on iphone. Allow it again there to continue." {
+		t.Errorf("a stopped keyboard gave %q", got)
 	}
 	phone.locked = true
 	if got := call(t, session, "bluetooth_tap", map[string]any{"device": "tv", "x": 1, "y": 1}); got != errLocked.Error() {

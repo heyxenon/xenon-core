@@ -138,6 +138,7 @@
         "remote": "Remoto",
         "small": "Reducir",
         "stop_watching": "Dejar de ver",
+        "stopped_this_iphone": "{device} no puede controlar este iPhone hasta que lo permitas",
         "take": "Controlar",
         "this_phone_controls": "Este celular controla",
         "type_on": "Escribir en {device}",
@@ -177,7 +178,8 @@
         "not_paired": "Este dispositivo no está vinculado con {device}.",
         "not_your_bell": "Solo {device} recibe el secreto de su timbre.",
         "off": "El Bluetooth está desactivado.",
-        "out_of_reach": "{device} está fuera de alcance."
+        "out_of_reach": "{device} está fuera de alcance.",
+        "stopped_on": "Se detuvo en {device}. Vuelve a permitirlo allí para continuar."
     },
     "presser": {
         "about": "Permite que tus otros dispositivos toquen, escriban y deslicen en este celular, y vean su pantalla cuando la miran.",

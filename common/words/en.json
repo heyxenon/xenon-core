@@ -215,6 +215,7 @@
     "small": "Small",
     "someone_pressing": "{controller} is pressing on {device} now.",
     "stop_watching": "Stop watching",
+    "stopped_this_iphone": "{device} can't control this iPhone until you allow it",
     "take": "Control",
     "this_phone_controls": "This phone controls",
     "type_on": "Type on {device}",
@@ -256,7 +257,8 @@
     "not_paired": "This device isn't paired with {device}.",
     "not_your_bell": "Only {device} gets its doorbell's secret.",
     "off": "Bluetooth is off.",
-    "out_of_reach": "{device} is out of reach."
+    "out_of_reach": "{device} is out of reach.",
+    "stopped_on": "Stopped on {device}. Allow it again there to continue."
   },
   "presser": {
     "about": "Let your devices control this phone.",

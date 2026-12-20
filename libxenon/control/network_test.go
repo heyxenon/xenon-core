@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 	"github.com/heyxenon/xenon-core/libxenon/network"
 	"github.com/heyxenon/xenon-core/libxenon/network/networktest"
 	"tailscale.com/tstest/integration/testcontrol"
@@ -262,7 +263,9 @@ func TestBluetoothOffEnds(t *testing.T) {
 }
 
 // The person's Stop on a device a keyboard presses on ends that control,
-// also when the keyboard presses as its own controller.
+// also when the keyboard presses as its own controller, and the keyboard
+// refuses to press there again, across a restart, until the person allows
+// it.
 func TestStopFromTheKeyboardsTarget(t *testing.T) {
 	control := networktest.Control(t)
 	mac := networktest.Join(t, control, "mac")
@@ -277,7 +280,11 @@ func TestStopFromTheKeyboardsTarget(t *testing.T) {
 	ended := make(chan string, 1)
 	controller := NewController(mac, keyboard, func(device string) { ended <- device })
 	iphone := networktest.Join(t, control, "iphone")
-	target := pressingOn(t, iphone, nil)
+	kept := t.TempDir()
+	target, err := NewBuddy(iphone, kept, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	serveOn(t, iphone, target)
 	if err := controller.Control(context.Background(), "iphone"); err != nil {
 		t.Fatal(err)
@@ -295,6 +302,38 @@ func TestStopFromTheKeyboardsTarget(t *testing.T) {
 	case <-ended:
 	case <-time.After(20 * time.Second):
 		t.Fatal("the keyboard kept pressing after Stop")
+	}
+	for deadline := time.Now().Add(20 * time.Second); len(mac.StateOf("iphone").StoppedFor) == 0; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the keyboard never heard it was stopped")
+		}
+	}
+	if w := words.Of(fmt.Sprint(controller.Control(context.Background(), "iphone"))); w == nil || w.Key != "bluetooth.stopped_on" {
+		t.Fatalf("pressing again after Stop gave %v", w)
+	}
+
+	// A restart tells the stop again from what it kept.
+	iphone.SetState(func(s *network.State) { s.StoppedFor = nil })
+	if err := target.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if target, err = NewBuddy(iphone, kept, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := iphone.StateOf("iphone").StoppedFor; len(got) != 1 || got[0] != "mac" {
+		t.Fatalf("after a restart the iphone tells it stopped %v", got)
+	}
+
+	if err := target.AllowControl("mac"); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); len(mac.StateOf("iphone").StoppedFor) > 0; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the keyboard never heard it was allowed again")
+		}
+	}
+	if err := controller.Control(context.Background(), "iphone"); err != nil {
+		t.Fatalf("pressing once allowed again: %v", err)
 	}
 }
 
@@ -491,7 +530,7 @@ func (k keptSecrets) SetSecret(name, secret string) error {
 }
 
 // A pairing made without a platform learns it from the peer's state.
-func TestLearnPlatforms(t *testing.T) {
+func TestLearnPairings(t *testing.T) {
 	buddy, err := NewBuddy(networktest.Join(t, networktest.Control(t), "mac"), t.TempDir(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -499,7 +538,7 @@ func TestLearnPlatforms(t *testing.T) {
 	if err := buddy.paired("iphone", ""); err != nil {
 		t.Fatal(err)
 	}
-	buddy.LearnPlatforms([]network.Peer{{Name: "iphone", State: network.State{Platform: network.IOS}}})
+	buddy.LearnPairings([]network.Peer{{Name: "iphone", State: network.State{Platform: network.IOS}}})
 	if got := buddy.platformOf("iphone"); got != network.IOS {
 		t.Fatalf("platform %q, want ios", got)
 	}
