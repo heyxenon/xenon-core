@@ -18,7 +18,7 @@ Each event goes straight to Google Analytics (the address in `xenon.jsonc`, `usa
 | `device_joined` | a device joins the network | its kind and platform, and the network counts below |
 | `device_left` | a device leaves | the network counts below |
 | `network_snapshot` | once a day | the network counts, and the platform of the device that thinks |
-| `thinker_chosen` | the person picks where the model runs | `here` or `other` |
+| `thinker_chosen` | the person picks where the model runs | `here`, `other` (another device answers) or `borrowed` (another device's model) |
 | `service_connected` | a sign-in works | the service, such as `chatgpt` |
 
 The network counts are numbers: devices, phones, computers, TVs and watches.

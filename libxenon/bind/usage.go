@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/heyxenon/xenon-core/libxenon/network"
+	"github.com/heyxenon/xenon-core/libxenon/thinking/lend"
 )
 
 // usageDevices remembers the devices the last peer list had, to count those that join or leave.
@@ -15,12 +16,17 @@ type usageDevices struct {
 	seen []string // nil until the first list
 }
 
-// thinkerPlace is where the chosen model runs, as a count: here or another device.
+// thinkerPlace is where the chosen model runs, as a count: here, another
+// device answering, or another device's model borrowed.
 func thinkerPlace(who whoAnswers) string {
-	if who.ThinkOn == "" {
-		return "here"
+	_, borrowed := lend.DeviceOf(who.Provider)
+	switch {
+	case who.ThinkOn != "":
+		return "other"
+	case borrowed:
+		return "borrowed"
 	}
-	return "other"
+	return "here"
 }
 
 // countPeers counts devices that joined or left, and once a day the make-up of the network.
