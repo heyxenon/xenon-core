@@ -444,6 +444,7 @@
     "why_threw": "Its code threw: {why}"
   },
   "access": {
+    "allow_interaction": "Turn on Allow Remote Interaction, then Share.",
     "allow_screen_and_input": "Allow screen and input, then Continue.",
     "channel": "Permissions",
     "do_not_disturb": "Do Not Disturb access",

@@ -4,6 +4,7 @@ package words
 
 // english is every word's English text, by key, with its holes as {name}.
 var english = [][2]string{
+	{"access.allow_interaction", "Turn on Allow Remote Interaction, then Share."},
 	{"access.allow_screen_and_input", "Allow screen and input, then Continue."},
 	{"access.channel", "Permissions"},
 	{"access.do_not_disturb", "Do Not Disturb access"},
