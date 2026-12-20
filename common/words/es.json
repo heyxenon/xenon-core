@@ -236,6 +236,8 @@
         "ring_about": "Permite que xenon haga sonar este celular, incluso en silencio, para ayudarte a encontrarlo.",
         "screen_recording": "Grabación de pantalla",
         "screen_recording_about": "Permite que xenon vea lo que hay en la pantalla.",
+        "share_usage": "Compartir recuentos de uso",
+        "share_usage_about": "Recuentos de cómo se usa xenon, nunca chats, archivos, nombres de dispositivos ni claves. Google Analytics recibe tu dirección IP y una ubicación aproximada.",
         "show_screen": "Mostrar esta pantalla a tus dispositivos",
         "show_screen_about": "Tus otros dispositivos pueden ver esta pantalla cuando la abres desde ellos.",
         "title": "Permisos",
