@@ -59,6 +59,7 @@ var english = [][2]string{
 	{"account.use_plan", "Use your {provider} plan. No API key needed."},
 	{"account.waiting_for", "Waiting for {provider}…"},
 	{"app.keyring_locked", "xenon can't open this computer's keyring. Unlock it, then try again."},
+	{"app.keyring_missing", "xenon can't find this computer's login keyring. In Passwords and Keys, make a keyring named Login, then try again."},
 	{"app.name", "xenon"},
 	{"app.open", "Open xenon"},
 	{"app.quit", "Quit xenon"},
