@@ -563,6 +563,7 @@
     "on_device_busy": "On {device} · busy",
     "on_device_starting": "On {device} · starting",
     "on_device_stopped": "On {device} · stopped there",
+    "on_device_not_lent": "On {device} · not lent there",
     "on_device_offline": "On {device} · offline",
     "lend": "Lend this model to your devices",
     "lend_about": "Your other devices can use the model running here, one question at a time.",

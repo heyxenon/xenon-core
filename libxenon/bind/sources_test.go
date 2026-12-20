@@ -116,7 +116,8 @@ func TestSourcesLent(t *testing.T) {
 		{"stopped there", []network.Peer{{Name: "laptop", Online: true, State: lends("stopped", false)}}, using{}, []source{row("stopped", false)}},
 		{"offline and not in use", []network.Peer{{Name: "laptop"}}, using{}, []source{}},
 		{"offline in use", []network.Peer{{Name: "laptop"}}, using{model: borrowed, state: "ready"}, []source{{ID: "device:laptop:stand-in:Q4_0", Kind: "device", Provider: "device:laptop", Name: "Stand-in", Device: "laptop", Model: "stand-in:Q4_0", State: "offline", InUse: true}}},
-		{"in use, lends no more", []network.Peer{{Name: "laptop", Online: true, State: network.State{Label: "My laptop", Platform: network.Linux}}}, using{model: borrowed, state: "ready"}, []source{row("stopped", true)}},
+		{"offline in use, label kept", []network.Peer{{Name: "laptop", State: network.State{Label: "My laptop"}}}, using{model: borrowed, state: "ready"}, []source{{ID: "device:laptop:stand-in:Q4_0", Kind: "device", Provider: "device:laptop", Name: "Stand-in", Device: "My laptop", Model: "stand-in:Q4_0", State: "offline", InUse: true}}},
+		{"in use, lends no more", []network.Peer{{Name: "laptop", Online: true, State: network.State{Label: "My laptop", Platform: network.Linux}}}, using{model: borrowed, state: "ready"}, []source{row("notlent", true)}},
 	} {
 		if got := sourcesOf(have{local: onDevice, peers: c.peers}, c.use); !slices.Equal(got, c.want) {
 			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)

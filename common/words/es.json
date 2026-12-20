@@ -406,6 +406,7 @@
         "on_device_busy": "En {device} · ocupado",
         "on_device_starting": "En {device} · iniciando",
         "on_device_stopped": "En {device} · detenido allí",
+        "on_device_not_lent": "En {device} · no se presta allí",
         "on_device_offline": "En {device} · sin conexión",
         "lend": "Prestar este modelo a tus dispositivos",
         "lend_about": "Tus otros dispositivos pueden usar el modelo que se ejecuta aquí, una pregunta a la vez.",

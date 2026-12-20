@@ -28,7 +28,7 @@ type source struct {
 	Email    string `json:"email,omitempty"`
 	Device   string `json:"device,omitempty"` // the label of the device that lends it
 	Model    string `json:"model"`            // the name the call "model" takes; for an account or a provider, the one in use, else the one it used last, or ""
-	State    string `json:"state"`            // "ready" or "failed"; a local model also "starting" or "stopped"; a lent one also "busy" or "offline"
+	State    string `json:"state"`            // "ready" or "failed"; a local model also "starting" or "stopped"; a lent one also "busy", "offline" or "notlent"
 	Why      string `json:"why,omitempty"`
 	InUse    bool   `json:"inUse"`
 
@@ -140,8 +140,11 @@ func lentShown(lent network.Lent) string {
 func lentAway(device string, use using, h have) source {
 	p := network.Peer{Name: device}
 	state := "offline"
-	if i := slices.IndexFunc(h.peers, func(p network.Peer) bool { return p.Name == device }); i >= 0 && h.peers[i].Online {
-		p, state = h.peers[i], "stopped"
+	if i := slices.IndexFunc(h.peers, func(p network.Peer) bool { return p.Name == device }); i >= 0 {
+		p = h.peers[i] // offline, it keeps the label it told last
+		if p.Online {
+			state = "notlent"
+		}
 	}
 	p.State.Lends.Model = use.model.Name
 	s := lentSource(p, h.local, state)
@@ -198,6 +201,11 @@ func (x *Xenon) have() have {
 	h.endpoints = x.endpoints()
 	if node, err := x.node(); err == nil {
 		h.peers, _ = node.Peers(x.ctx)
+		for i, p := range h.peers {
+			if !p.Online {
+				h.peers[i].State.Label = node.StateOf(p.Name).Label
+			}
+		}
 	}
 	for _, m := range x.thinking.LocalModels {
 		h.local = append(h.local, m.Model)

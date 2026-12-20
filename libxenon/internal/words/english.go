@@ -399,6 +399,7 @@ var english = [][2]string{
 	{"model.nothing_answers", "Nothing answers yet."},
 	{"model.on_device", "On {device}"},
 	{"model.on_device_busy", "On {device} · busy"},
+	{"model.on_device_not_lent", "On {device} · not lent there"},
 	{"model.on_device_offline", "On {device} · offline"},
 	{"model.on_device_starting", "On {device} · starting"},
 	{"model.on_device_stopped", "On {device} · stopped there"},
