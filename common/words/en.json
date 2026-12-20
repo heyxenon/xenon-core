@@ -673,6 +673,7 @@
     "notifications_off_android": "Notifications from xenon are off on this phone, so nothing showed. Turn them on in Settings, Apps, xenon, Notifications, with Plugins on.",
     "notifications_off_androidtv": "Notifications from xenon are off on this TV, so nothing showed. Turn them on in Settings, Apps, xenon, Notifications.",
     "notifications_off_ios": "Notifications from xenon are off on this iPhone, so nothing showed. Turn them on in Settings, Notifications, xenon.",
+    "notifications_off_ipados": "Notifications from xenon are off on this iPad, so nothing showed. Turn them on in Settings, Notifications, xenon.",
     "notifications_off_linux": "No notification service runs on this computer, so nothing showed. Turn on the desktop's notifications, or start a notification service such as dunst.",
     "notifications_off_macos": "Notifications from xenon are off on this Mac, so nothing showed. Turn them on in System Settings, Notifications, xenon.",
     "notifications_off_wearos": "Notifications from xenon are off on this watch, so nothing showed. Turn them on in the watch's Settings, Apps, xenon, Notifications.",
