@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.1](https://github.com/heyxenon/xenon-core/compare/v0.2.0...v0.2.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **build:** arm64 Linux builds, with arm64 hearing libraries ([#36](https://github.com/heyxenon/xenon-core/issues/36)) ([0ba1794](https://github.com/heyxenon/xenon-core/commit/0ba1794e467d4f2172e5d8703c0b21bca96e31cb))
+* findings from the docs cross-check ([#42](https://github.com/heyxenon/xenon-core/issues/42)) ([b3e5cbc](https://github.com/heyxenon/xenon-core/commit/b3e5cbc49a770ef8312e495da72252b3dea115aa))
+* new usage id each time sharing turns on ([#35](https://github.com/heyxenon/xenon-core/issues/35)) ([faedb06](https://github.com/heyxenon/xenon-core/commit/faedb06fac12ed7acc3fe2eb10e9ab4674aa48f5))
+* **tools:** brief lists of another device's tools for small windows ([#39](https://github.com/heyxenon/xenon-core/issues/39)) ([6c35b76](https://github.com/heyxenon/xenon-core/commit/6c35b76d86964d4692380949638d9ed909972846))
+
 ## [0.2.0](https://github.com/heyxenon/xenon-core/compare/v0.1.0...v0.2.0) (2026-12-19)
 
 
