@@ -80,7 +80,7 @@ func argumentProblem(schema *jsonschema.Schema, raw json.RawMessage) string {
 	for _, name := range slices.Sorted(maps.Keys(args)) {
 		property, ok := schema.Properties[name]
 		if !ok {
-			return fmt.Sprintf("There is no argument called %s.", name)
+			return fmt.Sprintf("There is no argument called %s; it takes %s.", name, argumentNames(schema))
 		}
 		if !fits(property, args[name]) {
 			if problem := listProblem(name, property, args[name]); problem != "" {
@@ -90,6 +90,16 @@ func argumentProblem(schema *jsonschema.Schema, raw json.RawMessage) string {
 		}
 	}
 	return ""
+}
+
+// argumentNames names a tool's arguments, as a model given only its name
+// and first sentence guesses them.
+func argumentNames(schema *jsonschema.Schema) string {
+	names := slices.Sorted(maps.Keys(schema.Properties))
+	if len(names) == 0 {
+		return "none"
+	}
+	return strings.Join(names, ", ")
 }
 
 // listProblem says what is wrong with a list argument: that it's empty, or
