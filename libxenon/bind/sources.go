@@ -203,7 +203,7 @@ func (x *Xenon) have() have {
 		h.peers, _ = node.Peers(x.ctx)
 		for i, p := range h.peers {
 			if !p.Online {
-				h.peers[i].State.Label = node.StateOf(p.Name).Label
+				h.peers[i].State.Label = node.Label(p.Name)
 			}
 		}
 	}

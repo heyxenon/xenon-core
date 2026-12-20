@@ -1,6 +1,7 @@
 package network
 
 import (
+	"cmp"
 	"encoding/json"
 	"reflect"
 	"sync"
@@ -11,6 +12,7 @@ type table struct {
 	mu     sync.Mutex
 	states map[string]State  // by device name
 	hosts  map[string]string // each device's last host, kept once its link closes
+	labels map[string]string // each device's last label, kept once its link closes
 	beside map[string]bool   // the other xenon apps of this device, found on its loopback
 
 	// stateArrived is rung when a device tells us its state, its link
@@ -36,13 +38,12 @@ func (n *Node) Changed() <-chan struct{} {
 	return n.table.changed
 }
 
-// Label is what people call device: the label it gave itself, or its
-// network name until it tells one.
+// Label is what people call device: the label it gave itself, kept once
+// its link closes, or its network name until it tells one.
 func (n *Node) Label(device string) string {
-	if label := n.StateOf(device).Label; label != "" {
-		return label
-	}
-	return device
+	n.table.mu.Lock()
+	defer n.table.mu.Unlock()
+	return cmp.Or(n.table.states[device].Label, n.table.labels[device], device)
 }
 
 // SetState changes this device's state and tells each linked device, e.g.
@@ -74,6 +75,9 @@ func (n *Node) hearState(from string, body json.RawMessage) {
 	n.table.states[from] = state
 	if state.Host != "" {
 		n.table.hosts[from] = state.Host
+	}
+	if state.Label != "" {
+		n.table.labels[from] = state.Label
 	}
 	n.table.ring()
 }

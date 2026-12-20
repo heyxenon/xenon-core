@@ -156,7 +156,7 @@ func join(ctx context.Context, c Config, heard func(ipn.Notify)) (*Node, error) 
 		peerPort: c.PeerPort,
 		seed:     seed,
 		hostPort: c.HostPort,
-		table:    table{states: map[string]State{name: state}, hosts: map[string]string{name: state.Host}, beside: map[string]bool{}, stateArrived: make(chan struct{}, 1), changed: make(chan struct{})},
+		table:    table{states: map[string]State{name: state}, hosts: map[string]string{name: state.Host}, labels: map[string]string{}, beside: map[string]bool{}, stateArrived: make(chan struct{}, 1), changed: make(chan struct{})},
 		links:    links{open: map[string]*link{}, dialing: map[string]bool{}, handlers: map[string]func(string, json.RawMessage){}},
 	}
 	node.client = ts.HTTPClient()
