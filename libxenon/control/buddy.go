@@ -42,9 +42,10 @@ type Buddy struct {
 	self  func(Input) error // presses on this device itself
 
 	// learning is held while LearnBells or Learn runs; asked is when Learn
-	// may next ask each device which bond is its.
+	// may next ask each device which bond is its, and relearn runs it then.
 	learning sync.Mutex
 	asked    map[string]ask
+	relearn  *time.Timer
 	mu       sync.Mutex
 	keys     held // on the linked device
 	hand     hand // on the linked device
@@ -77,6 +78,7 @@ func NewBuddy(node *network.Node, dir string, radio func(Op) error, self func(In
 		return nil, err
 	}
 	b := &Buddy{node: node, db: db, radio: radio, self: self, asked: map[string]ask{}}
+	b.relearn = time.AfterFunc(askAtMost, b.learnAgain)
 	return b, b.publish()
 }
 
@@ -247,6 +249,7 @@ func (b *Buddy) Close() error {
 	if b.idle != nil {
 		b.idle.Stop()
 	}
+	b.relearn.Stop()
 	var unlinked error
 	if linked := b.node.StateOf(b.node.Name).LinkedTo; linked != "" {
 		unlinked = b.unlink(linked)
