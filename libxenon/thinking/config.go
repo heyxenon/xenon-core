@@ -12,8 +12,8 @@ import (
 	"github.com/heyxenon/xenon-core/libxenon/thinking/local"
 )
 
-// Config holds the thinking settings: Chats, Zone, Model and Accounts come
-// from the app, per device, and the rest from xenon.jsonc.
+// Config holds the thinking settings: the fields tagged json:"-" come from
+// the app and bind, per device, and the rest from xenon.jsonc.
 type Config struct {
 	CompactTokens   int     `json:"compactTokens"`   // compact once a chat is this long
 	CompactAt       float64 `json:"compactAt"`       // or this fraction of the context window, if smaller

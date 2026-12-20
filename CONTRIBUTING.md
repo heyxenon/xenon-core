@@ -1,6 +1,6 @@
 # Contributing
 
-Test with Go: `go test ./...` in `libxenon` and in `common/generate`. Run `gofmt` and `go vet` too.
+Test with Go: `go test -short ./...` in `libxenon` and in `common/generate`, as CI does. Run `gofmt`, `go vet` and `golangci-lint run` (its settings are in `.golangci.yml`) too, and `shellcheck` on any shell script you change.
 
 ## Branches and pull requests
 
@@ -8,7 +8,7 @@ Test with Go: `go test ./...` in `libxenon` and in `common/generate`. Run `gofmt
 - Fixes and review comments go into the same pull request, not a new one.
 - Commit subjects are one line, in conventional form: `feat(update): xenon updates itself`, `fix: ...`, `docs: ...`.
 - The pull request says what changed and why in a sentence or two, and one line on how you tested it.
-- A change that needs a new [xenon-core](https://github.com/heyxenon/xenon-core) lands there first; the app's pull request then moves the `core` submodule to it.
+- If an app needs this change, merge it here first; the app's pull request then moves its `core` submodule to it.
 
 ## Code
 

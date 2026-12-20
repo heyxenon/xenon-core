@@ -4,7 +4,8 @@ Talk to xenon out loud, on the device. You say "Hey xenon", or tap the mic, and 
 words in the chat as if you had typed them and speaks the reply as it is written, in the device's own voice, or
 in a natural voice if you turn it on. It answers only your voice. With the model on this device, it reads your
 words in while you talk, so the answer starts sooner. Talk over it and it stops to listen. Hearing runs on sherpa-onnx,
-the natural voice on a second `llama-server`. Nothing leaves the device.
+the natural voice on a second `llama-server`. Hearing and speaking run on the device. Your voice leaves it
+only when you talk through another of your devices.
 
 ## What it does
 
@@ -64,8 +65,9 @@ Who does what:
                                            voice.sock: Pocket on its own llama-server,
                                            while the natural voice is on
   desktop apps (Windows, Linux) have no sound code: Go opens their mic and speaker
-  (internal/desktop/audio.go), the mic through Windows' echo cancelling, and speaks in the
-  computer's own voice (internal/desktop/speak.go)
+  (internal/desktop/audio.go), the mic through the system's echo cancelling (Windows' Voice
+  Capture DSP; on Linux the sound server's echo-cancel filter, where it is loaded), and speaks in
+  the computer's own voice (internal/desktop/speak.go)
 ```
 
 The apps own the mic, the speaker and the screen. Go owns every decision.
@@ -271,21 +273,24 @@ With the model on this device, talk reads your words into its `llama-server` whi
 answer starts sooner. A model on another device or in the cloud just gets the ask.
 
 ```
- you:        "what's on my"   "calendar tomorrow"   (pause)                       +1 s: turn over
-                   │                  │                │                               │
- each line:    Read(line 1)      Read(lines 1-2)       │                               │
+ you:        "what's on my"        "calendar tomorrow"     (pause)               +1 s: turn over
+                   │                       │                                          │
+ each line:    Read(line 1)            Read(lines 1-2)                                │
                the turn's prompt, cut after your words, read into llama-server's cache
-                                                       ▼                               │
- at a pause:                                   Draft(lines 1-2) ── reply written ahead │
-                                                       │                               ▼
- the turn:                                             └── same request? answered from the draft at once
-                                                           anything newer said? the draft is dropped
+                   │                       │                                          │
+ while quiet:  Draft(line 1)           Draft(lines 1-2) ── reply written ahead        │
+               if nothing newer came       │                                          ▼
+ the turn:                                 └── same request? answered from the draft at once
+                                               anything newer said? the draft is dropped
 ```
+
+Each finished line is read, then drafted while xenon is quiet; a newer line is read first and
+replaces it.
 
 - **Read** turns the exact request the turn would send (`thinking.Agent.Request`) into its prompt
   (`/apply-template`), cuts it after your words and reads it with `n_predict 0`. When the turn comes,
   llama-server has only its last few tokens left to read.
-- **Draft** sends that same request at a pause, its fields added at its end, with `draft: true`, the
+- **Draft** sends that same request once its words are read and xenon is quiet, its fields added at its end, with `draft: true`, the
   turn's pause as `deadline_ms`, `draftStartTokens` as `admit_tokens` and `draftSliceSeconds` as
   `slice_ms`. llama-server refuses it, with 503, if it couldn't start the reply before the turn is
   asked. If the turn's request is the draft's byte for byte, it is answered from the draft's record.
@@ -354,7 +359,7 @@ Voice section, speaks them in Pocket TTS instead. The app remembers it and sends
 - **If Pocket fails** to download or start, or its `llama-server` ends by itself, `hearing` says
   `failed` with "The natural voice stopped working", and why goes to the log. Turning the switch off
   and on tries again.
-- **The iPhone** shows no switch, and Go never starts Pocket there: it speaks in its own voice for now.
+- **The iPhone has no natural voice:** it shows no switch, and Go never starts Pocket there, so it speaks in its own voice.
 - **The desktops' own voice:** Go says `speak` through `spd-say --wait` (speech-dispatcher) on Linux and
   Windows' speech synthesizer (System.Speech, through PowerShell, no window) on Windows, a piece at a
   time; `Played` counts a piece's characters once it is said. A hush ends the piece being said, and on
@@ -405,21 +410,8 @@ program on each system), the apps' Voice sections (the switch).
   phones' call cancellers range from missing to weak. The device voice's sound reaches the app well
   before it plays, by more than AEC3 follows, so it has the phone's canceller alone, and where the
   phone has none, hearing pauses for it.
-  One change from WebRTC's defaults: until AEC3 has learned how loud xenon's voice comes back, it takes
-  3% of it to, not all; with all, it wipes out the person cutting in wherever little comes back, as
-  behind the phone's canceller or with a headset. Measured on files, the asks of `XENON_CLIPS` mixed
-  3 s into a 13 s reply's echo through a made-up room, word error rate over the whole mix (2.8% for
-  the asks alone):
-
-  | Echo against the ask | No canceller | AEC3 as it comes | AEC3 as xenon sets it |
-  |---|---|---|---|
-  | 5 dB louder | 199% | 68% | 67% |
-  | as loud | 169% | 54% | 58% |
-  | 10 dB quieter | 127% | 21% | 20% |
-  | 20 dB quieter | 85% | 9.4% | 10.5% |
-  | 30 dB quieter | 46% | 7.7% | 7.7% |
-  | 40 dB quieter | 4.4% | 13% | 8.8% |
-  | 60 dB quieter | 4.4% | 40% | 9.4% |
+  AEC3 starts out expecting little echo, not all of it, so it doesn't erase you when you talk over
+  xenon with a headset or behind the phone's own canceller, where little echo comes back.
 - **Apple** turns on voice processing and plays both voices through the same audio engine.
 - **Windows:** Go hears through the Voice Capture DSP, the system's canceller for calls, which takes
   out all the default speaker plays: both voices, as PowerShell's speech plays there too.
@@ -454,7 +446,7 @@ reply is written, cutting in, the owner check. The apps change nothing: they pla
   the Mac hushes, stops writing, and tells the model what you missed. The Stop button hushes the Mac too.
 - **If it goes wrong** you get a word: the device can't be reached, is busy with its own person, was lost, or
   stopped answering. The Mac tells the phone it is still there every `beatSeconds`.
-- **Raw sound crosses:** 64 KB/s up, 96 KB/s back. Fine on a tailnet; 16-bit halves it, and Opus is the step after.
+- **Raw sound crosses,** as float32 samples in base64 JSON: about 85 KB/s up and 128 KB/s back. Fine on a tailnet; 16-bit halves it, and Opus is the step after.
   Measured in one process with the real models, a 3.9 s ask is heard 0 to 0.1 s later through the link than on the Mac itself;
   the wire adds the tailnet's latency and a frame.
 - **The Wear OS watch** talks only this way: its mic button sends your voice to the device picked in its Devices, and
@@ -499,7 +491,7 @@ xenon.jsonc's `voice`, read into `Config` (`config.go`).
 
 | Setting | Value | Why |
 |---|---|---|
-| `lowEndGB` | 6 | under it, Moonshine Tiny: Base is too slow there (owner, 2026-11-29) |
+| `lowEndGB` | 6 | under it, Moonshine Tiny: Base is too slow there |
 | `micQueue` | 100 | pieces of the mic's sound, 10-20 s of it, held while hearing is busy; past that new ones are dropped |
 | `whileReadySeconds` | 5 | what you said while hearing got ready is heard once it is, so the first words aren't lost |
 | `heldSeconds` | 30 | the sound kept, so a line is read from its start however long it runs, and the words said right after a wake are there to hear |
@@ -511,7 +503,7 @@ xenon.jsonc's `voice`, read into `Config` (`config.go`).
 | `behindSeconds` | 0.1 | while sound is still queued, the turn isn't over yet: the words after a pause may be waiting there, so it looks again this soon |
 | `filePieceSeconds` | 0.1 | `hear_file` hands a recording over in pieces this long, at the pace it was said, as a mic does |
 | `fileQuietSeconds` | 1.5 | then this much quiet, more than `turnOverSeconds`, so the recording's turn ends |
-| `followUpSeconds` | 5 | after a wake, a follow-up needs no "Hey xenon"; this long with nothing said, written or spoken ends the talk (owner, 2026-11-29: as in the proof of concept) |
+| `followUpSeconds` | 5 | after a wake, a follow-up needs no "Hey xenon"; this long with nothing said, written or spoken ends the talk |
 | `earlyClauseLetters` | 12 | while xenon is quiet, a first clause at least this long is spoken before its sentence ends, so you hear the reply sooner; a shorter one ("Well,") is too short to stand alone |
 | `earlyWords` | 8 | or the first this many words, if they come first, for a reply with no early comma |
 | `cutInWords` | 2 | the words, heard over xenon's voice and not its own, that cut it off: one is too often a stray sound; a finished line of one word still cuts in |
@@ -569,7 +561,7 @@ xenon.jsonc's `voice`, read into `Config` (`config.go`).
 | `readOutSeconds` | 2 | a line read out shorter than this is too little to know a voice by, so it isn't kept |
 | `wakeAt` | 0.58 | the wake check, lenient, as 2 s tells voices apart poorly: you fail it about 2% of the time, others pass about 40% (80 LibriSpeech speakers) |
 | `askAt` | 0.81 | the ask check on the whole turn, strict: you fail it about 2% of the time, others pass about 2% |
-| `checkerScore` | 1.5 | with the check on, the wake checker passes at this, not thresholds.json's 2.25, as the owner check turns other voices away (owner, 2026-11-29) |
+| `checkerScore` | 1.5 | with the check on, the wake checker passes at this, not thresholds.json's 2.25, as the owner check turns other voices away |
 | `threads` | 1 | a voiceprint is made once a wake and once a turn: one thread is enough |
 | `model` | `csukuangfj/speaker-embedding-models`: `wespeaker_en_voxceleb_resnet34_LM.onnx` | WeSpeaker ResNet34, trained on VoxCeleb, as sherpa-onnx runs it; 27 MB |
 
@@ -577,7 +569,7 @@ xenon.jsonc's `voice`, read into `Config` (`config.go`).
 
 | Setting | Value | Why |
 |---|---|---|
-| `voice` | `alba` | the one voice xenon speaks in, of those its mmproj holds (owner, 2026-11-29: one voice, no picker) |
+| `voice` | `alba` | the one voice xenon speaks in, of those its mmproj holds |
 | `model` | `FrozenWolf/xenon-voices`: `english-q4_k_m.gguf`, then `mmproj-english-voices-q8_0.gguf` | the backbone, Q4, and the mmproj that holds the voices; 106 MB together |
 
 Kept in Go, as contracts: the wake models' shapes (`wake.go`: 20 ms steps, two frames of 40 bands each,
@@ -611,7 +603,7 @@ long it may take to load, come from `thinking.local` (`thinking/local/README.md#
 | `thinking/request.go` | Answering early | The exact request a turn would send the model on this device, made without sending it |
 | `bind/local.go` | Answering early | The model on this device to read into, while it answers this device's chats |
 | `internal/desktop/audio.go` | all, desktop | The desktop mic and speaker (malgo) |
-| `internal/desktop/listen_windows.go`, `listen_other.go` | Cutting in, desktop | The mic through the system's echo cancelling, where there is one for xenon |
+| `internal/desktop/listen_windows.go`, `listen_linux.go`, `listen_other.go` | Cutting in, desktop | The mic through the system's echo cancelling, where there is one for xenon |
 | `internal/echomic` | Cutting in, Windows | The mic through Windows' Voice Capture DSP, from Go over COM |
 | `internal/desktop/speak.go`, `speak_other.go`, `speak_windows.go` | Natural voice, desktop | The desktops' own voice: speech-dispatcher, Windows' speech synthesizer |
 | `internal/sound` | all | Reading a recording; the apps' float32 samples, both ways |

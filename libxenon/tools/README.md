@@ -4,8 +4,9 @@ The things the model can do on a device: press, open apps, read the calendar, se
 
 - `catalogue/` lists the tools, in three sets: `essential`, `standard` and `extended`. A model with a small context window gets a smaller set (`toolsFor` in `thinking/config.go`).
 - `use_device.go` runs a tool on another device of the network. The tool still runs where the device is, with that device's permissions.
-- An app's tool that lacks an access fails with `{"needs":["your calendar"]}`. Go then shows the app's "Needs your OK" card (`permissions/`), and runs the tool again once the person allows it. A Not now keeps xenon from asking again for half an hour, and the model reads why it can't go on.
+- An app's tool that lacks an access fails with `{"needs":["your calendar"]}`. Go then shows the app's "Needs your OK" card (`permissions/`), and runs the tool again once the person allows it. xenon waits 2 minutes for an answer. A Not now keeps xenon from asking again for half an hour, or until xenon restarts, and the model reads why it can't go on.
 - The platform parts, such as Android accessibility or Mac events, live in the apps and are reached through `bind`.
+- `skills.go` keeps the skills the model writes about apps, one `SKILL.md` per skill in `skills/<app>/<skill>/`, in ADK's skill format. App and skill names are lower-case words joined by hyphens, so a name can't reach outside the skills folder.
 - `bluetooth.go` has the tools that press on a device through a Bluetooth keyboard; see [control](../control/README.md).
 
 ```sh
@@ -14,7 +15,7 @@ go test ./tools/...
 
 ## Hands
 
-The tools that act on a screen (`tap`, `tap_at`, `drag`, `type`, `press_key`, `scroll`, `swipe`, `zoom`, `pinch`, `press`, `do`, `open_app`, `focus_window` and `bluetooth_*`) keep one contract on every platform:
+The tools that act on a screen (`tap`, `tap_at`, `drag`, `type`, `press_key`, `scroll`, `swipe`, `zoom`, `pinch`, `press`, `do`, `open_app`, `focus_window`, `bluetooth_tap`, `bluetooth_swipe`, `bluetooth_type` and `bluetooth_key`) keep one contract on every platform:
 
 1. **Target.** They act on the window of the latest screen, never on one of xenon's own. If another window is in front, they bring the target forward, or stop with "nothing was done".
 2. **Ladder.** They try the ways the OS offers in order, such as typing through the keyboard, then setting the text, then pasting. The next way is tried only when the field read back the same as before over a second and a half, so slow apps never get the text twice.
@@ -27,7 +28,7 @@ The tools that act on a screen (`tap`, `tap_at`, `drag`, `type`, `press_key`, `s
 
 A failure is one sentence: whether anything was done, what was tried, and what to try next.
 
-Their catalogue entries say `"acts": true`, and Go runs one of them at a time per screen, whoever calls: this device's model, another device's, a plugin (`oneActor` in `server.go`). A Bluetooth tool's screen is its paired device's. A stopped call waits for the app to answer, which it does once it has stopped and let go of held keys and buttons, so the next one doesn't act over it.
+Their catalogue entries say `"acts": true`, and Go runs one of them at a time per screen, whoever calls: this device's model, another device's, a plugin (`oneActor` in `server.go`). A Bluetooth tool's screen is its paired device's. A stopped call waits up to 3 seconds for the app to answer, which it does once it has stopped and let go of held keys and buttons, so the next one doesn't act over it.
 
 ### Checking the contract
 

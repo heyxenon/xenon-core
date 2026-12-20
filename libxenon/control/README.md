@@ -35,7 +35,7 @@ controller = target                                 no socket: presses on itself
 
 | Platform | Keyboard | Doorbell | Listens for doorbells |
 |---|---|---|---|
-| Android phone | yes | yes | from Android 12 |
+| Android phone | from Android 9 | yes | from Android 12 |
 | Wear OS watch | where its Bluetooth has the HID device profile | yes | from Wear OS 4 |
 | Linux | yes | yes | |
 | Windows | not for an iPhone | yes | |
@@ -43,14 +43,14 @@ controller = target                                 no socket: presses on itself
 | iPhone | | | yes |
 | Apple Watch | | | (it only asks) |
 
-- **No rotation in State.** An iPhone maps the absolute pointer's 0..1 to its screen as the person sees it, upright or turned (tested). A touchscreen keyboard gives iPhones that pointer. The mouse lands only roughly, because the iPhone speeds it up on fast moves and the screen's turn swaps its range, so it's a fallback.
+- **No rotation in State.** An iPhone maps the absolute pointer's 0..1 to its screen as the person sees it, upright or turned (tested). A touchscreen keyboard gives iPhones that pointer: the Android, Wear OS and Linux keyboards are touchscreens too. The Mac's is a keyboard and mouse only, so on an iPhone it taps roughly: the iPhone speeds the mouse up on fast moves and the screen's turn swaps its range.
 
 ## Who presses
 
 ```
 Controller.Control(target)
 └─ route (route.go), from every device's state
-   ├─ someone presses on target now ──► "s26 is pressing on iphone now"
+   ├─ someone presses on target now ──► "phone is pressing on iphone now"
    ├─ nothing can ────────────────────► "nothing can press on iphone now"
    └─ tries, in order; the first that works wins
       1. the target, if it presses on itself ── socket ──► its serve   (this device: local, no socket)
@@ -92,15 +92,20 @@ keyboard; every keyboard stays shown (`show`) for that while xenon runs.
    Android phone from Android 12, `Bells.kt`) fetches a secret from every doorbell of the network
    (`GET /bell/iphone`, served to it only) and keeps them in its keychain.
 2. **Know**: a keyboard that also serves a doorbell rings each listener it holds a secret for and isn't
-   paired with yet (`Buddy.Learn`). The bond whose link writes the signed answer back is that device's:
-   the radio keeps it under its network name, and `control.db` that this is its keyboard. A device that
-   doesn't answer is asked again after 10 minutes.
+   paired with yet (`Buddy.Learn`). Each ring goes out over one Bluetooth pairing, so the device that
+   answers with the right signature is the one on the other end: the radio keeps that pairing under its
+   network name, and `control.db` that this is its keyboard. A device that doesn't answer is asked again
+   after 10 minutes, then twice as long after each miss, up to once a day, since each ask wakes an iPhone.
 3. **Link** comes with the first press: any other keyboard linked to the target lets go first (`POST
-   /unlink/iphone`), as an iPhone takes one keyboard link at a time; then the buddy pages it. After 30 s
-   it fails, saying what to do. A bond gone from the radio drops the pairing, which Learn finds again.
-   On Linux the iPhone is linked once it subscribes to the reports of a keyboard served afresh for the
-   link, since its audio link counts as connected too and BlueZ keeps a bonded iPhone's subscription.
+   /unlink/iphone`), as an iPhone takes one keyboard link at a time; then the buddy pages it. If the
+   link doesn't come up it fails, saying what to do: Android's radio gives up after 10 s, the Mac's and
+   the desktop's after 30 s, and a controller on another device stops waiting after 20 s. A bond gone
+   from the radio drops the pairing, which Learn finds again.¹
 4. **Send** writes reports while linked. **Unlink** after 2 minutes idle lets go; the bond stays.
+
+¹ On Linux the iPhone counts as linked once it subscribes to the reports of a keyboard served afresh
+for the link, because its audio link also counts as connected and BlueZ keeps a bonded iPhone's old
+subscription.
 
 ## Control view
 
@@ -171,13 +176,15 @@ once it isn't in front, taking it off the network. A doorbell and its Bluetooth 
 every press do, or to think, when the iPhone answers for it.
 
 ```
-watch iphone, or hand it a chat
-├─ xenon there doesn't answer (no link)
-│  ├─ Ring each doorbell, nearest first ──► xenon, woken, writes the ring back
-│  │  └─ a keyboard: Cmd+Space, "xenon", Enter ──► xenon in front within 15 s, or "may be locked"
-│  └─ none answers ──► "open xenon on iphone" (a chat isn't held up)
-└─ watch asks for frames ──► xenon offers iOS's broadcast sheet ──► state "offering" ──► tap Start Sharing ──► the picture
+share_screen or a bluetooth_* press on iphone (needs a keyboard of the network), or hand it a chat
+├─ xenon there isn't in front
+│  ├─ it doesn't answer (no link) ──► ring each doorbell, nearest first ──► xenon, woken, answers
+│  │  └─ none answers ──► "open xenon on iphone" (a chat isn't held up)
+│  └─ a keyboard: Cmd+Space, "xenon", Enter ──► xenon in front within 15 s, or "may be locked"
+└─ a watch asks for frames ──► xenon offers iOS's broadcast sheet ──► state "offering" ──► tap Start Sharing ──► the picture
 ```
+
+Without a keyboard of the network, watching does none of this; only a chat still rings the doorbells.
 
 - **The doorbell** is a small Bluetooth LE service any device that can serve one runs while xenon
   does (`Doorbell.kt`, `Doorbell.Linux.cs`, `Doorbell.Windows.cs`, `Bell.swift`); its state says
@@ -199,7 +206,7 @@ watch iphone, or hand it a chat
   next, can take control. Start Sharing sits just below the middle of the sheet; the pointer that
   taps it needs AssistiveTouch on.
 - **Waits** follow the network (`Node.Changed`): xenon's `front` and `offering` states. Only
-  Spotlight sliding down is a timer.
+  Spotlight sliding down and finding xenon are timed, 500 ms each.
 - **An iPhone watching itself,** for its own model's tools, has its own broadcast's frames, with no
   connection. Its keyboard then goes Home, so typing lands in other apps, not in xenon's chat, and the
   broadcast keeps xenon running behind them. The model opens apps by tapping their icons there.

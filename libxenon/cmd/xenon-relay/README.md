@@ -1,10 +1,13 @@
 # xenon-relay
 
-Carries the network connections of a device that can't open any itself: an Apple Watch lets apps
-make only HTTPS requests. The watch is still a device of its own, with its own keys; it reaches
-Headscale, which is the DERP server too, through the relay, and its peers through DERP. The relay
-only pipes bytes the watch encrypts end to end, and only to that server: a stream must start with a
-TLS hello that names it, as the web server there serves other sites too and trusts its own address.
+An Apple Watch lets apps make only HTTPS requests, so it can't open the connections xenon needs. The
+relay opens them for it. The watch is still a device of its own, with its own keys. Through the relay
+it reaches Headscale, the server that runs the private network, and Headscale also passes the
+watch's traffic on to your other devices (as a DERP server).
+
+The watch encrypts everything end to end, so the relay only passes bytes on, and only to that one
+server. Each stream must start with a TLS hello that names the server: the web server there hosts
+other sites too, so any other stream is refused.
 
 | Call | Takes | Answers |
 |---|---|---|

@@ -272,9 +272,9 @@ func (x *Xenon) agentConfig(m thinking.Model) (thinking.Config, error) {
 }
 
 // SetBuddy says whether this device can be another device's Bluetooth
-// keyboard and mouse: Android 9 and later, Linux and Windows can; Macs and
-// iPhones can't (see control/README.md). A buddy is a touchscreen too, the
-// only exact pointer on an iPhone.
+// keyboard, mouse and touchscreen, the touchscreen being the only exact
+// pointer on an iPhone. A Mac is a keyboard and mouse only, so it sets
+// "buddy" and "touch" in New's settings instead (see control/README.md).
 func (x *Xenon) SetBuddy(can bool) {
 	x.setState(func(s *network.State) { s.Buddy, s.Touch = can, can })
 }

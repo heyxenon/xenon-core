@@ -1,9 +1,11 @@
 # thinking
 
-`thinking` answers what the person says: one model, in the cloud or on this device, run through
-Google's ADK with the device's tools. This page follows a model on this device through xenon, from
-the moment it is chosen to the moment xenon stops. Code is named by symbol, so it stays true as
-lines move.
+`thinking` sends each chat turn to a model and runs the tools the model picks, through Google's
+ADK. The model can be an AI provider with an API key, a sign-in plan, your own server, or a model on
+this device. The first two parts cover what every turn does and how cloud models and your own servers
+are called. The rest follows a model on this device from the moment it is chosen to the moment xenon
+stops. Code is named by symbol, so it stays true as lines move. The prompts are `persona.md` and,
+for small local models, `persona-small.md`.
 
 Paths: this folder's files are bare (`agent.go`), then `local/…`, `bind/…` and `chats/…` (all under
 `libxenon`).
@@ -43,6 +45,51 @@ llama-server   a child process; on iPhone the app runs it. Reached through <dir>
 | `model.go` | `Models`: catwalk's providers that take a key; `find`, `modelFor` |
 | `config.go` | `Config` (xenon.jsonc's `thinking`, with `localModels`, plus per-device fields), `toolsFor`, `Model` |
 | `pictures.go` | keeps the images tool results carry and adds them to the next model call |
+| `account_model.go` | `Account`: a provider's models called with the person's sign-in instead of a key |
+| `endpoint.go` | `Endpoint`: a server of the person's own that speaks the OpenAI or Anthropic API, and the models it lists |
+| `retry.go` | `retried`: a model call made again when the network or the provider fails in passing |
+| `transport.go` | `bounded`: the wait for a reply's headers, and `stallGuard`, which ends a reply that goes quiet |
+
+## What a turn does
+
+- **Tools by window.** A model whose context window is at most `essentialWindow` gets only the
+  essential tools, one up to `standardWindow` also the standard ones, and a larger one every tool
+  (`toolsFor`). A small model also asks `use_device` for short lists of another device's tools.
+- **Guard.** `Config.Guard` checks every tool call against the chat's latest message, and may refuse
+  it or answer in the tool's place, for example for a call a plugin started.
+- **The time and the device.** Each turn starts with a `<context>` note: the person's local time,
+  and the device they write on when it isn't this one. It goes on the turn, not the system prompt,
+  so the prompt stays cacheable.
+- **Resends.** `Answer` stores only the messages the chat doesn't hold yet, by their ID. A message
+  sent twice is stored once, and a chat that is already answered returns at once.
+- **Stop.** When the person stops a turn (`ErrStopped`), the text written so far is kept as a
+  stopped reply.
+- **Compaction.** Every request resends the whole chat, so a chat is compacted once it reaches
+  `compactTokens`, or `compactAt` of the model's window if that comes sooner. The last `keptEvents`
+  events (6) are kept word for word.
+- **Errors.** A turn fails with a word the app shows: `chat.model_unreachable` (the model couldn't
+  be reached), `chat.model_said` (the provider refused, with its reason), `chat.model_silent` (the
+  reply went quiet) or `chat.failed` (any other error from the model).
+
+## Cloud models and your own servers
+
+- **A key.** `New` finds the provider in catwalk's list (`Models`) and calls it with the key.
+- **A sign-in.** An `Account` calls the provider's Responses or Chat Completions API with the
+  person's access token in place of a key. Some accounts take only streamed replies, so xenon asks
+  for a stream every time and keeps the last response when it wants the reply whole.
+- **Your own server.** Add a server that speaks the OpenAI or Anthropic API by its http or https
+  address. xenon asks it for its models, waiting 10 seconds at most, following no redirect (so a
+  key never goes to another host) and reading at most 1 MiB. Leave the model empty to use the first
+  one it lists; if it lists some, the model must be one of them. Ollama
+  (`http://localhost:11434/v1`) and LM Studio (`http://localhost:1234/v1`) are offered as presets
+  (`endpointPresets` in `xenon.jsonc`). Servers rarely say how much their model can read, so xenon
+  assumes a 128,000-token window. The list of servers is kept in `endpoints.json`, readable only by
+  you, and each key in the app's secrets (`bind/endpoints.go`).
+- **Retries.** A model call that fails in passing, such as a connection reset mid-reply, is made
+  again, up to 3 tries. Only the model call is made again, never a tool the reply called.
+- **Waits.** Every call waits `waitSeconds` (20) at most for the reply to start, and a reply that
+  then sends nothing for `silenceSeconds` (180) is ended. A model thinking hard still streams its
+  thoughts, so it isn't cut off.
 
 ## What exists when
 
@@ -109,7 +156,8 @@ llama-server ending never interleave between putting the agent in place and tell
 ```
           startWith, stop_model, "model" with a cloud model, Stop
       ┌──────────────────────────────────────────────────────────▶ stopped
-      │                                                              │ start_model, "model" with it
+      │                                                              │ start_model, or "model" with it
+      │                                                              │ while another model is in use
       │                                                              ▼
  running ◀─────────── load ok ────────────────────────────────── starting (downloading N%)
       │                                                              │ load fails
@@ -117,6 +165,8 @@ llama-server ending never interleave between putting the agent in place and tell
       └──────────────────────────────────────────────────────────▶ failed (why)
                                                                      │ start_model
                                                                      └──▶ starting
+
+ starting ── stop_model ──▶ stopped
 ```
 
 | State | `x.agentErr`, which `send` and `status` say | `sources`: the source in use |
@@ -142,7 +192,7 @@ in the app's tmp folder, as its data folder is too deep for a socket's path.
 ## More
 
 - llama-server's internals (tries, launch, socket, health, restore and Save, flags): [local/README.md](local/README.md).
-- Fitting to the hardware (memory, phone window, threads, chips): [local/device/README.md](local/device/README.md).
+- Fitting to the hardware (memory, threads, chips): [local/device/README.md](local/device/README.md).
 - The tests: `local_test.go` (`TestLocalCapsTheReplyAndSaysWhenGone`), `agent_test.go`
   (`TestWarmSendsWhatAQuestionStartsWith`), `bind/local_test.go` (the lifecycle against a stand-in
   llama-server, a turn cut short, and choosing models), `bind/sources_test.go`.

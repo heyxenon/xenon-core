@@ -13,9 +13,10 @@ type Link interface {
 	Linked() []string
 }
 
-// What each end tells the other. The sound is raw float32 samples as bytes.
-// ponytail: 64 KB/s up and 96 KB/s back is fine on a tailnet; 16-bit halves
-// it, and Opus is the step after if a slow link needs it.
+// What each end tells the other. The sound is raw float32 samples as bytes,
+// which JSON carries as base64.
+// ponytail: about 85 KB/s up and 128 KB/s back is fine on a tailnet; 16-bit
+// halves it, and Opus is the step after if a slow link needs it.
 const (
 	kindOpen   = "voice_open"   // caller: start, an Open
 	kindAudio  = "voice_audio"  // caller: the mic's sound, 16 kHz

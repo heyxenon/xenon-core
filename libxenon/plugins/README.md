@@ -33,23 +33,28 @@ names, without AI or with it:
   runs at most once every 5 minutes, and anything that sets it off sooner is
   skipped. Each plugin runs one at a time. Code that runs 5 seconds without
   calling a tool stops, and a whole run stops after two minutes.
-- **Guarded.** Either kind uses only the tools it lists, here or through
-  `use_device` on another device. None may use `write_plugin`,
-  `remove_plugin`, `share_screen`, `run_command` or `run_shortcut`, since nobody watches a plugin run: it
-  never pays, unlocks or changes a security setting. A run that a notice set
-  off may not use `use_device` or `send_files`, nor send a signal to another
-  device, and neither may a run that its signal sets off here; a thinking
-  plugin that a notice set off thinks only with this device's own model: if
-  another device's model answers this one's chats, the run fails and its
-  problem says why. So what a notice said never leaves the device. An event heard within 10 seconds of a plugin's tool call
-  counts as set off by that plugin, and after 3 plugins in a row set each
-  other off, the next one doesn't run.
+- **Guarded.** Nobody watches a plugin run, so:
+  - Either kind uses only the tools it lists, here or through `use_device`
+    on another device.
+  - None may use `write_plugin`, `remove_plugin`, `share_screen`,
+    `run_command` or `run_shortcut`, so a plugin never pays, unlocks or
+    changes a security setting.
+  - A run that a notice set off stays on this device: no `use_device`, no
+    `send_files` and no signal to another device, and the same goes for a
+    run that its signal sets off here. A thinking plugin that a notice set
+    off thinks only with this device's own model; if another device's model
+    answers this one's chats, the run fails and its problem says why. So
+    what a notice said never leaves the device.
+  - An event heard within 10 seconds of a plugin's tool call counts as set
+    off by that plugin, and after 3 plugins in a row set each other off,
+    the next one doesn't run.
 - **Runs while xenon runs.** On an iPhone, that means while xenon is open,
   except for places: iOS wakes xenon when the phone crosses one. So a plugin
-  set off only by schedules, written on an iPhone, goes to a device that
-  keeps time: an Android phone online, or else a computer, and a copy kept
-  on the iPhone goes. It runs there, with that device's tools, and reaches
-  the iPhone through `use_device`.
+  set off only by schedules, written on an iPhone, moves to a device that
+  keeps time: an Android phone that is online, or else a computer. No copy
+  stays on the iPhone. It runs there, with that device's tools, and reaches
+  the iPhone through `use_device`. If no such device is online, the plugin
+  stays on the iPhone and runs only while xenon is open.
 - **On time.** Go looks for schedules every minute while it runs, and when
   it starts, back to when each plugin last ran, so a schedule it slept
   through still runs once. Android sleeps in Doze, so the app also sets an
@@ -188,9 +193,9 @@ Each device tells its `hears` in its state.
 | `plugin.signal` | `{"name","text"?,"from"}` | `{}`; a signal from a Shortcut, another app or the command line on this device, `from` as above |
 | `plugin.answer` | `{"plugin","notice","button"?,"text"?}` | `{}`; the person's answer to a notice, which waits if the plugin is running |
 
-The app also answers the call `ask`, a "tool" event that isn't a tool, as
-`allow` is: `{"question","yes"}`, two Words, which it shows with Cancel and
-yes, answering `{"yes":true}` or `{"yes":false}`.
+Go can also ask the person a yes/no question through the app: it sends the `tool` event named `ask` with `{"question","yes"}`, both Words.
+The app shows the question with Cancel and the yes label, and answers
+`{"yes":true}` or `{"yes":false}`.
 
 A call with `device` acts on that device's plugins, through its routes:
 `GET /plugins`, `PUT /plugins/{name}/on` with `true` or `false`,

@@ -18,6 +18,8 @@
 
 Every xenon app is written for its own OS: Kotlin on Android, Swift on Apple, C# on Windows and Linux. xenon-core is the part they all share. It's written once, in Go, so the network, chats, tools and plugins behave the same in every app. New to xenon? Start with the [overview](https://github.com/heyxenon/heyxenon).
 
+**Not in this repo:** each app's screens and the OS code only it can run, such as Accessibility, the Bluetooth radio, the doorbell and screen capture, which live in xenon-android, xenon-apple and xenon-desktop; the Apple Watch's own core, in xenon-apple; and how xenon's server is hosted ([where the code is](https://github.com/heyxenon/heyxenon/blob/main/docs/architecture.md#where-the-code-is)).
+
 ## What it does
 
 - **Your network.** It joins the device to your network, keeps one link open to each of your other devices, and tells them what this device can do.
@@ -37,11 +39,11 @@ Every xenon app is written for its own OS: Kotlin on Android, Swift on Apple, C#
 | Android phone, TV, Wear OS ([xenon-android](https://github.com/heyxenon/xenon-android)) | an Android library, built with gomobile |
 | iPhone, iPad, Mac ([xenon-apple](https://github.com/heyxenon/xenon-apple)) | an Apple framework, built with gomobile |
 | Windows ([xenon-desktop](https://github.com/heyxenon/xenon-desktop)) | a C library, loaded by the app |
-| Linux ([xenon-desktop](https://github.com/heyxenon/xenon-desktop)) | `xenon-stdio`, a small program the app runs beside itself. .NET and Go both want to handle the process's OS signals (such as Ctrl+C), and they can't share them |
+| Linux ([xenon-desktop](https://github.com/heyxenon/xenon-desktop)) | `xenon-stdio`, a small program the app runs beside itself. Loaded as a library, Go changes how the process's signal handlers run, and that crashes .NET's garbage collector ([why](libxenon/cmd/xenon-stdio/main.go)) |
 
 The Apple Watch can't run xenon-core. It has its own smaller core, written in Rust, in xenon-apple. That core reads this repository's settings file and reaches your network through xenon's server.
 
-The store builds (Google Play and App Store) are coming. They build this code with the Go build tag `store`. With it, and with the app leaving out its own screen tools, a store build never reads or taps the screen of the device it runs on ([what changes](https://github.com/heyxenon/heyxenon/blob/main/docs/platforms.md#store-builds-coming)).
+The store builds (Google Play and App Store) are coming. They will build this code with the Go build tag `store`. With it, and with the app leaving out its own screen tools, a store build will never read or tap the screen of the device it runs on ([what changes](https://github.com/heyxenon/heyxenon/blob/main/docs/platforms.md#store-builds-coming)).
 
 ## How it works
 
@@ -69,7 +71,8 @@ How the parts fit together across devices, with diagrams, is in [architecture](h
 | [`libxenon/xenon.jsonc`](libxenon/xenon.jsonc) | the settings the apps ship with: server addresses, models, limits |
 | [`common/`](common/README.md) | the app's text, icons and look, and the generator that writes them into each app |
 | [`llama/`](llama/README.md) | the build of the model server for a model on the device |
-| [`hearing/`](hearing/build.sh) | the build of the speech libraries that turn your voice into text on the device |
+| [`hearing/`](hearing/build.sh) | the build of sherpa-onnx and ONNX Runtime, the speech libraries that turn your voice into text on the device |
+| [`tools/`](tools/release.sh) | the release script, which uploads a release's files and has GitHub sign them |
 
 <details>
 <summary>Every tool, by device</summary>
@@ -142,16 +145,16 @@ This comes straight from the catalogue. The Apple Watch offers no tools.
 | `where_am_i` | location and place name | extended | ✓ | — | — | ✓ | — | — | — |
 | `zoom` | zoom in a window | extended | — | — | — | — | ✓ | ✓ | ✓ |
 
-1. An iPhone can't act on itself, and can't be a keyboard. So xenon acts on it with the `bluetooth_*` tools, through another device that is its Bluetooth keyboard. That's also how xenon opens an app there: the keyboard presses Home, then taps the app's icon. That's why `open_app`, `tap` and `type` show "—" for the iPhone.
+1. An iPhone can't act on itself, and can't be a keyboard. So xenon acts on it with the `bluetooth_*` tools, through another device that is its Bluetooth keyboard. That's also how xenon opens an app there: the keyboard presses Home, then taps the app's icon. Only xenon itself is opened from Spotlight instead (Cmd+Space, "xenon", Enter), when another device needs its screen. That's why `open_app`, `tap` and `type` show "—" for the iPhone.
 
 A few things the table doesn't show at a glance:
 
 - **Android** scrolls with `swipe`. `scroll` is for windows on a computer.
 - **A TV** has no `tap` or `swipe`. xenon reads its screen with `screen`, types with `type`, and moves around with the remote's buttons (`press`).
 
-**Store builds (coming).** These tools are left out of a store build altogether: `act_on_notice`, `read_notices`, `remove_plugin`, `run_command`, `write_plugin`.
+**Store builds (coming).** These tools will be left out of a store build altogether: `act_on_notice`, `read_notices`, `remove_plugin`, `run_command`, `write_plugin`.
 
-These are never used on a store build's own screen, by its own xenon or by your other devices: `do`, `drag`, `focus_window`, `list_windows`, `open_app`, `pinch`, `press`, `press_key`, `screen`, `scroll`, `swipe`, `tap`, `tap_at`, `type`, `wait_for`, `zoom`. The one exception: the Google Play build uses `open_app` for its own requests, while xenon is open.
+These will never be used on a store build's own screen, by its own xenon or by your other devices: `do`, `drag`, `focus_window`, `list_windows`, `open_app`, `pinch`, `press`, `press_key`, `screen`, `scroll`, `swipe`, `tap`, `tap_at`, `type`, `wait_for`, `zoom`. The one exception: the Google Play build will use `open_app` for its own requests, while xenon is open.
 
 </details>
 
@@ -182,11 +185,11 @@ The parts of xenon's server in `libxenon/cmd/` are plain Go programs. To run you
 
 ## Releases
 
-A release of xenon-core is a version tag with notes, made by release-please. Each app pins its `core/` folder to the commit it was built and tested with.
+A release of xenon-core is a version tag with notes, made by release-please, a tool that writes them from the commit subjects. Each app pins its `core/` folder to the commit it was built and tested with.
 
 ## Contributing
 
-Pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). If an app needs a change in xenon-core, make that change here first, then move the app's `core/` pin to it. Please report vulnerabilities privately, as in [SECURITY.md](https://github.com/heyxenon/.github/blob/main/SECURITY.md).
+Pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). If an app needs a change in xenon-core, make that change here first, then move the app's `core/` pin to it. Bugs in xenon-core can be filed here; bugs and ideas for the apps go to the [xenon tracker](https://github.com/heyxenon/heyxenon/issues/new/choose). Please report vulnerabilities privately, as in [SECURITY.md](SECURITY.md).
 
 ## Licence
 

@@ -1,18 +1,18 @@
 # device
 
 Fits llama-server to this device: its memory, its CPU cores and its chips.
-It imports only the standard library (and cgo in `memory_ios.go`). Only `thinking/local` calls
-it: `local.go:64` (`Chips`), `flags.go:35` (`Fit`), `flags.go:49` (`Threads`). How those flags are used: [../README.md](../README.md).
+It imports only the standard library and `internal/words` (and cgo in `memory_ios.go`). Only `thinking/local` calls
+it: `local.go` (`Chips`), `flags.go` (`Fit`), `flags.go` (`Threads`). How those flags are used: [../README.md](../README.md).
 
 ## The three functions
 
 | Function | In -> out | Called by, when | Acts on |
 |---|---|---|---|
-| `Chips(listed []byte, appRuns bool) [][]string` `chips.go:26` | llama-server's `--list-devices` text, and whether the app runs it -> the tries in order, each as its flags: llama-server's own pick, then the CPU, where a chip is listed or the app runs it (iPhone); else the CPU alone | `local.Start`, once per start, only if the chip kept in `chip.json` fails or there is none | every OS, the same |
-| `Fit(c Config, files int64, cpu bool) (flags, env []string, err error)` `memory.go:29` | bytes of model + picture file, whether this try is the CPU -> `--fit-target <MiB>` or nothing, or `errNoRoom`; for a chip, `GGML_HEXAGON_MBUF` for llama-server's environment | `flags`, every try | where memory is known: Android, Linux, iPhone, Windows |
-| `Threads(c Config, sys fs.FS) int` `threads.go:19` | the file system at `/` -> the `-t` count, 1 to 3 | `flags`, every try | Android |
+| `Chips(listed []byte, appRuns bool) [][]string` `chips.go` | llama-server's `--list-devices` text, and whether the app runs it -> the tries in order, each as its flags: llama-server's own pick, then the CPU, where a chip is listed or the app runs it (iPhone); else the CPU alone | `local.Start`, once per start, only if the chip kept in `chip.json` fails or there is none | every OS, the same |
+| `Fit(c Config, files int64, cpu bool) (flags, env []string, err error)` `memory.go` | bytes of model + picture file, whether this try is the CPU -> `--fit-target <MiB>` or nothing, or `errNoRoom`; for a chip, `GGML_HEXAGON_MBUF` for llama-server's environment | `flags`, every try | where memory is known: Android, Linux, iPhone, Windows |
+| `Threads(c Config, sys fs.FS) int` `threads.go` | the file system at `/` -> the `-t` count, 1 to 3 | `flags`, every try | Android |
 
-`flags` passes `cpu` as `s.Serve != nil || slices.Contains(chip, "none")` (`flags.go:35`), so
+`flags` passes `cpu` as `s.Serve != nil || slices.Contains(chip, "none")` (`flags.go`), so
 every iPhone try counts as the CPU.
 
 ## Settings
@@ -22,23 +22,23 @@ xenon.jsonc's `device`, under `thinking.local`, read into `Config` (`config.go`)
 | Setting | Value | Why |
 |---|---|---|
 | `marginMB` | 256 | left free on the CPU for reading a picture, which `--fit` doesn't count; Qwen3.5 0.8B's picture reader takes 78 MiB for a 1024-token screenshot |
-| `npuRoomMB` | 1024 | kept out of what the NPU is told it has: what llama.cpp holds on the CPU side, which `--fit` doesn't count, and room for the person's other apps; the S26 keeps 1.3-1.6 GB free with a 4B loaded (s26-npu-window.md) |
+| `npuRoomMB` | 1024 | kept out of what the NPU is told it has: what llama.cpp holds on the CPU side, which `--fit` doesn't count, and room for the person's other apps |
 | `backgroundCores` | 3 | the fewest cores Android gives an app behind Home on the phones measured (an A33, a Pixel 10); more threads than cores wait on each other |
 
 ## Variables
 
 | Name | Value | Why | File |
 |---|---|---|---|
-| `memory` (var) | `meminfo`; on iOS and Windows set in `init` | returns `(free, total)` bytes, 0 where the system doesn't say; tests replace it | `memory.go:17`, `memory_ios.go:9`, `memory_windows.go:18` |
-| `errNoRoom` | the word `model.no_room`: "This device doesn't have enough memory for this model. Pick a smaller one." | the only refusal | `memory.go:13` |
-| `listedChip` (var) | a regexp for an indented `NAME: description` line | finds a chip in `--list-devices`; with none it says `(none)` | `chips.go:7` |
+| `memory` (var) | `meminfo`; on iOS and Windows set in `init` | returns `(free, total)` bytes, 0 where the system doesn't say; tests replace it | `memory.go`, `memory_ios.go`, `memory_windows.go` |
+| `errNoRoom` | the word `model.no_room`: "This device doesn't have enough memory for this model. Pick a smaller one." | the only refusal | `memory.go` |
+| `listedChip` (var) | a regexp for an indented `NAME: description` line | finds a chip in `--list-devices`; with none it says `(none)` | `chips.go` |
 
-Private helpers: `meminfo` (`memory.go:57`), `memoryStatus` and `globalMemoryStatusEx`
-(`memory_windows.go:9`, `:15`), `allowedCPUs` (`threads.go:45`), `cpuList` (`threads.go:56`).
+Private helpers: `meminfo` (`memory.go`), `memoryStatus` and `globalMemoryStatusEx`
+(`memory_windows.go`), `allowedCPUs` (`threads.go`), `cpuList` (`threads.go`).
 
 ## Examples
 
-**Chips** (`chips_test.go:10`):
+**Chips** (`chips_test.go`):
 
 ```
 "  HTP0: Hexagon (0 MiB, 0 MiB free)"    (a chip listed)
@@ -50,26 +50,26 @@ appRuns (iPhone)
   -> 1. -ngl all   2. --device none --no-mmproj-offload
 ```
 
-llama.cpp's pick (`src/llama.cpp:281`): a graphics card first, and on a phone or a Mac the NPU
+llama.cpp's pick (`src/llama.cpp`): a graphics card first, and on a phone or a Mac the NPU
 or Metal, which report as GPUs; a built-in GPU only if there is none of those:
 
 ```
-pca   Vulkan0: AMD Radeon (built in)  Vulkan1: RTX 3070 (a card)   -> the RTX 3070   (not measured yet)
+PC    Vulkan0: AMD Radeon (built in)  Vulkan1: RTX 3070 (a card)   -> the RTX 3070   (not measured yet)
 S26   HTP0: Hexagon (the NPU)                                      -> HTP0, all 50 layers (measured)
-Mac   Metal                                                        -> MTL0, all 25 layers (measured: M5 Pro, `mac-e2e-chips.md`)
+Mac   Metal                                                        -> MTL0, all 25 layers (measured)
 ```
 
 With no chip listed its pick is the CPU, but without the CPU try's `--fit-target`, as Go counts it
 a chip, so `--fit` takes all memory as free. On the A33 (no NPU) it kept 32768 and grew to
-1.30 GB before the test's memory guard killed it; the CPU try cut the window to 28416
-(`phones-chip-sampling.md`). So then only the CPU is tried.
+1.30 GB before the test's memory guard killed it; the CPU try cut the window to 28416. So then
+only the CPU is tried.
 
-They are not sorted by free memory: a built-in GPU's free memory is shared RAM, so pca's AMD Radeon
+They are not sorted by free memory: a built-in GPU's free memory is shared RAM, so on a desktop with a built-in AMD Radeon and an RTX 3070 the Radeon
 came first, and it wrote garbled answers. The chip that loaded last goes before both tries:
 [../README.md](../README.md#start).
 
 **Fit.** `files` is Qwen3.5 0.8B Q4_0 (484 MiB) + `mmproj-F16` (195 MiB) = 679 MiB
-(`memory_test.go:9`). The rule:
+(`memory_test.go`). The rule:
 
 ```
 chip try: env GGML_HEXAGON_MBUF=,,<max(free - 1 GiB, 0)>M      if free is known; --fit counts the weights
@@ -86,14 +86,14 @@ free   total  try     -> flags                 env GGML_HEXAGON_MBUF
  700    800   CPU     -> errNoRoom                       679 + 256 > 800
 3233   7680   chip    -> nothing               ,,2209M
    0      0   any     -> nothing               -        (Mac)
-4486      ?   HTP0    -> nothing               ,,3462M  (S26; the old rule free - files gave the 4B 4096, s26-npu-window.md)
+4486      ?   HTP0    -> nothing               ,,3462M  (S26)
 ```
 
 `--fit` counts all of the CPU's memory as free and an NPU's as none. `--fit-target` is the
 margin it leaves, so on the CPU it plans with `free - marginMB - files`; `GGML_HEXAGON_MBUF`,
 which `local` adds to llama-server's environment only, tells the NPU how much there is.
 
-**Threads** (`threads_test.go:15`). `Cpus_allowed_list: 0-7` from `proc/self/status`, then each
+**Threads** (`threads_test.go`). `Cpus_allowed_list: 0-7` from `proc/self/status`, then each
 CPU's `sys/devices/system/cpu/cpuN/cpu_capacity`. A fast core has at least half the top
 capacity; the answer is the fast cores, at most `backgroundCores`:
 
@@ -124,8 +124,9 @@ Only these files differ by system:
   (`Pdeathsig`), so the kernel ends it if xenon crashes.
 - `../process_windows.go`: Windows puts llama-server in a job object, a group of processes that
   Windows ends when xenon ends, however it ends (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`).
-- `../process_other.go` (macOS and iOS): starts it plainly, and a crash of xenon leaves it
-  running until a restart.
+- `../process_other.go` (macOS): starts llama-server as if by llama.cpp's own router
+  (`LLAMA_SERVER_ROUTER_PORT`), so it exits when its stdin closes, which happens when xenon ends,
+  however it ends. On iOS the app runs llama-server itself (`Settings.Serve`).
 
-`Threads` is chosen by `runtime.GOOS` in `../flags.go:48`; the phone window cap, `--fit-ctx-max`, is a
-flag in `../flags.go:52`.
+`Threads` is chosen by `runtime.GOOS` in `../flags.go`; the phone window cap, `--fit-ctx-max`, is a
+flag in `../flags.go`.
