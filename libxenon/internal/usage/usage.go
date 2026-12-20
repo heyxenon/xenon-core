@@ -1,4 +1,4 @@
-// Package usage counts how xenon is used, anonymously, and only while the
+// Package usage counts how xenon is used, only while the
 // person has switched sharing on. See README.md for exactly what is sent.
 package usage
 

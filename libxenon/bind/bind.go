@@ -132,7 +132,7 @@ type device struct {
 
 	JoinWithCode bool `json:"joinWithCode"` // e.g. a watch, which has no browser
 
-	Version  string `json:"version"`  // the app's version, for anonymous usage counts
+	Version  string `json:"version"`  // the app's version, for usage counts
 	Language string `json:"language"` // the person's language tag, e.g. "en-IN"
 	Source   string `json:"source"`   // how the app was installed, e.g. "sideload"
 	Scheme   string `json:"scheme"`   // the app's own links, e.g. "xenon"; each build of an app on one device has its own
