@@ -90,7 +90,9 @@ keyboard; every keyboard stays shown (`show`) for that while xenon runs.
 
 1. **Doorbell secrets**: a device that listens for doorbells (`listens` in its state: an iPhone, or an
    Android phone from Android 12, `Bells.kt`) fetches a secret from every doorbell of the network
-   (`GET /bell/iphone`, served to it only) and keeps them in its keychain.
+   (`GET /bell/iphone`, served to it only) and keeps them in its keychain. An iPhone says `listens`
+   only while its Bluetooth is allowed and on, and `noBluetooth` while xenon isn't allowed it, so a
+   keyboard says what to allow rather than that xenon isn't open.
 2. **Know**: a keyboard that also serves a doorbell rings each listener it holds a secret for and isn't
    paired with yet (`Buddy.Learn`). Each ring goes out over one Bluetooth pairing, so the device that
    answers with the right signature is the one on the other end: the radio keeps that pairing under its

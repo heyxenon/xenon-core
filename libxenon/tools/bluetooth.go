@@ -176,7 +176,17 @@ func (d Device) paired(ctx context.Context, device string) error {
 	if offline != "" {
 		return &words.Word{Key: "bluetooth.keyboard_offline", Args: words.Args{"device": device, "keyboard": offline}}
 	}
+	if d.noBluetooth(ctx, device) {
+		return &words.Word{Key: "bluetooth.iphone_no_bluetooth", Args: words.Args{"device": device}}
+	}
 	return &words.Word{Key: "bluetooth.no_keyboard", Args: words.Args{"device": device}}
+}
+
+// noBluetooth says whether device's state tells that xenon there may not use
+// Bluetooth: its doorbell is how a keyboard learns which bond is device's.
+func (d Device) noBluetooth(ctx context.Context, device string) bool {
+	peers, err := d.Peers(ctx)
+	return err == nil && slices.ContainsFunc(peers, func(p network.Peer) bool { return p.Name == device && p.State.NoBluetooth })
 }
 
 // pairings lists the devices paired with a keyboard of the network, from

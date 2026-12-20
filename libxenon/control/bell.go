@@ -79,6 +79,9 @@ func (b *Buddy) Ring(ctx context.Context, target, via string) error {
 // ring has the radio do op, ring or know, with a ring for target signed
 // with the secret target fetched.
 func (b *Buddy) ring(op, target string) error {
+	if b.node.StateOf(target).NoBluetooth {
+		return &words.Word{Key: "bluetooth.iphone_no_bluetooth", Args: words.Args{"device": target}}
+	}
 	var kept bell
 	if b.db.Limit(1).Find(&kept, "device = ?", target); len(kept.Secret) == 0 {
 		return &words.Word{Key: "bluetooth.not_listening", Args: words.Args{"device": target}}
