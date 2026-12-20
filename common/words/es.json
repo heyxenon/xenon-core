@@ -412,7 +412,8 @@
         "stopped_on": "El modelo de {device} está detenido. Inícialo allí para preguntar.",
         "starting_on": "El modelo de {device} todavía se está iniciando.",
         "busy_on": "El modelo de {device} está ocupado. Inténtalo de nuevo en un momento.",
-        "not_lent": "{device} no presta ese modelo ahora."
+        "not_lent": "{device} no presta ese modelo ahora.",
+        "use_here": "Usar el modelo de este dispositivo"
     },
     "chat": {
         "actions": "Cambiar nombre o eliminar",

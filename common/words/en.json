@@ -569,7 +569,8 @@
     "stopped_on": "The model on {device} is stopped. Start it there to ask.",
     "starting_on": "The model on {device} is still starting.",
     "busy_on": "The model on {device} is busy. Try again in a moment.",
-    "not_lent": "{device} doesn't lend that model now."
+    "not_lent": "{device} doesn't lend that model now.",
+    "use_here": "Use this device's model"
   },
   "chat": {
     "actions": "Rename or delete",

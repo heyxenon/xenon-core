@@ -414,6 +414,7 @@ var english = [][2]string{
 	{"model.stopped_on", "The model on {device} is stopped. Start it there to ask."},
 	{"model.title", "Choose a model"},
 	{"model.unknown", "xenon doesn't know the model {model}."},
+	{"model.use_here", "Use this device's model"},
 	{"model.use_key", "Use an API key"},
 	{"model.use_server", "Use your own server"},
 	{"model.who_answers", "Who answers"},
