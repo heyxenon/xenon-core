@@ -99,7 +99,7 @@ keyboard; every keyboard stays shown (`show`) for that while xenon runs.
 3. **Link** comes with the first press: any other keyboard linked to the target lets go first (`POST
    /unlink/iphone`), as an iPhone takes one keyboard link at a time; then the buddy pages it. If the
    link doesn't come up it fails, saying what to do: Android's radio gives up after 10 s, the Mac's and
-   the desktop's after 30 s, and a controller on another device stops waiting after 20 s. A bond gone
+   the desktop's after 30 s, and a controller on another device stops waiting after 40 s. A bond gone
    from the radio drops the pairing, which Learn finds again.¹
 4. **Send** writes reports while linked. **Unlink** after 2 minutes idle lets go; the bond stays.
 
