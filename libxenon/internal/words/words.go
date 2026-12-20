@@ -3,7 +3,13 @@
 // the person's language.
 package words
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
 
 // Word is a word from common/words/en.json with its holes filled in, e.g.
 // {"word":"chat.offline","args":{"device":"mac"}}, or {} for nothing to say.
@@ -30,4 +36,29 @@ func Of(text string) *Word {
 		return nil
 	}
 	return &w
+}
+
+// OfResult is the failure a tool result carries: its Word when the tool kept
+// one beside its English text, else the text.
+func OfResult(structured any, text string) error {
+	if body, err := json.Marshal(structured); err == nil {
+		if w := Of(string(body)); w != nil {
+			return w
+		}
+	}
+	return errors.New(text)
+}
+
+// English is the word as a sentence for a model or a caller that reads no
+// word keys, or its Error() when English has no such word.
+func (w *Word) English() string {
+	i := slices.IndexFunc(english, func(e [2]string) bool { return e[0] == w.Key })
+	if i < 0 {
+		return w.Error()
+	}
+	var holes []string
+	for name, value := range w.Args {
+		holes = append(holes, "{"+name+"}", fmt.Sprint(value))
+	}
+	return strings.NewReplacer(holes...).Replace(english[i][1])
 }

@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -242,7 +243,7 @@ func call(ctx context.Context, session *mcp.ClientSession, in receiveArgs) (rece
 		}
 	}
 	if result.IsError {
-		return received{}, errors.New(text)
+		return received{}, words.OfResult(result.StructuredContent, text)
 	}
 	var got received
 	return got, json.Unmarshal([]byte(text), &got)

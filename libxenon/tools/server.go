@@ -129,7 +129,7 @@ func Server(d Device) (*Tools, error) {
 		}
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "xenon"}, nil)
-	s.AddReceivingMiddleware(plainArguments, unlisted, logged, oneActor())
+	s.AddReceivingMiddleware(plainArguments, unlisted, logged, oneActor(), englishErrors)
 	folder := files.Folder{Dir: d.Files, Allow: d.allow, Open: d.open}
 	if network.Store && d.Platform == network.Android {
 		folder.App = d.RunOnApp
@@ -265,6 +265,23 @@ func unlisted(next mcp.MethodHandler) mcp.MethodHandler {
 		res, err := next(ctx, method, req)
 		if list, ok := res.(*mcp.ListToolsResult); ok {
 			list.Tools = slices.DeleteFunc(list.Tools, func(t *mcp.Tool) bool { return t.Name == files.ReceiveTool.Name })
+		}
+		return res, err
+	}
+}
+
+// englishErrors turns a failure that is a word into its English sentence, since
+// the model and a remote caller read no word keys. The word stays in the
+// result's structured content for a device that passes it on to its app.
+func englishErrors(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		res, err := next(ctx, method, req)
+		if result, _ := res.(*mcp.CallToolResult); result != nil && result.IsError && len(result.Content) > 0 {
+			if text, _ := result.Content[0].(*mcp.TextContent); text != nil {
+				if word := words.Of(text.Text); word != nil {
+					text.Text, result.StructuredContent = word.English(), word
+				}
+			}
 		}
 		return res, err
 	}
