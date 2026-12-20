@@ -42,3 +42,35 @@ func TestStoreServesNoOwnDeviceTool(t *testing.T) {
 		}
 	}
 }
+
+// A store Mac serves none of its app's tools, as each acts on the Mac itself,
+// and keeps Go's own.
+func TestStoreMacServesNoAppTool(t *testing.T) {
+	tools, err := Server(Device{Platform: network.MacOS, AppTools: []string{"open_app", "run_command", "device_state"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), tools, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	list, err := session.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var served []string
+	for _, tool := range list.Tools {
+		served = append(served, tool.Name)
+	}
+	for _, name := range []string{"open_app", "run_command", "device_state"} {
+		if slices.Contains(served, name) {
+			t.Errorf("the store Mac serves %s", name)
+		}
+	}
+	for _, name := range []string{"send_files", "share_screen", "bluetooth_tap"} {
+		if !slices.Contains(served, name) {
+			t.Errorf("the store Mac lacks %s", name)
+		}
+	}
+}
