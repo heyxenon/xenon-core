@@ -25,4 +25,4 @@ jobs:
           path-to-document: https://github.com/heyxenon/heyxenon/blob/main/CLA.md
           path-to-signatures: signatures/v1/cla.json
           branch: signatures
-          allowlist: indreshp135,FrozenWolf-Cyber,dependabot[bot],renovate[bot],github-actions[bot]
+          allowlist: indreshp135,FrozenWolf-Cyber,dependabot[bot],github-actions[bot]
