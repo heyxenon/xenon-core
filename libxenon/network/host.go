@@ -129,7 +129,7 @@ func (n *Node) agreeHost(peers []Peer) {
 		}
 		switch {
 		case i < 0: // another network's
-		case !n.knows(peers[i].Name):
+		case !n.Knows(peers[i].Name):
 			host = ""
 		case peers[i].State.Host != "" && host != "": // "" waits for this one's
 			host = min(host, peers[i].State.Host)
@@ -145,8 +145,8 @@ func (n *Node) besideIs(device string) {
 	n.table.beside[device] = true
 }
 
-// knows says whether device told its state over a link that is open now.
-func (n *Node) knows(device string) bool {
+// Knows says whether device told its state over a link that is open now.
+func (n *Node) Knows(device string) bool {
 	n.table.mu.Lock()
 	defer n.table.mu.Unlock()
 	_, ok := n.table.states[device]

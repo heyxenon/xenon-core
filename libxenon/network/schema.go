@@ -24,6 +24,7 @@ type State struct {
 	Doorbell    bool     `json:"doorbell"`    // it serves a doorbell, a Bluetooth LE service that wakes a paused xenon
 	Listens     bool     `json:"listens"`     // it listens for doorbells, which wake it when paused and tell a keyboard which bond is it
 	NoBluetooth bool     `json:"noBluetooth"` // it would listen, but the person hasn't allowed xenon Bluetooth there
+	StoppedFor  []string `json:"stoppedFor"`  // the keyboards its person stopped, which may not press on it until allowed again
 
 	// Offering: an iPhone shows the sheet that starts its broadcast now, for its keyboard to press Start Sharing.
 	Offering bool `json:"offering"`

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -64,6 +65,15 @@ type pairing struct {
 	// Platform is its platform when paired, for when it tells none: an iPhone
 	// whose xenon iOS paused still needs the pointer, not a finger.
 	Platform network.Platform
+	// Stopped is whether its person stopped this keyboard there, as last
+	// heard, for while its paused xenon tells nothing.
+	Stopped bool
+}
+
+// stop is a keyboard this device's person stopped, kept until they allow it
+// again.
+type stop struct {
+	Device string `gorm:"primaryKey"`
 }
 
 // NewBuddy is node's buddy, remembering in <dir>/control.db whom it is paired
@@ -74,7 +84,7 @@ func NewBuddy(node *network.Node, dir string, radio func(Op) error, self func(In
 	if err != nil {
 		return nil, err
 	}
-	if err := db.AutoMigrate(&pairing{}, &bell{}); err != nil {
+	if err := db.AutoMigrate(&pairing{}, &bell{}, &stop{}); err != nil {
 		return nil, err
 	}
 	b := &Buddy{node: node, db: db, radio: radio, self: self, asked: map[string]ask{}}
@@ -94,6 +104,9 @@ func (b *Buddy) Press(target string, in Input) error {
 			return nil
 		}
 		return b.finish(linked)
+	}
+	if b.stoppedOn(target) {
+		return &words.Word{Key: "bluetooth.stopped_on", Args: words.Args{"device": target}}
 	}
 	if linked != target {
 		if err := b.link(linked, target); err != nil {
@@ -199,6 +212,17 @@ func (b *Buddy) platformOf(target string) network.Platform {
 	return p.Platform
 }
 
+// stoppedOn says whether target's person stopped this keyboard there: from
+// its state while it tells one, else as last heard.
+func (b *Buddy) stoppedOn(target string) bool {
+	if b.node.Knows(target) {
+		return slices.Contains(b.node.StateOf(target).StoppedFor, b.node.Name)
+	}
+	var p pairing
+	b.db.Limit(1).Find(&p, "device = ?", target)
+	return p.Stopped
+}
+
 func (b *Buddy) unlink(linked string) error {
 	defer b.node.SetState(func(s *network.State) { s.LinkedTo = "" })
 	sent := b.radio(Op{Do: "send", Device: linked, Reports: b.hand.released()})
@@ -269,12 +293,17 @@ func (b *Buddy) paired(device string, platform network.Platform) error {
 	return b.publish()
 }
 
-// LearnPlatforms remembers the platform each paired peer tells, so a pairing
-// made before platforms were kept learns it once the peer is heard from.
-func (b *Buddy) LearnPlatforms(peers []network.Peer) {
+// LearnPairings remembers what each paired peer tells: its platform, so a
+// pairing made before platforms were kept learns it, and whether its person
+// stopped this keyboard there.
+func (b *Buddy) LearnPairings(peers []network.Peer) {
 	for _, p := range peers {
 		if p.State.Platform != "" {
 			b.db.Model(&pairing{}).Where("device = ? AND platform <> ?", p.Name, p.State.Platform).Update("platform", p.State.Platform)
+		}
+		if b.node.Knows(p.Name) {
+			stopped := slices.Contains(p.State.StoppedFor, b.node.Name)
+			b.db.Model(&pairing{}).Where("device = ? AND stopped <> ?", p.Name, stopped).Update("stopped", stopped)
 		}
 	}
 }
@@ -287,16 +316,25 @@ func (b *Buddy) unpaired(device string) error {
 	return b.publish()
 }
 
-// publish tells the other devices whom this device is paired with, sorted
-// and nil when none.
+// publish tells the other devices whom this device is paired with and which
+// keyboards its person stopped, each sorted and nil when none.
 func (b *Buddy) publish() error {
-	var buddyFor []string
+	var buddyFor, stoppedFor []string
 	if err := b.db.Model(&pairing{}).Order("device").Pluck("device", &buddyFor).Error; err != nil {
 		return err
 	}
-	if len(buddyFor) == 0 {
-		buddyFor = nil
+	if err := b.db.Model(&stop{}).Order("device").Pluck("device", &stoppedFor).Error; err != nil {
+		return err
 	}
-	b.node.SetState(func(s *network.State) { s.BuddyFor = buddyFor })
+	b.node.SetState(func(s *network.State) {
+		s.BuddyFor, s.StoppedFor = nilIfEmpty(buddyFor), nilIfEmpty(stoppedFor)
+	})
 	return nil
+}
+
+func nilIfEmpty(devices []string) []string {
+	if len(devices) == 0 {
+		return nil
+	}
+	return devices
 }

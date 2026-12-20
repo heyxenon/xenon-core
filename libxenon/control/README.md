@@ -70,7 +70,7 @@ serve (far end) or local (this device)
   notices a device that dropped off only after about two hours, and a buddy would hold keys down that long.
 - **Idle link**: a buddy unlinks after 2 minutes without a press, so the target has its own keyboard back;
   the next press links again.
-- **Stop**: the app stopping releases every target, and the buddy unlinks and closes its pairings file.
+- **Quit**: the app stopping releases every target, and the buddy unlinks and closes its pairings file.
 
 ## The target
 
@@ -80,7 +80,9 @@ The target always shows who controls it, with Stop:
 | Event or call | Direction | What it is |
 |---|---|---|
 | `ControlledBy` in this device's state | Go → app | the device controlling this one now: show "Controlled by mac" with Stop |
-| `call("stopControl", {})` | app → Go | that Stop: ends the control |
+| `call("stopControl", {})` | app → Go | that Stop: ends the control, and stops each keyboard pressing here |
+| `stopped` on a row of the `control` view | Go → app | a keyboard stopped here: show it with Allow |
+| `call("allowControl", {"device":"mac"})` | app → Go | that Allow: the keyboard may press here again |
 | `"released"` `{"target":"tv","why":"nothing can press on tv now"}` | Go → app, on the controller | control the tool `share_screen` asked for didn't start, and why; without `why`, control that had started ended |
 
 ## Pairing and linking
@@ -104,6 +106,19 @@ keyboard; every keyboard stays shown (`show`) for that while xenon runs.
    the desktop's after 30 s, and a controller on another device stops waiting after 40 s. A bond gone
    from the radio drops the pairing, which Learn finds again.¹
 4. **Send** writes reports while linked. **Unlink** after 2 minutes idle lets go; the bond stays.
+
+### Stop and Allow
+
+An iPhone can't refuse a paired keyboard, so the keyboard refuses itself.
+
+- **Stop** on the iPhone (its banner, Live Activity or notification) ends the control and adds each
+  keyboard pressing there to `stoppedFor` in its state, kept in its `control.db` across restarts.
+- **The keyboard** checks it in `Buddy.Press`, which every press and link goes through, and fails with
+  `bluetooth.stopped_on`; the bluetooth tools check it too, before they wake or show the iPhone. A
+  keyboard keeps the last `stoppedFor` it heard in its own `control.db`, for while xenon on the iPhone
+  is paused and tells nothing.
+- **Allow** next to the stopped keyboard, in the iPhone's banner or under "Controls this iPhone" on its
+  devices page, takes it off `stoppedFor`; the keyboard presses again at once.
 
 ### Learning a bond
 
@@ -133,6 +148,7 @@ Errors a person or the model can see:
 | `bluetooth.no_keyboard` | no keyboard of the network has learned a bond with that device: pair one in its Bluetooth settings, then wait for the ask. |
 | `bluetooth.keyboard_offline` | a keyboard learned the bond, but it's offline now. |
 | `bluetooth.not_paired` | a press came to a keyboard that isn't paired with that device. |
+| `bluetooth.stopped_on` | that device's person pressed Stop on this keyboard; it presses there again once they allow it there. |
 
 ### On the iPhone
 

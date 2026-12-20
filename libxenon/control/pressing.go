@@ -13,20 +13,38 @@ var errBusy = &words.Word{Key: "control.other_pressing"}
 var errOwnDevice = &words.Word{Key: "control.own_device"}
 
 // StopControl ends all control of this device, as the person on it asks:
-// the device pressing here now, and every keyboard pressing on this device.
+// the device pressing here now, and every keyboard pressing on this device,
+// which stays stopped until AllowControl.
 func (b *Buddy) StopControl(ctx context.Context) error {
 	b.stopServed()
 	peers, err := b.node.Peers(ctx)
 	if err != nil {
 		return err
 	}
-	var errs []error
+	var keyboards []string
 	for _, p := range peers {
 		if p.Online && busyOn(p.State, b.node.Name) != "" {
-			errs = append(errs, b.node.Call(ctx, p.Name, "POST", stopPath, nil, nil))
+			keyboards = append(keyboards, p.Name)
 		}
 	}
+	var errs []error
+	for _, keyboard := range keyboards {
+		errs = append(errs, b.db.Save(&stop{Device: keyboard}).Error)
+	}
+	// Told before the keyboards let go, so their next press already refuses.
+	errs = append(errs, b.publish())
+	for _, keyboard := range keyboards {
+		errs = append(errs, b.node.Call(ctx, keyboard, "POST", stopPath, nil, nil))
+	}
 	return errors.Join(errs...)
+}
+
+// AllowControl lets keyboard press on this device again after a Stop.
+func (b *Buddy) AllowControl(keyboard string) error {
+	if err := b.db.Delete(&stop{Device: keyboard}).Error; err != nil {
+		return err
+	}
+	return b.publish()
 }
 
 // stopServed ends the control this device serves now, if any.

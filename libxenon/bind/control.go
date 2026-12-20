@@ -33,8 +33,10 @@ func controlCall(ctx context.Context, name string, buddy *control.Buddy, control
 			controller.Release(a.Target)
 			return nil
 		})
-	case "stopControl": // {}; ends all control of this device: the one pressing here, and every keyboard pressing on it
+	case "stopControl": // {}; ends all control of this device: the one pressing here, and every keyboard pressing on it, until allowControl
 		return with(func(struct{}) error { return buddy.StopControl(ctx) })
+	case "allowControl": // e.g. {"device":"mac"}; lets a keyboard stopped here press on this device again
+		return with(func(a struct{ Device string }) error { return buddy.AllowControl(a.Device) })
 	}
 	return nil
 }

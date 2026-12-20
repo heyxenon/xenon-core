@@ -157,36 +157,48 @@ func (d Device) press(ctx context.Context, device string, inputs ...control.Inpu
 }
 
 // paired fails unless a keyboard of the network that is online is paired
-// with device.
+// with device, and device's person hasn't stopped it there.
 func (d Device) paired(ctx context.Context, device string) error {
 	list, err := d.pairings(ctx)
 	if err != nil {
 		return err
 	}
+	told := d.stateOf(ctx, device)
 	var offline string
+	var stopped bool
 	for _, p := range list {
-		if p.Device != device {
-			continue
-		}
-		if p.Online {
+		switch {
+		case p.Device != device:
+		case !p.Online:
+			offline = p.Keyboard
+		case slices.Contains(told.StoppedFor, p.Keyboard):
+			stopped = true
+		default:
 			return nil
 		}
-		offline = p.Keyboard
 	}
-	if offline != "" {
+	switch {
+	case stopped:
+		return &words.Word{Key: "bluetooth.stopped_on", Args: words.Args{"device": device}}
+	case offline != "":
 		return &words.Word{Key: "bluetooth.keyboard_offline", Args: words.Args{"device": device, "keyboard": offline}}
-	}
-	if d.noBluetooth(ctx, device) {
+	case told.NoBluetooth: // its doorbell is how a keyboard learns which bond is device's
 		return &words.Word{Key: "bluetooth.iphone_no_bluetooth", Args: words.Args{"device": device}}
 	}
 	return &words.Word{Key: "bluetooth.no_keyboard", Args: words.Args{"device": device}}
 }
 
-// noBluetooth says whether device's state tells that xenon there may not use
-// Bluetooth: its doorbell is how a keyboard learns which bond is device's.
-func (d Device) noBluetooth(ctx context.Context, device string) bool {
-	peers, err := d.Peers(ctx)
-	return err == nil && slices.ContainsFunc(peers, func(p network.Peer) bool { return p.Name == device && p.State.NoBluetooth })
+// stateOf is what device tells of itself now, this device included; empty
+// while it tells nothing.
+func (d Device) stateOf(ctx context.Context, device string) network.State {
+	if self, err := d.SelfName(); err == nil && self == device {
+		return d.Bluetooth.State()
+	}
+	peers, _ := d.Peers(ctx)
+	if i := slices.IndexFunc(peers, func(p network.Peer) bool { return p.Name == device }); i >= 0 {
+		return peers[i].State
+	}
+	return network.State{}
 }
 
 // pairings lists the devices paired with a keyboard of the network, from
