@@ -555,7 +555,21 @@
     "about_qwen3vl_8b": "Sharp with pictures, for computers",
     "about_qwen4_35b": "Smartest, for computers with 24 GB or more",
     "in_use": "That model is in use. Choose another one first.",
-    "no_source": "That model isn't on this device any more."
+    "no_source": "That model isn't on this device any more.",
+    "from_devices": "From your other devices",
+    "borrow_about": "Your chat and tools stay here. Only the model runs on that device.",
+    "another_about": "That device answers the whole chat, with its own model and tools.",
+    "on_device": "On {device}",
+    "on_device_busy": "On {device} · busy",
+    "on_device_starting": "On {device} · starting",
+    "on_device_stopped": "On {device} · stopped there",
+    "on_device_offline": "On {device} · offline",
+    "lend": "Lend this model to your devices",
+    "lend_about": "Your other devices can use the model running here, one question at a time.",
+    "stopped_on": "The model on {device} is stopped. Start it there to ask.",
+    "starting_on": "The model on {device} is still starting.",
+    "busy_on": "The model on {device} is busy. Try again in a moment.",
+    "not_lent": "{device} doesn't lend that model now."
   },
   "chat": {
     "actions": "Rename or delete",
