@@ -438,7 +438,7 @@ var english = [][2]string{
 	{"permissions.location", "Location"},
 	{"permissions.location_about", "Tell where this iPhone is."},
 	{"permissions.location_always", "Location all the time"},
-	{"permissions.location_always_disclosure", "Place plugins use this phone's location even when xenon is closed, to know when you arrive or leave. Your location stays on this phone unless you ask the assistant."},
+	{"permissions.location_always_disclosure", "xenon collects location data to enable place plugins, which act when you arrive at or leave a place, even when the app is closed or not in use. Your location stays on this phone unless you ask the assistant."},
 	{"permissions.may_use_computer", "What xenon may use"},
 	{"permissions.may_use_phone", "What xenon may use"},
 	{"permissions.nearby_devices", "Nearby devices"},
