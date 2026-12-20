@@ -72,7 +72,7 @@ event.
 ```
 Who      {"provider"?, "name"?, "key"?, "thinkOn"?}
 Provider {"id", "name", "models":[{"id", "name", …}], …}
-Source   {"id", "kind", "provider", "name", "email"?, "model", "state", "why"?, "inUse", "downloaded"?, "notDownloaded"?}
+Source   {"id", "kind", "provider", "name", "email"?, "device"?, "model", "state", "why"?, "inUse", "downloaded"?, "notDownloaded"?}
 Chat     {"id", "title", "updated", "turn"?}
 Entry    {"id", "author", "at", "device", "parts", "stopped"?}
 Queued   {"id", "chat", "text", "from", "arrived"}
@@ -83,10 +83,12 @@ Word     {"word", "args"?}
 - **`Provider`**: catwalk's provider, as `models` lists it. `Who.provider`
   is its `id`, and `Who.name` the `id` of one of its models.
 - **`Source`**: `kind` is `"account"`, `"cloud"`, `"endpoint"` (your own
-  server) or `"local"` (a model on this device). `name` is what the page
+  server), `"local"` (a model on this device) or `"device"` (a model another
+  device lends, named by its label in `device`). `name` is what the page
   shows, and `model` the model's ID. `state` is `"ready"`, or `"failed"`
-  with `why`, a `Word` as JSON, when the model can't be used; a local model
-  can also be `"starting"` or `"stopped"`. While a local model starts,
+  with `why`, a `Word` as JSON, when the model can't be used; a local or lent
+  model can also be `"starting"` or `"stopped"`, and a lent one `"busy"` or,
+  only while in use, `"offline"`. While a local model starts,
   `downloaded` is the percent of it downloaded. `notDownloaded` marks the
   model in use when it isn't downloaded yet.
 - **`Chat.title`**: the start of its first message until someone renames it.
@@ -171,6 +173,8 @@ of its own.
   Send `key` only when the person types one; Go keeps it in the app's
   secrets once the model works. An account's model, or a model on this
   device, needs no key;
+- `{"provider":"device:mac","name"}`: this device answers, with the model
+  `mac` lends (see Using another device's model);
 - `{"thinkOn":"mac"}`: the device named `mac` answers. Send the device's
   own model with it too, if it keeps one: `model` replaces the whole `Who`;
 - `{}`: nothing answers yet.
@@ -187,9 +191,10 @@ none. Only a device whose `model` isn't `""` can be thought on.
 
 The `status` event says what to show about who answers, for the empty chat,
 the composer, the ask panel and the tray alike: `model.nothing_answers`
-when nothing answers, `chat.offline` while the device this one thinks on is
-offline, `chat.nothing_answers_on` while it has no model, and `{}` when all
-is well. It comes as `Start` begins, and on every change.
+when nothing answers, `chat.offline` while the device this one thinks on, or
+borrows a model from, is offline, `chat.nothing_answers_on` while it has no
+model, `model.stopped_on`, `model.starting_on` or `model.not_lent` while a
+borrowed model can't answer, and `{}` when all is well. It comes as `Start` begins, and on every change.
 
 While this device thinks on another:
 - A new chat, or an idle chat this device ran last, goes to that device,
@@ -203,6 +208,25 @@ While this device thinks on another:
 - Thinking on doesn't chain: the device thought on answers with its own
   model, or refuses the message with `chat.nothing_answers_on` when it has
   none.
+
+### Using another device's model
+
+A device that runs a model of its own lends it to the person's other devices,
+unless the person turns `lending.set` off there. They list it in `sources`
+as `kind:"device"`. Choosing one differs from thinking on that device: this
+device keeps the turn, its tools and the chat, and sends only the model
+calls there. So the Model page says "Your chat and tools stay here" for it,
+and "That device answers the whole chat" for thinking on.
+
+- A lender takes one borrowed call at a time; the next waits 20 seconds for
+  it, then fails with `model.busy_on`. Its own chats wait for one call at most.
+- A lender never starts its model for a borrower: while it is stopped, a
+  turn fails with `model.stopped_on`.
+- When the lender goes offline mid-reply, the turn fails with `chat.away`,
+  and the next with `chat.offline`. Nothing answers instead: choose another
+  model, or wait for it.
+- A plugin set off by a notice doesn't run on a borrowed model, as with
+  thinking on.
 
 ## Leaving
 
