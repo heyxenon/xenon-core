@@ -19,7 +19,8 @@ import (
 // Serve answers calls from this network's devices with h, which holds the
 // packages' Routes, and turns away anyone else. It listens inside the
 // network, so ports in use on this computer don't matter. It returns once
-// listening, then gets each online device's state and tells it ours.
+// listening, and keeps a link open to each online device, over which they
+// tell each other their state.
 func (n *Node) Serve(h http.Handler) error {
 	listener, err := n.ts.Listen("tcp", fmt.Sprintf(":%d", n.peerPort))
 	if err != nil {

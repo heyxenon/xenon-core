@@ -1,0 +1,14 @@
+name: Idea
+description: Something xenon should do, or do better.
+labels: [idea]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What you'd like
+      description: What you'd ask xenon to do, and on which devices.
+    validations: { required: true }
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it matters to you

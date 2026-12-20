@@ -8,8 +8,13 @@ device can send to any chat. A turn of a chat runs on one device at a time:
   the device that one thinks on (see Who answers).
 - **The running device can't be reached within 10 seconds:** the sender
   takes the chat on.
-- **The device is an iPhone whose xenon iOS paused:** its Bluetooth keyboard
-  wakes it first (`Config.Wake`, see control's README).
+- **The device is an iPhone, and iOS has paused xenon there:** a doorbell
+  on a nearby device wakes it first, and its Bluetooth keyboard, if it has
+  one, brings xenon to the front (`Config.Wake`, see control's README).
+
+Each device keeps its chats in `chats.db`. When it opens, xenon checks the
+file and repairs a broken index, keeping the newest copy of a row that the
+damage let in twice. A full disk shows as `common.no_space`.
 
 A device that joins catches up with the others before it answers anything,
 so a message still queued on it that another device answered meanwhile isn't
@@ -25,8 +30,7 @@ each app says it in the person's language: e.g.
 `{"word":"chat.offline","args":{"device":"mac"}}`, where `args` fills the
 word's holes by name. A call's error, and a turn's `error`, is a `Word` as
 JSON, or else plain text from outside xenon, such as a model service's own
-message: show that as it is, under a line of the app's own. The words file
-comes with the apps' design PR.
+message: show that as it is, under a line of the app's own.
 
 ## Calls
 
@@ -43,7 +47,7 @@ comes with the apps' design PR.
 | `leave` | `{"anyway"?}` | `{}`; see Leaving |
 | `models` | `{}` | `[Provider]`: the providers and models a device can answer with |
 | `model` | `Who` | `{}`; see Who answers |
-| `sources` | `{}` | `[Source]`: the model this device answers with, if any, for the Model page |
+| `sources` | `{}` | `[Source]`: every way this device can answer (accounts signed in, providers with a saved key, your own servers, and the model in use), for the Model page |
 
 `message` is the message's ID. An app that makes its own, e.g. a UUID, and
 sends again with the same one after an error, doesn't get it answered
@@ -68,7 +72,7 @@ event.
 ```
 Who      {"provider"?, "name"?, "key"?, "thinkOn"?}
 Provider {"id", "name", "models":[{"id", "name", …}], …}
-Source   {"id", "kind", "provider", "name", "model", "state", "why"?, "inUse"}
+Source   {"id", "kind", "provider", "name", "email"?, "model", "state", "why"?, "inUse", "downloaded"?, "notDownloaded"?}
 Chat     {"id", "title", "updated", "turn"?}
 Entry    {"id", "author", "at", "device", "parts", "stopped"?}
 Queued   {"id", "chat", "text", "from", "arrived"}
@@ -78,9 +82,13 @@ Word     {"word", "args"?}
 
 - **`Provider`**: catwalk's provider, as `models` lists it. `Who.provider`
   is its `id`, and `Who.name` the `id` of one of its models.
-- **`Source`**: `kind` is `"cloud"`; `name` is the model's name to show and
-  `model` its ID. `state` is `"ready"`, or `"failed"` with `why`, a `Word`
-  as JSON, when the model can't be used.
+- **`Source`**: `kind` is `"account"`, `"cloud"`, `"endpoint"` (your own
+  server) or `"local"` (a model on this device). `name` is what the page
+  shows, and `model` the model's ID. `state` is `"ready"`, or `"failed"`
+  with `why`, a `Word` as JSON, when the model can't be used; a local model
+  can also be `"starting"` or `"stopped"`. While a local model starts,
+  `downloaded` is the percent of it downloaded. `notDownloaded` marks the
+  model in use when it isn't downloaded yet.
 - **`Chat.title`**: the start of its first message until someone renames it.
   It may be `""` for a moment while a chat starts.
 - **`Chat.turn`**: the chat's last turn this device knows of since it
@@ -159,7 +167,10 @@ of its own.
 
 `model` takes `Who`, who answers from now on, and the app passes the same
 `Who` to `New` as `"model"` the next time it starts:
-- `{"provider","name","key"}`: this device's own model, from `models`;
+- `{"provider","name","key"?}`: this device's own model, from `models`.
+  Send `key` only when the person types one; Go keeps it in the app's
+  secrets once the model works. An account's model, or a model on this
+  device, needs no key;
 - `{"thinkOn":"mac"}`: the device named `mac` answers. Send the device's
   own model with it too, if it keeps one: `model` replaces the whole `Who`;
 - `{}`: nothing answers yet.

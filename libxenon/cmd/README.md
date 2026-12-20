@@ -6,3 +6,5 @@
 - [`xenon-relay`](xenon-relay/README.md): the server that carries an Apple Watch's connections.
 
 `../build.sh desktop` builds `xenon-stdio` on Linux and `xenon-c` on Windows. The two servers are plain Go programs: `go build ./cmd/xenon-join`.
+
+On Windows and Linux, keys and sign-in tokens are kept in the system keyring. A keyring call that doesn't finish in 30 seconds, such as one waiting for a keyring nobody unlocks, fails with `app.keyring_locked`. On Linux with no keyring service, they go to `secrets.json` in the app's folder, readable only by you, and stay there even if a keyring service appears later, so none are lost.

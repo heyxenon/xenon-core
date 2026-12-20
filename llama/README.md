@@ -11,7 +11,7 @@ build.sh        build.sh <flavour> -> prints the folder that holds llama-server
                 LLAMA, LLAMA_COMMIT    the pinned release and the commit it must be
                 IMAGE, UBUNTU, MINGW   the build images, pinned by digest
 smoke.sh        smoke.sh <folder> <model.gguf> [mmproj.gguf]: the drafts test
-                (tests/draft_smoke.py, taken out of the patch), run twice:
+                (tools/server/tests/draft_smoke.py, taken out of the patch), run twice:
                 -np 1 --cache-ram 0 (xenon's flags), then -np 2 --cache-ram 256
 patches/        applied to every flavour, in name order
   alloc-failed-reserve.patch
@@ -53,8 +53,8 @@ hexagon-view-read      a view of a tiled weight is read through its source, so i
   upstream  on #31104 (open) if it is still needed
 
 metal-needs-simdgroup  a GPU without simdgroup reduction (Apple6 and older) is not listed, so the CPU runs it all
-  where     iPhone SE (A13)
-  measured  without it: 531 graph splits and 0.31 tok/s; the CPU alone does 6.8-17 tok/s. Not yet run on the SE
+  where     Apple GPUs without simdgroup reduction (A13 and older)
+  measured  without it: 531 graph splits and 0.31 tok/s; the CPU alone does 6.8-17 tok/s. Not yet run on a real iPhone
   upstream  maybe: no issue or PR found
 
 speculative-draft      a voice client's draft answers the real request; the newest request stops the draft
@@ -88,7 +88,7 @@ Every output also has llama.cpp's LICENSE.
 ## Caching
 
 ```
-$XENON_LLAMA_CACHE (default ~/.cache/xenon-llama)
+$XENON_LLAMA_CACHE (default $XDG_CACHE_HOME/xenon-llama, or ~/.cache/xenon-llama)
   <LLAMA>-<key>/<flavour>/
 
 key = first 12 hex of sha256( build.sh + patches/*.patch + patches/<flavour>/*.patch )

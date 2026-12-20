@@ -3,8 +3,8 @@
 //
 //	./build.sh desktop
 //
-// Every function returns an error string, or NULL when it worked. Strings
-// Go hands out, errors included, are freed with xenon_free.
+// xenon_new, xenon_start and xenon_call return an error string, or NULL when
+// they worked. Strings Go hands out, errors included, are freed with xenon_free.
 //
 // Go calls the app back on its own threads: press with each input to press
 // on this device, a control.Input as JSON, in the order given, and frame with

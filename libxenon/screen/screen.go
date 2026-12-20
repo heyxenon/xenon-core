@@ -34,7 +34,7 @@ type Screen struct {
 	// "watchers" {"devices":["My Mac"]} says who watches this screen now, by
 	// label, and
 	// "unwatched" {"device":"s26"} says a screen this device watched has
-	// ended, with "error" when s26 stopped answering.
+	// ended, with "error" when s26 stopped answering or couldn't capture.
 	told func(topic string, v any)
 	// shown is each frame of a screen this device watches, from the network
 	// to the app's decoder (Host.Frame): H.264 for it to draw, from one
