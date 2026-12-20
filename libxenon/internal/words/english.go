@@ -273,6 +273,7 @@ var english = [][2]string{
 	{"files.choose_photo", "Choose the photo to send"},
 	{"files.choose_photo_text", "Tap to pick it. It goes as soon as you choose."},
 	{"general.agpl", "GNU Affero General Public License 3.0"},
+	{"general.build", "Build {build}"},
 	{"general.check", "Check for updates"},
 	{"general.checking", "Checking for updates…"},
 	{"general.copyright", "Copyright (C) 2026 Gokul Adethya and Indresh P"},

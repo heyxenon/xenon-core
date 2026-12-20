@@ -329,6 +329,7 @@
   },
   "general": {
     "agpl": "GNU Affero General Public License 3.0",
+    "build": "Build {build}",
     "check": "Check for updates",
     "checking": "Checking for updates…",
     "copyright": "Copyright (C) 2026 Gokul Adethya and Indresh P",
