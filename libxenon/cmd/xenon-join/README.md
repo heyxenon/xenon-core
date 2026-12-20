@@ -40,3 +40,14 @@ at start and daily, and with their account. At most 20 every 5 minutes per netwo
 5. Run it with `HEADSCALE_URL`, `HEADSCALE_API_KEY` and `TS_AUTHKEY` in its environment, and
    `ZITADEL_URL`, Headscale's `oidc.issuer`, and `ZITADEL_TOKEN`, that token. Without them, no
    account can be deleted.
+
+## Container
+
+```sh
+docker run -p 127.0.0.1:8792:8792 -v xenon-join:/var/lib/xenon-join \
+  -e HEADSCALE_URL -e HEADSCALE_API_KEY -e TS_AUTHKEY -e ZITADEL_URL -e ZITADEL_TOKEN \
+  ghcr.io/heyxenon/xenon-join -control https://your-headscale.example -listen 0.0.0.0:8792
+```
+
+The volume keeps the node's keys, `devices.json` and `reports.jsonl`. Publish the port only to the
+web server in front. `TS_AUTHKEY` is needed on the first start only.
