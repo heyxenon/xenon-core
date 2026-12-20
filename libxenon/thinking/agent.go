@@ -24,6 +24,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/tools"
 )
 
 // AppName and UserID are what ADK files the chats under, the app and the
@@ -78,6 +79,7 @@ func newAgent(c Config, llm model.LLM, gen *genai.GenerateContentConfig, window 
 	if allowed := c.toolsFor(window); allowed != nil {
 		// Every tool's description would take much of a small window.
 		tools = tool.FilterToolset(tools, tool.AllowedToolsPredicate(allowed))
+		client.AddSendingMiddleware(brief)
 	}
 	xenon, err := llmagent.New(llmagent.Config{
 		Name:                  AppName,
@@ -410,4 +412,20 @@ func stamp(now time.Time, on string) string {
 		note += " They are writing on " + on + ", not this device: act on " + on + " through use_device unless they name another device."
 	}
 	return "<context>" + note + "</context>"
+}
+
+// brief is MCP client middleware for a model with a small window: it asks
+// use_device for short lists of another device's tools.
+func brief(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		if call, ok := req.GetParams().(*mcp.CallToolParams); ok && call.Name == "use_device" {
+			meta := call.GetMeta()
+			if meta == nil {
+				meta = map[string]any{}
+			}
+			meta[tools.Brief] = true
+			call.SetMeta(meta)
+		}
+		return next(ctx, method, req)
+	}
 }
