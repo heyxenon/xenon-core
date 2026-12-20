@@ -133,7 +133,7 @@
         "home": "Inicio",
         "no_picture": "{device} no comparte su pantalla. Este espacio la representa, de borde a borde.",
         "open_xenon": "Abre xenon en ese dispositivo para usarlo.",
-        "pair_help": "Para que un dispositivo escriba en tu iPhone, vincúlalos una vez en la configuración de Bluetooth del iPhone y activa AssistiveTouch en Ajustes › Accesibilidad › Tocar.",
+        "pair_help": "Para que un dispositivo escriba en tu iPhone, vincúlalos una vez en la configuración de Bluetooth del iPhone y activa Acceso total con teclado en Ajustes › Accesibilidad › Teclados.",
         "release": "Liberar",
         "remote": "Remoto",
         "small": "Reducir",

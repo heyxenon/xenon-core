@@ -206,7 +206,7 @@
     "open_xenon": "Open xenon on it to use it.",
     "other_pressing": "Another device is pressing here now.",
     "own_device": "Nothing was done: this build of xenon doesn't press on the device it runs on. Another of your devices can, as its Bluetooth keyboard.",
-    "pair_help": "To let a device type on your iPhone, pair them once in the iPhone's Bluetooth settings, then turn on AssistiveTouch in Settings › Accessibility › Touch.",
+    "pair_help": "To let a device type on your iPhone, pair them once in the iPhone's Bluetooth settings, then turn on Full Keyboard Access in Settings › Accessibility › Keyboards.",
     "pair_keyboard_help": "To let another of your devices type on this iPhone, pair them once in the iPhone's Bluetooth settings.",
     "refused": "{device} didn't allow control.",
     "release": "Release",
