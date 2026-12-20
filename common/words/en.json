@@ -1,6 +1,7 @@
 {
   "app": {
     "keyring_locked": "xenon can't open this computer's keyring. Unlock it, then try again.",
+    "keyring_missing": "xenon can't find this computer's login keyring. In Passwords and Keys, make a keyring named Login, then try again.",
     "name": "xenon",
     "open": "Open xenon",
     "quit": "Quit xenon",
@@ -331,6 +332,7 @@
   },
   "general": {
     "agpl": "GNU Affero General Public License 3.0",
+    "build": "Build {build}",
     "check": "Check for updates",
     "checking": "Checking for updates…",
     "copyright": "Copyright (C) 2026 Gokul Adethya and Indresh P",
@@ -444,6 +446,7 @@
     "why_threw": "Its code threw: {why}"
   },
   "access": {
+    "allow_interaction": "Turn on Allow Remote Interaction, then Share.",
     "allow_screen_and_input": "Allow screen and input, then Continue.",
     "channel": "Permissions",
     "do_not_disturb": "Do Not Disturb access",

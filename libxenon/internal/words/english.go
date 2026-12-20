@@ -4,6 +4,7 @@ package words
 
 // english is every word's English text, by key, with its holes as {name}.
 var english = [][2]string{
+	{"access.allow_interaction", "Turn on Allow Remote Interaction, then Share."},
 	{"access.allow_screen_and_input", "Allow screen and input, then Continue."},
 	{"access.channel", "Permissions"},
 	{"access.do_not_disturb", "Do Not Disturb access"},
@@ -59,6 +60,7 @@ var english = [][2]string{
 	{"account.use_plan", "Use your {provider} plan. No API key needed."},
 	{"account.waiting_for", "Waiting for {provider}…"},
 	{"app.keyring_locked", "xenon can't open this computer's keyring. Unlock it, then try again."},
+	{"app.keyring_missing", "xenon can't find this computer's login keyring. In Passwords and Keys, make a keyring named Login, then try again."},
 	{"app.name", "xenon"},
 	{"app.open", "Open xenon"},
 	{"app.quit", "Quit xenon"},
@@ -274,6 +276,7 @@ var english = [][2]string{
 	{"files.choose_photo", "Choose the photo to send"},
 	{"files.choose_photo_text", "Tap to pick it. It goes as soon as you choose."},
 	{"general.agpl", "GNU Affero General Public License 3.0"},
+	{"general.build", "Build {build}"},
 	{"general.check", "Check for updates"},
 	{"general.checking", "Checking for updates…"},
 	{"general.copyright", "Copyright (C) 2026 Gokul Adethya and Indresh P"},
