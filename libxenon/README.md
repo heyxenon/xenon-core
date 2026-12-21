@@ -22,7 +22,7 @@ The Go library behind every xenon app. It joins the device to the network, keeps
 
 `xenon.jsonc` holds the settings the apps ship with.
 
-Build for an app with `./build.sh android`, `apple` or `desktop`. Android and Apple produce a library with gomobile, Windows a C library, and Linux a `xenon-stdio` process.
+Build for an app with `./build.sh android`, `apple` or `desktop`; `android-store` and `apple-store` build the store libraries. Android and Apple produce a library with gomobile, Windows a C library, and Linux a `xenon-stdio` process.
 
 ```sh
 go test -short ./...

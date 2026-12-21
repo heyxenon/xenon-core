@@ -1,6 +1,6 @@
 # Contributing
 
-Test with Go: `go test -short ./...` in `libxenon` and in `common/generate`, as CI does. Run `gofmt`, `go vet` and `golangci-lint run` (its settings are in `.golangci.yml`) too, and `shellcheck` on any shell script you change.
+Test with Go: `go test -short ./...` in `libxenon` and in `common/generate`, as CI does. In `libxenon`, CI also runs `go vet -tags store ./...` and `go test -short -tags store -run TestStore ./tools/ ./plugins/ ./internal/usage/`. Run `gofmt`, `go vet` and `golangci-lint run` (its settings are in `.golangci.yml`) too, and `shellcheck` on any shell script you change.
 
 ## Branches and pull requests
 
@@ -14,7 +14,7 @@ Test with Go: `go test -short ./...` in `libxenon` and in `common/generate`, as 
 
 - Plain code: small functions, plain control flow, names that say what a thing is.
 - A comment says why, in one plain line. It does not narrate what the code does or its history.
-- Every word the apps show lives in `common/words/en.json` in xenon-core. To translate, edit `common/words/<language>.json` (such as `es.json`, or a new file named by the language's tag) with the same keys, and send a pull request. A word left out shows in English. Generated files are gitignored.
+- Every word the apps show lives in `common/words/en.json` in xenon-core. To translate, edit `common/words/<language>.json` (such as `es.json`, or a new file named by the language's tag) with the same keys, and send a pull request. A word left out shows in English. Generated files are gitignored, except `libxenon/internal/words/english.go`: after you change `en.json`, run `common/generate` and commit it too.
 - Write "xenon" in lower case in the apps and in text.
 - Add a test for logic of ours that nothing else checks. Skip tests of thin wrappers or of library behaviour.
 - Prefer a maintained library to new code of your own.
