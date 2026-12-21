@@ -15,6 +15,8 @@ Calls that no feature's README lists:
 | `endpoint.models` | `{"name"?,"url","protocol","key"?}` | the models that server lists, or none |
 | `endpoint.add` | `{"name"?,"url","protocol","model"?,"key"?}` | `{"provider","model","name"}`; checks the server, then keeps it and its key |
 | `source.remove` | `{"id"}` | `{}`; removes a way to answer from `sources`, except the one in use |
+| `lending` | `{}` | `{"on"}`: whether this device lends the model it runs to the person's other devices; on unless turned off |
+| `lending.set` | `{"on"}` | `{}`; turns lending on or off, and tells the other devices at once |
 | `need.answer` | `{"id","allow"}` | `{}`; the person's answer to the card in the event `need` |
 | `set` | some fields of this device's state, such as `{"label":"My Mac"}` | `{}`; changes only those fields |
 | `devices.add` | `{"code"}` | `{}`; adds the device showing that code to this network |

@@ -7,6 +7,7 @@ import (
 	"charm.land/catwalk/v3/pkg/catwalk"
 
 	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 	"github.com/heyxenon/xenon-core/libxenon/providers"
 	"github.com/heyxenon/xenon-core/libxenon/thinking"
 )
@@ -87,6 +88,65 @@ func TestInUseOnThisDevice(t *testing.T) {
 		x := &Xenon{model: m, agentErr: c.why}
 		if got := x.inUse(); got != c.want {
 			t.Errorf("with %v, got %+v, want %+v", c.why, got, c.want)
+		}
+	}
+}
+
+// The models other devices lend are listed by how they are; the one in use
+// stays listed while its device is away, and is ready while its own call
+// keeps it busy.
+func TestSourcesLent(t *testing.T) {
+	onDevice := []catwalk.Model{{ID: "stand-in:Q4_0", Name: "Stand-in"}}
+	lends := func(state string, busy bool) network.State {
+		return network.State{Label: "My laptop", Platform: network.Linux, Lends: network.Lent{Model: "stand-in:Q4_0", State: state, Busy: busy}}
+	}
+	borrowed := thinking.Model{Provider: "device:laptop", Name: "stand-in:Q4_0"}
+	row := func(state string, inUse bool) source {
+		return source{ID: "device:laptop:stand-in:Q4_0", Kind: "device", Provider: "device:laptop", Name: "Stand-in", Device: "My laptop", Model: "stand-in:Q4_0", State: state, InUse: inUse}
+	}
+	for _, c := range []struct {
+		name  string
+		peers []network.Peer
+		use   using
+		want  []source
+	}{
+		{"ready", []network.Peer{{Name: "laptop", Online: true, State: lends("ready", false)}}, using{}, []source{row("ready", false)}},
+		{"busy with another device", []network.Peer{{Name: "laptop", Online: true, State: lends("ready", true)}}, using{}, []source{row("busy", false)}},
+		{"busy with this device", []network.Peer{{Name: "laptop", Online: true, State: lends("ready", true)}}, using{model: borrowed, state: "ready", asking: true}, []source{row("ready", true)}},
+		{"in use, busy with another device", []network.Peer{{Name: "laptop", Online: true, State: lends("ready", true)}}, using{model: borrowed, state: "ready"}, []source{row("busy", true)}},
+		{"stopped there", []network.Peer{{Name: "laptop", Online: true, State: lends("stopped", false)}}, using{}, []source{row("stopped", false)}},
+		{"offline and not in use", []network.Peer{{Name: "laptop"}}, using{}, []source{}},
+		{"offline in use", []network.Peer{{Name: "laptop"}}, using{model: borrowed, state: "ready"}, []source{{ID: "device:laptop:stand-in:Q4_0", Kind: "device", Provider: "device:laptop", Name: "Stand-in", Device: "laptop", Model: "stand-in:Q4_0", State: "offline", InUse: true}}},
+		{"offline in use, label kept", []network.Peer{{Name: "laptop", State: network.State{Label: "My laptop"}}}, using{model: borrowed, state: "ready"}, []source{{ID: "device:laptop:stand-in:Q4_0", Kind: "device", Provider: "device:laptop", Name: "Stand-in", Device: "My laptop", Model: "stand-in:Q4_0", State: "offline", InUse: true}}},
+		{"in use, lends no more", []network.Peer{{Name: "laptop", Online: true, State: network.State{Label: "My laptop", Platform: network.Linux}}}, using{model: borrowed, state: "ready"}, []source{row("notlent", true)}},
+	} {
+		if got := sourcesOf(have{local: onDevice, peers: c.peers}, c.use); !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}
+
+// A borrowed model's status says why it can't answer, with its device's label.
+func TestBorrowedStatus(t *testing.T) {
+	m := thinking.Model{Provider: "device:laptop", Name: "stand-in:Q4_0"}
+	lending := func(lent network.Lent) []network.Peer {
+		return []network.Peer{{Name: "laptop", Online: true, State: network.State{Platform: network.Linux, Lends: lent}}}
+	}
+	for _, c := range []struct {
+		peers []network.Peer
+		want  string
+	}{
+		{nil, "chat.offline"},
+		{[]network.Peer{{Name: "laptop", Online: true}}, "chat.offline"}, // its link closed
+		{lending(network.Lent{}), "model.not_lent"},
+		{lending(network.Lent{Model: "other:Q4_0", State: "ready"}), "model.not_lent"},
+		{lending(network.Lent{Model: m.Name, State: "stopped"}), "model.stopped_on"},
+		{lending(network.Lent{Model: m.Name, State: "starting"}), "model.starting_on"},
+		{lending(network.Lent{Model: m.Name, State: "ready", Busy: true}), ""},
+	} {
+		got := borrowedStatus(m, "laptop", "My laptop", c.peers)
+		if got.Key != c.want || (c.want != "" && got.Args["device"] != "My laptop") {
+			t.Errorf("with %+v, got %+v, want %s", c.peers, got, c.want)
 		}
 	}
 }

@@ -40,7 +40,8 @@ llama-server   a child process; on iPhone the app runs it. Reached through <dir>
 | File | Job |
 |---|---|
 | `agent.go` | `Agent`: one model's llmagent and runner over the chats store; `Answer` runs a turn; `Warm` reads the prompt in ahead |
-| `local.go` | `Local`: an `Agent` for the model a `local.Server` runs, its reply capped, with `persona-small.md`; `gone` turns a broken connection into `chat.model_gone` |
+| `local.go` | `Local`: an `Agent` for the model a `local.Server` runs, its reply capped, with `persona-small.md`; `gone` turns a broken connection into `chat.model_gone`. `Borrowed`: the same for a model another device lends |
+| `lend/` | `Lender`: the peer route that passes another device's model calls to llama-server, one at a time; `Client`: the borrower's way there through the network, and the words for how it fails |
 | `request.go` | `Request`: the exact body a turn would send the model on this device, from a dry run on a copy of the chat kept in memory; `capture`, in `Local`'s client, keeps it instead of sending it. Voice drafts the reply with it (`voice/README.md#answering-early`) |
 | `model.go` | `Models`: catwalk's providers that take a key; `find`, `modelFor` |
 | `config.go` | `Config` (xenon.jsonc's `thinking`, with `localModels`, plus per-device fields), `toolsFor`, `Model` |
@@ -90,6 +91,23 @@ llama-server   a child process; on iPhone the app runs it. Reached through <dir>
 - **Waits.** Every call waits `waitSeconds` (20) at most for the reply to start, and a reply that
   then sends nothing for `silenceSeconds` (180) is ended. A model thinking hard still streams its
   thoughts, so it isn't cut off.
+
+## A model on another device
+
+A model on a computer can answer a phone's chats while the phone keeps the turn, its tools and the
+chat. The phone's `Borrowed` agent is `Local`'s, with `lend.Client` in place of the socket: it calls
+`http://llama/v1` as usual, and the client sends that to `/model/v1/…` on the lender, through the
+network, so only the person's devices reach it. The lender (`lend.Lender`) passes on only chats
+and the model list, never llama-server's other routes, and one borrowed call at a time, as
+llama-server has one slot: its own chats wait behind one call at most.
+
+Each device tells the others, in its state's `lends`, the model it lends: its ID, `ready`,
+`starting` or `stopped`, its window once it runs, and `busy` while a borrowed call runs. Lending is
+on by default, as only the person's own devices can borrow and only a model already running is
+lent; `lending.set` turns it off. A borrowed model's window is the lender's, or 8,192 tokens until it says,
+as when xenon starts; once it says another, the agent is built again, and a
+running turn keeps the one it began with. The client turns how the lender fails into words: `chat.offline`, `chat.away` (gone
+mid-reply, or `model.stopped_on` when the lender's state says its model stopped), `model.busy_on`, `model.stopped_on`, `model.not_lent`, and makes no retries.
 
 ## What exists when
 

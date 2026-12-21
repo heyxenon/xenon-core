@@ -24,7 +24,7 @@ Every xenon app is written for its own OS: Kotlin on Android, Swift on Apple, C#
 
 - **Your network.** It joins the device to your network, keeps one link open to each of your other devices, and tells them what this device can do.
 - **Chats.** It keeps a copy of every chat on the device, and works out which device answers each chat.
-- **The model.** It sends what you asked to the model, runs the tools the model picks, and hands back the reply. The model can be an AI provider with an API key, a ChatGPT plan, your own server, or a model on this device.
+- **The model.** It sends what you asked to the model, runs the tools the model picks, and hands back the reply. The model can be an AI provider with an API key, a ChatGPT plan, your own server, a model on this device, or the model running on another of your devices.
 - **Tools.** It offers this device's tools to your other devices, and lets the model use theirs. A **tool** is one action on a device, such as open an app or tap.
 - **Voice.** It turns your voice into text on the device, and carries your voice to another device when you talk through it.
 - **Screens and control.** It carries a screen to the device that wants to see it, and taps and keys back the other way. It also picks which device taps and types on another, including through a Bluetooth keyboard.

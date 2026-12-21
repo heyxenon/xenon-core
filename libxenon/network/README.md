@@ -19,7 +19,7 @@ Node
 ├─ Serve(routes) on the peer port (8790), inside the network only
 │  ├─ another network's device ───────────────► 403   (WhoIs, in case the server's rules are ever wrong)
 │  ├─ GET /link ──────────────────────────────► this package's Routes (serve.go)
-│  └─ the other packages' Routes ─────────────► /press/ /unlink/ /ring/ /bell/ /screen /chats /plugins /mcp
+│  └─ the other packages' Routes ─────────────► /press/ /unlink/ /ring/ /bell/ /screen /chats /plugins /mcp /model
 ├─ OnRemoved: the server stops accepting it ──► Forget the keys ──► "removed" ──► the app joins again
 ├─ Remove(device): cmd/xenon-join deletes another device of this network, which then hears "removed"
 ├─ DeleteNetwork: cmd/xenon-join deletes every device of it and the person's account; each hears "removed"
@@ -30,7 +30,8 @@ Node
 ## State
 
 `State` (`schema.go`) is what a device tells the others about itself: label, kind, platform, and
-each feature's fields (control, buddy, model). A feature that has more to tell adds a field there.
+each feature's fields (control, buddy, model, and `lends`: the model it lends, how it is, and
+whether a borrowed call runs on it). A feature that has more to tell adds a field there.
 
 ```
 a link opens ──► each side sends its state
@@ -86,6 +87,7 @@ What stays HTTP, because it asks and waits for an answer, or carries a lot:
 | `POST /unlink/{target}`, `POST /ring/{target}`, `GET /bell/{target}` | another keyboard takes a device over, so this one lets go; a device asks this one to ring its doorbell; a device fetches the secret this doorbell keeps for it |
 | `/plugins/...` | listing, running, switching and removing another device's plugins |
 | `/mcp` | the model's tools, in MCP's own protocol |
+| `POST /model/v1/chat/completions`, `GET /model/v1/models` | another device's turn calls the model this device lends, streamed |
 
 ### Removing a device
 

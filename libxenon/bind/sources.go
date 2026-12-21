@@ -1,6 +1,7 @@
 package bind
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"os"
@@ -9,22 +10,25 @@ import (
 	"charm.land/catwalk/v3/pkg/catwalk"
 
 	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 	"github.com/heyxenon/xenon-core/libxenon/providers"
 	"github.com/heyxenon/xenon-core/libxenon/thinking"
+	"github.com/heyxenon/xenon-core/libxenon/thinking/lend"
 	"github.com/heyxenon/xenon-core/libxenon/thinking/local"
 )
 
 // source is one way this device can answer, as the Model page lists it: an
-// account signed in, a cloud provider with a saved key, or the model in use,
-// which may run on this device.
+// account signed in, a cloud provider with a saved key, a model another
+// device lends, or the model in use, which may run on this device.
 type source struct {
-	ID       string `json:"id"`       // e.g. "account:chatgpt", "cloud:anthropic", "local:unsloth/Qwen3.5-0.8B-GGUF:Q4_0"
-	Kind     string `json:"kind"`     // "account", "cloud", "endpoint" or "local"
+	ID       string `json:"id"`       // e.g. "account:chatgpt", "cloud:anthropic", "local:unsloth/Qwen3.5-0.8B-GGUF:Q4_0", "device:laptop:unsloth/…"
+	Kind     string `json:"kind"`     // "account", "cloud", "endpoint", "local" or "device"
 	Provider string `json:"provider"` // as the call "model" takes it
 	Name     string `json:"name"`     // what the page shows, e.g. "Anthropic"
 	Email    string `json:"email,omitempty"`
-	Model    string `json:"model"` // the name the call "model" takes; for an account or a provider, the one in use, else the one it used last, or ""
-	State    string `json:"state"` // "ready" or "failed"; a local model also "starting" or "stopped"
+	Device   string `json:"device,omitempty"` // the label of the device that lends it
+	Model    string `json:"model"`            // the name the call "model" takes; for an account or a provider, the one in use, else the one it used last, or ""
+	State    string `json:"state"`            // "ready" or "failed"; a local model also "starting" or "stopped"; a lent one also "busy", "offline" or "notlent"
 	Why      string `json:"why,omitempty"`
 	InUse    bool   `json:"inUse"`
 
@@ -42,6 +46,7 @@ type have struct {
 	local      []catwalk.Model     // the models xenon offers to run here
 	downloaded []catwalk.Model     // those of them downloaded here
 	last       map[string]string   // the model each account or provider used last, by provider
+	peers      []network.Peer      // the other devices, with the models they lend
 }
 
 // using is the model this device answers with, or the one it couldn't.
@@ -50,7 +55,8 @@ type using struct {
 	state string // "ready" or "failed"; a local model also "starting" or "stopped"
 	why   string // with "failed"
 
-	downloaded int // the percent of a local model downloaded, while it starts
+	downloaded int  // the percent of a local model downloaded, while it starts
+	asking     bool // a borrowed call of this device's is still answering
 }
 
 // sourcesOf lists h in the page's order, then the model in use if none of them is it.
@@ -68,16 +74,32 @@ func sourcesOf(h have, use using) []source {
 	for _, m := range h.downloaded {
 		list = append(list, source{ID: "local:" + m.ID, Kind: "local", Provider: local.Provider, Name: m.Name, Model: m.ID})
 	}
+	for _, p := range h.peers {
+		if lent := p.State.Lends; p.Online && lent.Model != "" {
+			list = append(list, lentSource(p, h.local, lentShown(lent)))
+		}
+	}
 	inList := false
 	for i := range list {
-		list[i].State = "ready"
-		if uses(list[i], use.model) {
-			list[i].Model, list[i].State, list[i].Why, list[i].InUse, list[i].Downloaded = use.model.Name, use.state, use.why, true, use.downloaded
-			inList = true
+		s := &list[i]
+		s.State = cmp.Or(s.State, "ready")
+		if !uses(*s, use.model) {
+			continue
 		}
+		s.Model, s.InUse, inList = use.model.Name, true, true
+		if s.Kind == "device" && use.state != "failed" {
+			if s.State == "busy" && use.asking {
+				s.State = "ready" // busy with this device's own call
+			}
+			continue
+		}
+		s.State, s.Why, s.Downloaded = use.state, use.why, use.downloaded
 	}
 	if inList || use.model.Name == "" {
 		return list
+	}
+	if device, ok := lend.DeviceOf(use.model.Provider); ok {
+		return append(list, lentAway(device, use, h))
 	}
 	kind := "cloud"
 	if use.model.Provider == local.Provider {
@@ -92,9 +114,46 @@ func sourcesOf(h have, use using) []source {
 }
 
 // uses reports whether m is a model of source s's account or provider, or
-// is s's model on this device.
+// is s's model on this device or the one another device lends.
 func uses(s source, m thinking.Model) bool {
-	return m.Provider == s.Provider && m.Name != "" && (s.Kind != "local" || s.Model == m.Name)
+	return m.Provider == s.Provider && m.Name != "" && (s.Kind != "local" && s.Kind != "device" || s.Model == m.Name)
+}
+
+// lentSource is the model peer p lends, in state.
+func lentSource(p network.Peer, onDevice []catwalk.Model, state string) source {
+	m := p.State.Lends.Model
+	return source{
+		ID: "device:" + p.Name + ":" + m, Kind: "device", Provider: lend.Provider(p.Name),
+		Name: modelName(local.Provider, m, onDevice), Device: cmp.Or(p.State.Label, p.Name), Model: m, State: state,
+	}
+}
+
+// lentShown is how the page shows a lent model: busy while another call runs on it.
+func lentShown(lent network.Lent) string {
+	if lent.Busy && lent.State == "ready" {
+		return "busy"
+	}
+	return lent.State
+}
+
+// lentAway is the model in use, which device lent but lends no more: it is
+// offline, or lends another model or none.
+func lentAway(device string, use using, h have) source {
+	p := network.Peer{Name: device}
+	state := "offline"
+	if i := slices.IndexFunc(h.peers, func(p network.Peer) bool { return p.Name == device }); i >= 0 {
+		p = h.peers[i] // offline, it keeps the label it told last
+		if p.Online {
+			state = "notlent"
+		}
+	}
+	p.State.Lends.Model = use.model.Name
+	s := lentSource(p, h.local, state)
+	s.InUse = true
+	if use.state == "failed" {
+		s.State, s.Why = use.state, use.why
+	}
+	return s
 }
 
 // modelName is how the page names a model: its name in the list of models,
@@ -141,6 +200,14 @@ func (x *Xenon) have() have {
 		}
 	}
 	h.endpoints = x.endpoints()
+	if node, err := x.node(); err == nil {
+		h.peers, _ = node.Peers(x.ctx)
+		for i, p := range h.peers {
+			if !p.Online {
+				h.peers[i].State.Label = node.Label(p.Name)
+			}
+		}
+	}
 	for _, m := range x.thinking.LocalModels {
 		h.local = append(h.local, m.Model)
 		if _, err := os.Stat(local.Folder(x.dir, m.ID)); err == nil {
@@ -154,7 +221,7 @@ func (x *Xenon) have() have {
 func (x *Xenon) inUse() using {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	use := using{model: x.model, state: "ready"}
+	use := using{model: x.model, state: "ready", asking: lend.Asking()}
 	if x.agentErr != nil {
 		use.state, use.why = "failed", x.agentErr.Error()
 	}
