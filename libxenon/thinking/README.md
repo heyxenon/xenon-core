@@ -2,7 +2,7 @@
 
 `thinking` sends each chat turn to a model and runs the tools the model picks, through Google's
 ADK. The model can be an AI provider with an API key, a sign-in plan, your own server, or a model on
-this device. The first two parts cover what every turn does and how cloud models and your own servers
+this device or, from the next release, on another of your devices. The first two parts cover what every turn does and how cloud models and your own servers
 are called. The rest follows a model on this device from the moment it is chosen to the moment xenon
 stops. Code is named by symbol, so it stays true as lines move. The prompts are `persona.md` and,
 for small local models, `persona-small.md`.

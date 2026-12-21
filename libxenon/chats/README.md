@@ -47,7 +47,7 @@ message: show that as it is, under a line of the app's own.
 | `leave` | `{"anyway"?}` | `{}`; see Leaving |
 | `models` | `{}` | `[Provider]`: the providers and models a device can answer with |
 | `model` | `Who` | `{}`; see Who answers |
-| `sources` | `{}` | `[Source]`: every way this device can answer (accounts signed in, providers with a saved key, your own servers, and the model in use), for the Model page |
+| `sources` | `{}` | `[Source]`: every way this device can answer (accounts signed in, providers with a saved key, your own servers, models your other devices lend (from the next release), and the model in use), for the Model page |
 
 `message` is the message's ID. An app that makes its own, e.g. a UUID, and
 sends again with the same one after an error, doesn't get it answered
@@ -88,7 +88,7 @@ Word     {"word", "args"?}
   shows, and `model` the model's ID. `state` is `"ready"`, or `"failed"`
   with `why`, a `Word` as JSON, when the model can't be used; a local or lent
   model can also be `"starting"` or `"stopped"`, and a lent one `"busy"` or,
-  only while in use, `"offline"`. While a local model starts,
+  only while in use, `"offline"` or `"notlent"`. While a local model starts,
   `downloaded` is the percent of it downloaded. `notDownloaded` marks the
   model in use when it isn't downloaded yet.
 - **`Chat.title`**: the start of its first message until someone renames it.
@@ -211,8 +211,8 @@ While this device thinks on another:
 
 ### Using another device's model
 
-A device that runs a model of its own lends it to the person's other devices,
-unless the person turns `lending.set` off there. They list it in `sources`
+From the next release, a device that runs a model on itself lends it to the
+person's other devices, unless the person turns `lending.set` off there. They list it in `sources`
 as `kind:"device"`. Choosing one differs from thinking on that device: this
 device keeps the turn, its tools and the chat, and sends only the model
 calls there. So the Model page says "Your chat and tools stay here" for it,

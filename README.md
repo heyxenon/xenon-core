@@ -152,9 +152,9 @@ A few things the table doesn't show at a glance:
 - **Android** scrolls with `swipe`. `scroll` is for windows on a computer.
 - **A TV** has no `tap` or `swipe`. xenon reads its screen with `screen`, types with `type`, and moves around with the remote's buttons (`press`).
 
-**Store builds (coming).** These tools will be left out of a store build altogether: `act_on_notice`, `read_notices`, `remove_plugin`, `run_command`, `write_plugin`.
+**Store builds (coming).** These tools will be left out of a store build altogether: `run_command`, `run_shortcut`. `act_on_notice` asks you before each use.
 
-These will never be used on a store build's own screen, by its own xenon or by your other devices: `do`, `drag`, `focus_window`, `list_windows`, `open_app`, `pinch`, `press`, `press_key`, `screen`, `scroll`, `swipe`, `tap`, `tap_at`, `type`, `wait_for`, `zoom`. The one exception: the Google Play build will use `open_app` for its own requests, while xenon is open.
+These will never be used on a store build's own screen, by its own xenon or by your other devices: `do`, `drag`, `focus_window`, `list_windows`, `open_app`, `pinch`, `press`, `press_key`, `screen`, `scroll`, `swipe`, `tap`, `tap_at`, `type`, `wait_for`, `zoom`. The one exception: the Google Play build serves `open_app`, to its own xenon and your other devices, while xenon is open there.
 
 </details>
 

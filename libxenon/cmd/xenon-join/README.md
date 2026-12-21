@@ -27,7 +27,7 @@ memory, for 10 minutes.
 A device can also send an answer its person reported as wrong, with their note, which the person sends
 from the app. Each is one line in `reports.jsonl` in `-dir`, readable only by the service: the time, the
 network's user ID, the answer and the note, nothing else of the chat. Reports go after 30 days, checked
-at start and daily, and with their account. At most 20 every 5 minutes per network.
+at start and daily, and with their account. A burst of 20, then one every 5 minutes, per network.
 
 ## Set up
 

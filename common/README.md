@@ -13,4 +13,4 @@ cd common/generate && go run .
 go test ./...
 ```
 
-Generated files are gitignored. Change `common/`, not them.
+Generated files are gitignored, except `libxenon/internal/words/english.go`, which libxenon reads, so it's committed. Change `common/`, not them.

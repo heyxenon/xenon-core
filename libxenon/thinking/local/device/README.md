@@ -1,16 +1,17 @@
 # device
 
 Fits llama-server to this device: its memory, its CPU cores and its chips.
-It imports only the standard library and `internal/words` (and cgo in `memory_ios.go`). Only `thinking/local` calls
-it: `local.go` (`Chips`), `flags.go` (`Fit`), `flags.go` (`Threads`). How those flags are used: [../README.md](../README.md).
+It imports only the standard library and `internal/words` (and cgo in `memory_ios.go`). `thinking/local` calls
+`Chips` (`local.go`), `Fit` and `Threads` (`flags.go`); `voice` calls `Total` (`download.go`) to pick smaller speech models when memory is low. How those flags are used: [../README.md](../README.md).
 
-## The three functions
+## The four functions
 
 | Function | In -> out | Called by, when | Acts on |
 |---|---|---|---|
 | `Chips(listed []byte, appRuns bool) [][]string` `chips.go` | llama-server's `--list-devices` text, and whether the app runs it -> the tries in order, each as its flags: llama-server's own pick, then the CPU, where a chip is listed or the app runs it (iPhone); else the CPU alone | `local.Start`, once per start, only if the chip kept in `chip.json` fails or there is none | every OS, the same |
 | `Fit(c Config, files int64, cpu bool) (flags, env []string, err error)` `memory.go` | bytes of model + picture file, whether this try is the CPU -> `--fit-target <MiB>` or nothing, or `errNoRoom`; for a chip, `GGML_HEXAGON_MBUF` for llama-server's environment | `flags`, every try | where memory is known: Android, Linux, iPhone, Windows |
 | `Threads(c Config, sys fs.FS) int` `threads.go` | the file system at `/` -> the `-t` count, 1 to 3 | `flags`, every try | Android |
+| `Total() int64` `memory.go` | -> all the device's memory in bytes, or 0 where the OS doesn't say | `voice`'s `Config.LowEnd`, when it picks what to download | where memory is known |
 
 `flags` passes `cpu` as `s.Serve != nil || slices.Contains(chip, "none")` (`flags.go`), so
 every iPhone try counts as the CPU.
