@@ -3,8 +3,6 @@ package providers
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -13,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/google/uuid"
 	"golang.org/x/oauth2"
 )
@@ -66,8 +65,8 @@ func (a *Account) signIn(ctx context.Context, deviceID string) (token *oauth2.To
 		return nil, a.said("port_taken")
 	}
 	redirect := "http://" + listener.Addr().String() + s.CallbackPath
-	verifier, state := oauth2.GenerateVerifier(), rand.Text()
-	asked := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier)}
+	verifier, state, nonce := oauth2.GenerateVerifier(), rand.Text(), rand.Text()
+	asked := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("nonce", nonce)}
 	for param, value := range s.AuthorizeParams {
 		asked = append(asked, oauth2.SetAuthURLParam(param, value))
 	}
@@ -83,7 +82,7 @@ func (a *Account) signIn(ctx context.Context, deviceID string) (token *oauth2.To
 	if err != nil {
 		return nil, err
 	}
-	k, token, err := a.trade(ctx, answer, state, verifier, redirect, deviceID)
+	k, token, err := a.trade(ctx, answer, attempt{state, verifier, nonce}, redirect, deviceID)
 	if err == nil {
 		a.mu.Lock()
 		err = a.keep(k)
@@ -106,11 +105,14 @@ func (a *Account) answer(ctx context.Context, back *callback, page string) (url.
 	}
 }
 
+// attempt is what this sign-in sent, which its answer must match.
+type attempt struct{ state, verifier, nonce string }
+
 // trade checks the browser's answer and trades its code for tokens.
-func (a *Account) trade(ctx context.Context, answer url.Values, state, verifier, redirect, deviceID string) (kept, *oauth2.Token, error) {
+func (a *Account) trade(ctx context.Context, answer url.Values, sent attempt, redirect, deviceID string) (kept, *oauth2.Token, error) {
 	s := a.Provider.SignIn
 	switch {
-	case answer.Get("state") != state:
+	case answer.Get("state") != sent.state:
 		return kept{}, nil, a.said("not_from_xenon")
 	case answer.Has("error"):
 		return kept{}, nil, a.said("cancelled")
@@ -119,7 +121,7 @@ func (a *Account) trade(ctx context.Context, answer url.Values, state, verifier,
 	if s.ClientPerSignIn {
 		clientID = answer.Get("client_id")
 	}
-	traded := []oauth2.AuthCodeOption{oauth2.VerifierOption(verifier)}
+	traded := []oauth2.AuthCodeOption{oauth2.VerifierOption(sent.verifier)}
 	for param, value := range s.TokenParams {
 		traded = append(traded, oauth2.SetAuthURLParam(param, value))
 	}
@@ -132,27 +134,36 @@ func (a *Account) trade(ctx context.Context, answer url.Values, state, verifier,
 	if s.PlanScope != "" && !slices.Contains(strings.Fields(scope), s.PlanScope) {
 		return kept{}, nil, a.said("no_plan")
 	}
-	email := emailOf(token)
+	email, err := a.emailOf(ctx, token, clientID, sent.nonce)
+	if err != nil {
+		return kept{}, nil, a.said("not_from_xenon")
+	}
 	if email == "" {
 		return kept{}, nil, a.said("no_email")
 	}
 	return kept{DeviceID: deviceID, Email: email, ClientID: clientID, Refresh: token.RefreshToken}, token, nil
 }
 
-// emailOf reads the email from token's ID token without checking its
-// signature, which OpenID Connect allows for a token straight from the token
-// endpoint over TLS (Core 3.1.3.7).
-func emailOf(token *oauth2.Token) string {
-	idToken, _ := token.Extra("id_token").(string)
-	parts := strings.Split(idToken, ".")
-	if len(parts) != 3 {
-		return ""
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+// emailOf reads the email from token's ID token once it checks out, as the
+// provider's sign-in guide asks: signed with the issuer's published keys, from
+// that issuer, for this sign-in's client, not expired, and with its nonce.
+func (a *Account) emailOf(ctx context.Context, token *oauth2.Token, clientID, nonce string) (string, error) {
+	raw, _ := token.Extra("id_token").(string)
+	ctx = oidc.ClientContext(ctx, a.web)
+	issuer, err := oidc.NewProvider(ctx, a.Provider.SignIn.Issuer)
 	if err != nil {
-		return ""
+		return "", err
 	}
-	var claims struct{ Email string }
-	_ = json.Unmarshal(payload, &claims)
-	return claims.Email
+	id, err := issuer.Verifier(&oidc.Config{ClientID: clientID}).Verify(ctx, raw)
+	if err != nil {
+		return "", err
+	}
+	if id.Nonce != nonce {
+		return "", errors.New("the ID token is for another sign-in")
+	}
+	var claims struct {
+		Email string `json:"email"`
+	}
+	err = id.Claims(&claims)
+	return claims.Email, err
 }

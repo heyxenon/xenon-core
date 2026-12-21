@@ -15,6 +15,7 @@ type Config struct {
 type SignIn struct {
 	AuthorizeURL string   `json:"authorizeUrl"`
 	TokenURL     string   `json:"tokenUrl"`
+	Issuer       string   `json:"issuer"`    // whose published keys sign the ID token
 	RevokeURL    string   `json:"revokeUrl"` // where signing out ends the sign-in, if set
 	ClientID     string   `json:"clientId"`
 	Scopes       []string `json:"scopes"`

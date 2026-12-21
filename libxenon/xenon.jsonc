@@ -165,6 +165,7 @@
       "signIn": {
         "authorizeUrl": "https://auth.openai.com/api/accounts/authorize",
         "tokenUrl": "https://auth.openai.com/api/accounts/oauth/token",
+        "issuer": "https://auth.openai.com",
         "revokeUrl": "https://auth.openai.com/api/accounts/oauth/revoke",
         "clientId": "dynamic_agent_client",
         "scopes": ["openid", "profile", "email", "offline_access", "resource.invoke", "chatgpt.tokens.use.direct"],
