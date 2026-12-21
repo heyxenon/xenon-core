@@ -55,7 +55,8 @@ type using struct {
 	state string // "ready" or "failed"; a local model also "starting" or "stopped"
 	why   string // with "failed"
 
-	downloaded int // the percent of a local model downloaded, while it starts
+	downloaded int  // the percent of a local model downloaded, while it starts
+	asking     bool // a borrowed call of this device's is still answering
 }
 
 // sourcesOf lists h in the page's order, then the model in use if none of them is it.
@@ -87,7 +88,7 @@ func sourcesOf(h have, use using) []source {
 		}
 		s.Model, s.InUse, inList = use.model.Name, true, true
 		if s.Kind == "device" && use.state != "failed" {
-			if s.State == "busy" {
+			if s.State == "busy" && use.asking {
 				s.State = "ready" // busy with this device's own call
 			}
 			continue
@@ -220,7 +221,7 @@ func (x *Xenon) have() have {
 func (x *Xenon) inUse() using {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	use := using{model: x.model, state: "ready"}
+	use := using{model: x.model, state: "ready", asking: lend.Asking()}
 	if x.agentErr != nil {
 		use.state, use.why = "failed", x.agentErr.Error()
 	}

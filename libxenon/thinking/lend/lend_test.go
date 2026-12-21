@@ -84,13 +84,13 @@ func TestLenderServesOnlyItsModel(t *testing.T) {
 // A borrowed call fails with the word for how the lender failed, and a
 // model's own answer passes through.
 func TestBorrowedSaysWhyInWords(t *testing.T) {
-	status, cut := http.StatusOK, false
+	status, cut, reply := http.StatusOK, false, "data: {}\n\n"
 	lender := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/model/v1/chat/completions" {
 			t.Errorf("the call went to %s", r.URL.Path)
 		}
 		w.WriteHeader(status)
-		io.WriteString(w, "data: {}\n\n")
+		io.WriteString(w, reply)
 		if cut {
 			w.(http.Flusher).Flush()
 			conn, _, _ := w.(http.Hijacker).Hijack()
@@ -137,6 +137,15 @@ func TestBorrowedSaysWhyInWords(t *testing.T) {
 		case c.want != "" && (!errors.As(err, &word) || word.Key != c.want || word.Args["device"] != "My laptop"):
 			t.Errorf("status %d, cut %v, online %v failed with %v, want %s about My laptop", c.status, c.cut, c.online, err, c.want)
 		}
+	}
+	// The lender's network refuses with a word of its own, not "doesn't lend".
+	status, online, lentState, reply = http.StatusForbidden, true, "ready", `{"word":"control.caller_beside"}`+"\n"
+	var word *words.Word
+	if err := ask(); !errors.As(err, &word) || word.Key != "control.caller_beside" {
+		t.Errorf("the network's refusal failed with %v, want control.caller_beside", err)
+	}
+	if Asking() {
+		t.Error("a borrowed call still counts as answering after its reply closed")
 	}
 }
 

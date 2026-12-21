@@ -112,7 +112,8 @@ func TestSourcesLent(t *testing.T) {
 	}{
 		{"ready", []network.Peer{{Name: "laptop", Online: true, State: lends("ready", false)}}, using{}, []source{row("ready", false)}},
 		{"busy with another device", []network.Peer{{Name: "laptop", Online: true, State: lends("ready", true)}}, using{}, []source{row("busy", false)}},
-		{"busy with this device", []network.Peer{{Name: "laptop", Online: true, State: lends("ready", true)}}, using{model: borrowed, state: "ready"}, []source{row("ready", true)}},
+		{"busy with this device", []network.Peer{{Name: "laptop", Online: true, State: lends("ready", true)}}, using{model: borrowed, state: "ready", asking: true}, []source{row("ready", true)}},
+		{"in use, busy with another device", []network.Peer{{Name: "laptop", Online: true, State: lends("ready", true)}}, using{model: borrowed, state: "ready"}, []source{row("busy", true)}},
 		{"stopped there", []network.Peer{{Name: "laptop", Online: true, State: lends("stopped", false)}}, using{}, []source{row("stopped", false)}},
 		{"offline and not in use", []network.Peer{{Name: "laptop"}}, using{}, []source{}},
 		{"offline in use", []network.Peer{{Name: "laptop"}}, using{model: borrowed, state: "ready"}, []source{{ID: "device:laptop:stand-in:Q4_0", Kind: "device", Provider: "device:laptop", Name: "Stand-in", Device: "laptop", Model: "stand-in:Q4_0", State: "offline", InUse: true}}},

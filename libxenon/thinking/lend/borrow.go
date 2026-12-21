@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/heyxenon/xenon-core/libxenon/internal/words"
@@ -54,6 +56,13 @@ type peer struct {
 	next    http.RoundTripper
 }
 
+// asking counts this device's borrowed calls still answering.
+var asking atomic.Int32
+
+// Asking tells whether one of this device's borrowed calls is still answering,
+// so a lender busy now is busy with it.
+func Asking() bool { return asking.Load() > 0 }
+
 // borrowed sends a model call to the lender, and turns how it fails into
 // the words the person reads.
 type borrowed struct{ reach func() (peer, error) }
@@ -78,10 +87,16 @@ func (b borrowed) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, said("chat.offline", p.label)
 	}
 	if key := refusals[resp.StatusCode]; key != "" {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 		resp.Body.Close()
+		if w := words.Of(strings.TrimSpace(string(body))); w != nil {
+			return nil, w // the lender's network refused before its model was asked
+		}
 		return nil, said(key, p.label)
 	}
-	resp.Body = &cutBody{ReadCloser: resp.Body, ctx: r.Context(), cut: b.cut}
+	asking.Add(1)
+	done := sync.OnceFunc(func() { asking.Add(-1) })
+	resp.Body = &cutBody{ReadCloser: resp.Body, ctx: r.Context(), cut: b.cut, done: done}
 	return resp, nil
 }
 
@@ -126,8 +141,14 @@ func closeBody(r *http.Request) {
 // cutBody is a reply that says why it broke off.
 type cutBody struct {
 	io.ReadCloser
-	ctx context.Context
-	cut func() error
+	ctx  context.Context
+	cut  func() error
+	done func()
+}
+
+func (b *cutBody) Close() error {
+	b.done()
+	return b.ReadCloser.Close()
 }
 
 func (b *cutBody) Read(p []byte) (int, error) {
