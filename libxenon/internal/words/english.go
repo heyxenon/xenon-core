@@ -240,7 +240,7 @@ var english = [][2]string{
 	{"devices.add_couldnt", "Couldn't add it. Try again later."},
 	{"devices.add_how", "Type the code the new device shows."},
 	{"devices.add_title", "Add a device"},
-	{"devices.add_too_many", "Too many tries. Wait a minute."},
+	{"devices.add_too_many", "Too many wrong codes. Try again later."},
 	{"devices.add_wrong_code", "That code didn't work."},
 	{"devices.adding", "Adding…"},
 	{"devices.allow_login_items", "Allow it in Login Items"},

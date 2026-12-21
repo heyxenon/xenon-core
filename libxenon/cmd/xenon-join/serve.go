@@ -25,7 +25,7 @@ type server struct {
 	whois     *local.Client
 	codes     *codes
 	asks      *limiter.Limiter[string]         // codes asked for, by the asker's address
-	tries     *limiter.Limiter[tailcfg.UserID] // codes typed, by network, as six digits are quick to guess
+	misses    *misses                          // wrong codes typed, as short codes are quick to guess
 	reported  *limiter.Limiter[tailcfg.UserID] // reports, by network
 }
 
@@ -37,7 +37,7 @@ func newServer(api headscale, signIns zitadel, kept *reports, whois *local.Clien
 		whois:     whois,
 		codes:     newCodes(),
 		asks:      &limiter.Limiter[string]{Size: 10_000, Max: 10, RefillInterval: 30 * time.Second},
-		tries:     &limiter.Limiter[tailcfg.UserID]{Size: 10_000, Max: 5, RefillInterval: time.Minute},
+		misses:    newMisses(),
 		reported:  &limiter.Limiter[tailcfg.UserID]{Size: 10_000, Max: 20, RefillInterval: 5 * time.Minute},
 	}
 }
@@ -70,7 +70,11 @@ func (s *server) serveCode(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Send the sign-in link and the device's ID.", http.StatusBadRequest)
 		return
 	}
-	code, err := s.codes.make(registration, asked.Device)
+	digits := 6 // what devices sending no length can show
+	if asked.Digits == network.CodeDigits {
+		digits = network.CodeDigits
+	}
+	code, err := s.codes.make(registration, asked.Device, digits)
 	if err != nil {
 		http.Error(w, "Too many codes waiting. Try again later.", http.StatusServiceUnavailable)
 		return
@@ -87,8 +91,8 @@ func (s *server) serveAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := caller.Node.User
-	if !s.tries.Allow(user) {
-		http.Error(w, "Too many codes tried. Try again in a minute.", http.StatusTooManyRequests)
+	if !s.misses.allowed(user) {
+		http.Error(w, "Too many wrong codes. Try again later.", http.StatusTooManyRequests)
 		return
 	}
 	var typed network.CodeTyped
@@ -98,6 +102,8 @@ func (s *server) serveAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	device, found := s.codes.take(typed.Code)
 	if !found {
+		s.misses.add(user)
+		log.Printf("user %d typed a code no device waits with", user)
 		http.Error(w, "No device is waiting with that code.", http.StatusNotFound)
 		return
 	}
