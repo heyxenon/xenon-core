@@ -17,9 +17,11 @@ import (
 )
 
 // Serve answers calls from this network's devices with h, which holds the
-// packages' Routes, and turns away anyone else. It listens inside the
+// packages' Routes, and turns away anyone else, and any call for another
+// xenon app of this device but its link. It listens inside the
 // network, so ports in use on this computer don't matter. It returns once
-// listening, then gets each online device's state and tells it ours.
+// listening, and keeps a link open to each online device, over which they
+// tell each other their state.
 func (n *Node) Serve(h http.Handler) error {
 	listener, err := n.ts.Listen("tcp", fmt.Sprintf(":%d", n.peerPort))
 	if err != nil {
@@ -35,10 +37,21 @@ func (n *Node) Serve(h http.Handler) error {
 				http.Error(w, (&words.Word{Key: "devices.not_this_network"}).Error(), http.StatusForbidden)
 				return
 			}
-			ctx := context.WithValue(r.Context(), callerKey{}, shortName(n.suffix, who.Node.Name))
+			caller := shortName(n.suffix, who.Node.Name)
+			o := n.originOf(r, caller)
+			if r.URL.Path != linkPath && n.forBeside(caller, o) {
+				http.Error(w, (&words.Word{Key: "control.caller_beside"}).Error(), http.StatusForbidden)
+				return
+			}
+			ctx := context.WithValue(r.Context(), callerKey{}, caller)
+			ctx = WithOrigin(ctx, o)
 			h.ServeHTTP(w, r.WithContext(ctx))
 		}))
 	}()
+	if n.hostPort != 0 {
+		n.listenBeside()
+		go n.lookBeside()
+	}
 	go n.keepLinked()
 	return nil
 }

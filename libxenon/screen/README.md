@@ -13,11 +13,11 @@ The apps do the pixels: capturing, H.264 encoding and decoding, drawing. Go does
 the devices: who is watching, WebRTC, the network.
 
 ```
-            SHARER (e.g. s26)                                        WATCHER (e.g. mac)
+            SHARER (e.g. phone)                                      WATCHER (e.g. mac)
    app                      Go                                   Go                        app
    ───                      ──                                   ──                        ───
                                                                                            person taps See screen
-                                                                Watch("s26") ◄──────────── call("watch")
+                                                                Watch("phone") ◄────────── call("watch")
                             serve ◄──────── POST /screen ────── offer
                              count: first watcher?
  encode(true) ◄──────────── told("encode",on)
@@ -37,7 +37,7 @@ the devices: who is watching, WebRTC, the network.
 ```
 
 - `──►` is a call inside one device: app to Go, or Go to the app.
-- `POST /screen` is the only HTTP: it swaps WebRTC's "how to reach me" (offer and answer) once per watch.
+- `POST /screen` swaps WebRTC's "how to reach me" (offer and answer) once per watch, and `POST /screen/stopped` tells a watcher why the sharer ended it. Everything else is WebRTC.
 - `══►` is WebRTC, straight over UDP on the device's tailnet address: no STUN, no mDNS, no local
   interfaces. One connection per watcher, all fed from one track.
 - Go reaches the app two ways: `told` (= `Host.Event`, short events) and `shown` (= `Host.Frame`, every
@@ -47,7 +47,7 @@ the devices: who is watching, WebRTC, the network.
 
 | Name | File | Who calls it | What it does |
 |---|---|---|---|
-| `New(node, told, shown)` | screen.go | bind, at Start | opens a UDP port on the tailnet address for WebRTC; one H.264 track for this screen |
+| `New(node, told, shown)` | screen.go | bind, at Start | opens two UDP ports on the tailnet address for WebRTC, one to watch and one to share, as two devices may watch each other; one H.264 track for this screen |
 | `Routes(mux)` | serve.go | bind, at Start | adds `POST /screen` and `POST /screen/stopped` for the other devices |
 | `Close()` | share.go | bind, at Stop | ends every watch of this screen and every screen this device watches |
 | `StopShowing(why)` | share.go | sharer app, `call("stopShowing")` | closes every watcher, first telling each why when the app couldn't capture; a device may watch again |
@@ -64,7 +64,7 @@ the devices: who is watching, WebRTC, the network.
 | `watchOwn` / `unwatchOwn` | own.go | `WatchShown` / `Unwatch` of this device's own name | its own screen for its model's tools: the app encodes as for a watcher, and `Frame` keeps its frames for `Picture`, with no connection |
 | `Picture(ctx, device)` | picture.go | the tools share_screen and `bluetooth_*` | asks device for a key frame and decodes it in Go (hi264), as a JPEG at most 1024 on its long side, quality 70; "not shown" when this device doesn't watch it |
 | `offer` | watch.go | `Watch` | `POST /screen` with the offer, sets the answer; 20 s for a device that can't be reached |
-| `receive` | watch.go | WebRTC, on the track | rebuilds frames from packets to `shown`, each as soon as its last packet is in; asks for a key frame after a gap |
+| `receive` | watch.go | WebRTC, on the track | rebuilds frames from packets to `shown`, each once a later packet is in, or 50 ms after its last one on a still screen; asks for a key frame at the start and after a gap |
 | `unwatched` | watch.go | the connection closing or failing | forgets it and tells the app "unwatched", saying why when it failed |
 | `stopped` | serve.go | a sharer's Go, `POST /screen/stopped` | ends the watch of that device with the reason it sent |
 
@@ -87,10 +87,9 @@ An iPhone shares through its broadcast extension, which only its person, or its 
 - Frames are H.264 in Annex B, both ways. Both encoders send a key frame at least every 2 s. A still
   screen gives no new frames, so each watcher asks for a key frame once connected: Android repeats
   the last frame every 100 ms, and the Mac sends its last picture again as a key frame when asked.
-- pion's sample builder lets a frame out only once a packet after it is in, which a still screen
-  never sends: when none came 50 ms after a frame's last packet, `frames` puts an empty stand-in for
-  it. Not at once: the stand-in would take the place of a next packet that was lost, and of its
-  resend.
+- A frame is let out only once a packet after it has come in, and a still screen sends no next
+  packet. So a frame whose last packet came 50 ms ago is let out anyway. Not at once, so that a lost
+  packet's resend can still take its place.
 
 ## Who can be watched
 
@@ -98,9 +97,9 @@ Every device on the network is the same person's, so any of them can watch any o
 asked. The watched device always shows who watches, with Stop:
 
 ```
-Watch("s26") ──► POST /screen on s26
-├─ s26 can't be reached in 20 s ──────────► error
-└─ s26 answers ───────────────────────────► count + answer ──► picture once its app captures
+Watch("phone") ──► POST /screen on phone
+├─ phone can't be reached in 20 s ────────► error
+└─ phone answers ─────────────────────────► count + answer ──► picture once its app captures
    └─ first watcher ──► "encode" on ──► the app captures
       ├─ Mac, Windows, Linux with the portal's token ──► at once
       └─ Android ──► Accessibility screenshots, else its capture prompt, or a notification when xenon is behind

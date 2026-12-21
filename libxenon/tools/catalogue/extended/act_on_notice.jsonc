@@ -13,5 +13,7 @@
     "additionalProperties": false,
   },
   "whileLocked": true,
+  // The store rules want the person to allow each act on another app's notice.
+  "asksInStore": true,
   "platforms": ["android"],
 }

@@ -1,4 +1,4 @@
-// Package usage counts how xenon is used, anonymously, and only while the
+// Package usage counts how xenon is used, only while the
 // person has switched sharing on. See README.md for exactly what is sent.
 package usage
 
@@ -45,7 +45,7 @@ type Options struct {
 
 // kept is what lives in the file.
 type kept struct {
-	Client  string `json:"client"`  // random, made here; ties one install's counts together
+	Client  string `json:"client"`  // random, made when sharing turns on and dropped when it turns off; ties counts together
 	Version string `json:"version"` // the version that last opened with sharing on
 	Day     string `json:"day"`     // the last day a daily snapshot was counted
 	Share   bool   `json:"share"`
@@ -65,9 +65,6 @@ type Usage struct {
 func Open(o Options) *Usage {
 	u := &Usage{opts: o, session: time.Now().Unix(), send: post}
 	u.kept = u.read()
-	if u.kept.Client == "" {
-		u.kept.Client = uuid.NewString()
-	}
 	was := u.kept.Version
 	if u.kept.Share {
 		u.kept.Version = o.Version
@@ -100,7 +97,13 @@ func (u *Usage) Sharing() bool {
 // Share turns sending on or off, and keeps the choice.
 func (u *Usage) Share(on bool) {
 	u.mu.Lock()
-	u.kept.Share = on
+	switch {
+	case on && !u.kept.Share:
+		u.kept.Client = uuid.NewString() // new each time, so counts from before cannot be tied to the new ones
+	case !on:
+		u.kept.Client = ""
+	}
+	u.kept.Share = on && Offered
 	u.save()
 	u.mu.Unlock()
 }
@@ -129,7 +132,7 @@ func (u *Usage) Count(name string, params map[string]any) {
 	u.mu.Lock()
 	sharing, id := u.kept.Share, u.kept.Client
 	u.mu.Unlock()
-	if !sharing || secret == "" || u.opts.MeasurementID == "" {
+	if !sharing || !Offered || secret == "" || u.opts.MeasurementID == "" {
 		return
 	}
 	d := u.opts.Device

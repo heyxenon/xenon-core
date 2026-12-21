@@ -74,7 +74,7 @@ func (b *browser) OpenURL(page string) error {
 // through the model call with no key, answers with the account's token.
 func TestModelCallUsesAccount(t *testing.T) {
 	x := join(t, nettest.Control(t), device{Hostname: "mac", State: network.State{Platform: network.MacOS}})
-	x.accounts = providers.Open([]providers.Config{fakeProvider(t)}, &browser{}, func(providers.Status) {})
+	x.accounts = providers.Open([]providers.Config{fakeProvider(t)}, &browser{}, "xenon://", func(providers.Status) {})
 	if _, err := x.Call("account.signIn", `{"provider":"chatgpt"}`); err != nil {
 		t.Fatal(err)
 	}

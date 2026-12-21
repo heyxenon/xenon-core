@@ -12,9 +12,9 @@ const (
 	pingEvery = 5 * time.Second
 	pingWait  = 10 * time.Second
 
-	// raceWait is how long a controller waits for a device to answer: a
-	// Bluetooth link takes up to about 11 s.
-	raceWait = 20 * time.Second
+	// raceWait is how long a controller waits for a device to answer: a Mac
+	// or desktop buddy waits up to 30 s for its Bluetooth link, so wait longer.
+	raceWait = 40 * time.Second
 )
 
 // idleLink is how long a controller may press nothing before the link drops,

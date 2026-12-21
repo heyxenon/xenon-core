@@ -1,6 +1,7 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -92,7 +93,9 @@ func TestControlStartsAtOnceAndStopsFromTheTarget(t *testing.T) {
 	if err := first.Control(context.Background(), "target"); err != nil {
 		t.Fatal(err)
 	}
-	target.StopControl()
+	if err := target.StopControl(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case <-ended:
 	case <-time.After(20 * time.Second):
@@ -258,6 +261,43 @@ func TestBluetoothOffEnds(t *testing.T) {
 	}
 }
 
+// The person's Stop on a device a keyboard presses on ends that control,
+// also when the keyboard presses as its own controller.
+func TestStopFromTheKeyboardsTarget(t *testing.T) {
+	control := networktest.Control(t)
+	mac := networktest.Join(t, control, "mac")
+	keyboard, err := NewBuddy(mac, t.TempDir(), func(Op) error { return nil }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := keyboard.paired("iphone", network.IOS); err != nil {
+		t.Fatal(err)
+	}
+	serveOn(t, mac, keyboard)
+	ended := make(chan string, 1)
+	controller := NewController(mac, keyboard, func(device string) { ended <- device })
+	iphone := networktest.Join(t, control, "iphone")
+	target := pressingOn(t, iphone, nil)
+	serveOn(t, iphone, target)
+	if err := controller.Control(context.Background(), "iphone"); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); iphone.StateOf("mac").LinkedTo != "iphone"; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the iphone never heard the keyboard link")
+		}
+	}
+
+	if err := target.StopControl(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ended:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the keyboard kept pressing after Stop")
+	}
+}
+
 // buddyFor is a device "mac" paired as target's buddy, pressing through radio
 // as its own controller, and what hears its control end.
 func buddyFor(t *testing.T, target string, radio func(Op) error) (*Controller, chan string) {
@@ -354,6 +394,13 @@ func TestBell(t *testing.T) {
 	_, _ = fmt.Sscanf(ring.Bell, "%d %s", &number, &signature)
 	if ring.Do != "ring" || ring.Device != "phone" || signature != sign(secret, "ring", "phone", number) || ring.Answer != sign(secret, "answer", "phone", number) {
 		t.Fatalf("the ring %q, answering %q, isn't signed with the phone's secret", ring.Bell, ring.Answer)
+	}
+	// A doorbell that lost the phone's secret, as when the phone rejoins renamed, gives it a new one.
+	buddy.db.Delete(&bell{Device: "phone"})
+	_ = phoneBuddy.LearnBells(context.Background(), peers, kept)
+	var fresh []byte
+	if err := phone.Call(context.Background(), "helper", "GET", "/bell/phone", nil, &fresh); err != nil || bytes.Equal(fresh, secret) || !strings.Contains(kept[doorbells], base64.StdEncoding.EncodeToString(fresh)) {
+		t.Fatalf("the phone kept %q, not the new secret %x, %v", kept[doorbells], fresh, err)
 	}
 	// A doorbell that left the network takes its secret with it.
 	if err := phoneBuddy.LearnBells(context.Background(), nil, kept); err != nil || strings.Contains(kept[doorbells], "helper") {

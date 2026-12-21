@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -97,5 +100,24 @@ func TestShortcutPhraseNamesTheApp(t *testing.T) {
 	phrases := appleShortcuts([]Language{spanish})
 	if got := phrases.Strings[shortcutPhrase].Localizations["es"].StringUnit.Value; got != "Decirle a ${applicationName}" {
 		t.Errorf("the Spanish phrase is %q", got)
+	}
+}
+
+func TestEnglishForLibxenonIsCurrent(t *testing.T) {
+	root, err := repoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	words, err := readWords(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := englishGo(words.English)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(root, englishFile))
+	if err != nil || !bytes.Equal(got, want) {
+		t.Errorf("%s is out of date; run go run . in common/generate", englishFile)
 	}
 }

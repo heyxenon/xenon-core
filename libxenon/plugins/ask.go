@@ -116,12 +116,12 @@ func (d draft) kept() bool {
 
 // draftFor posts the reply a plugin's ask wrote as a notice with Send, and
 // keeps it for draftKept.
-func (p *Plugins) draftFor(l limits, args map[string]any) (map[string]any, error) {
+func (p *Plugins) draftFor(ctx context.Context, l limits, args map[string]any) (map[string]any, error) {
 	text, _ := args["text"].(string)
 	if strings.TrimSpace(text) == "" {
 		return nil, errors.New("notify takes the reply as text.")
 	}
-	posted, err := p.Notify("", Notice{Title: l.Title, Text: text, Buttons: []string{sendLabel}})
+	posted, err := p.Notify(ctx, "", Notice{Title: l.Title, Text: text, Buttons: []string{sendLabel}})
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +157,7 @@ func (p *Plugins) sendDraft(ctx context.Context, a Answer) error {
 	case !kept:
 		return nil // not a draft held here, such as a chat's own Send
 	case !d.kept():
-		_, err := p.Notify("", Notice{Text: word("plugins.draft_gone", nil)})
+		_, err := p.Notify(ctx, "", Notice{Text: word("plugins.draft_gone", nil)})
 		return err
 	}
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "xenon"}, nil).Connect(ctx, p.Tools, nil)

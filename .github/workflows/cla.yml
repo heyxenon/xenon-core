@@ -6,14 +6,15 @@ on:
   pull_request_target:
     types: [opened, closed, synchronize]
 
-permissions:
-  actions: write
-  contents: write
-  pull-requests: write
-  statuses: write
+permissions: {}
 
 jobs:
   cla:
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+      statuses: write
     if: github.event_name == 'pull_request_target' || github.event.comment.body == 'recheck' || github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA'
     runs-on: ubuntu-latest
     steps:
@@ -24,4 +25,6 @@ jobs:
           path-to-document: https://github.com/heyxenon/heyxenon/blob/main/CLA.md
           path-to-signatures: signatures/v1/cla.json
           branch: signatures
-          allowlist: indreshp135,FrozenWolf-Cyber,dependabot[bot],renovate[bot],github-actions[bot]
+          allowlist: indreshp135,FrozenWolf-Cyber,dependabot[bot],github-actions[bot]
+          # release-please comments on its merged pull request
+          lock-pullrequest-aftermerge: false

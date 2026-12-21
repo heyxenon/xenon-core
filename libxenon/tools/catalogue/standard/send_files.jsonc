@@ -1,8 +1,12 @@
 // Runs in Go, in the files package.
 {
-  "description": "Send files from this device to another device's xenon folder; files sent here, photos and shared files are in this device's xenon folder. Sending from outside it may need the person to allow file access.",
+  "description": "Send files from this device to another device's xenon folder: its Downloads, or xenon's folder in the Files app on an iPhone. Files sent here are in this device's xenon folder. Sending from outside it may need the person to allow file access.",
   "descriptions": {
-    "ios": "Send files from this device's xenon folder to another device's xenon folder; files sent here, photos and shared files are in it.",
+    "ios": "Send files from this device's xenon folder, which the Files app shows, to another device's xenon folder: its Downloads, or xenon's folder in the Files app on an iPhone. Files sent here are in this device's xenon folder.",
+  },
+  // A store build's Android app reads only the folders the person chose, and picks photos.
+  "storeDescriptions": {
+    "android": "Send files from this phone to another device's xenon folder: its Downloads, or xenon's folder in the Files app on an iPhone. Files sent here are in this phone's xenon folder; other files only from the folders the person chose. To send a photo, give \"photo\": the person picks it.",
   },
   "inputSchema": {
     "type": "object",

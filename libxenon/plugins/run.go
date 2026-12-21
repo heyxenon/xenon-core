@@ -16,6 +16,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/heyxenon/xenon-core/libxenon/internal/words"
+	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
 const (
@@ -292,6 +293,9 @@ func (p *Plugins) RunNow(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
+	if network.Store && !plugin.On {
+		return &words.Word{Key: "plugins.run_off", Args: words.Args{"title": plugin.Title}}
+	}
 	p.start(ctx, plugin, trigger{Event: Event{"kind": "run"}, Asked: true})
 	return nil
 }
@@ -400,11 +404,14 @@ func (p *Plugins) startNext(ctx context.Context, name string, t trigger) {
 func whyFailed(err error) string {
 	var own wordError
 	var refused refusedError
+	var said *words.Word
 	switch {
 	case errors.As(err, &own):
 		return string(own)
 	case errors.As(err, &refused):
 		return string(refused)
+	case errors.As(err, &said):
+		return said.Error()
 	}
 	return word("plugins.why_threw", words.Args{"why": err.Error()})
 }

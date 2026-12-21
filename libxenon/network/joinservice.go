@@ -15,12 +15,22 @@ import (
 
 // The join service's routes, here so the devices and the service agree: a
 // device waiting asks for a code from the internet, and a device in the
-// network sends the code its person typed, or the name of a device to remove.
+// network sends the code its person typed, the name of a device to remove,
+// or asks to delete the whole network.
 const (
 	CodesPath  = "/codes"
 	AddPath    = "/add"
 	RemovePath = "/remove"
+	DeletePath = "/delete"
+	ReportPath = "/report"
 )
+
+// Report is an answer the person reported as wrong, with their note; the
+// app sends it only when they press Send, and nothing else of the chat.
+type Report struct {
+	Answer string `json:"answer"`
+	Note   string `json:"note"`
+}
 
 // CodeAsk is what a device waiting sends for a code: the sign-in link it
 // waits at, and its DeviceID, by which the service tells its old copy in the
@@ -112,6 +122,39 @@ func (n *Node) Remove(ctx context.Context, url, device string) error {
 	response.Body.Close()
 	if response.StatusCode != http.StatusNoContent {
 		return &words.Word{Key: "devices.remove_couldnt"}
+	}
+	return nil
+}
+
+// DeleteNetwork deletes this network for good, through the join service at
+// url inside it: every device of it, this one too, and the person's account.
+// Each device then hears it was removed.
+func (n *Node) DeleteNetwork(ctx context.Context, url string) error {
+	client := n.HTTPClient()
+	client.Timeout = 30 * time.Second
+	response, err := post(ctx, client, url+DeletePath, struct{}{})
+	if err != nil {
+		return &words.Word{Key: "leave.delete_couldnt"}
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		return &words.Word{Key: "leave.delete_couldnt"}
+	}
+	return nil
+}
+
+// SendReport sends report to xenon through the join service at url inside
+// this network.
+func (n *Node) SendReport(ctx context.Context, url string, report Report) error {
+	client := n.HTTPClient()
+	client.Timeout = 30 * time.Second
+	response, err := post(ctx, client, url+ReportPath, report)
+	if err != nil {
+		return &words.Word{Key: "chat.report_not_sent"}
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		return &words.Word{Key: "chat.report_not_sent"}
 	}
 	return nil
 }

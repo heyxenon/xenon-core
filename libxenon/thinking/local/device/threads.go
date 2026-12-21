@@ -1,5 +1,5 @@
-// Package device fits llama-server to this device: its memory, the window a
-// phone holds, its CPU cores and its chips.
+// Package device fits llama-server to this device: its memory, its CPU cores
+// and its chips.
 package device
 
 import (

@@ -31,6 +31,7 @@ var templates = template.Must(template.New("").Funcs(template.FuncMap{
 	"number":    number,
 	"seconds":   seconds,
 	"swiftName": swiftName,
+	"quote":     strconv.Quote,
 }).ParseFS(templateFiles, "templates/*"))
 
 // render fills in a template and keeps the result as the file at path.

@@ -1,12 +1,12 @@
 # usage
 
-Anonymous usage sharing. It is **off** until the person turns on "Share anonymous usage" (calls `usage` and `usage.share`). While it is off, nothing new is sent and no event is built; a count already on its way when it is turned off may still arrive.
+Usage counts, sent with a random usage ID and no account. It is **off** until the person turns on "Share usage counts" (calls `usage` and `usage.share`). A store build (`-tags store`) sends nothing, whatever the setting or secret, and `usage` answers `"offered":false` so its app hides the switch. While it is off, nothing new is sent and no event is built; a count already on its way when it is turned off may still arrive.
 
 ## What is sent
 
 Each event goes straight to Google Analytics (the address in `xenon.jsonc`, `usage`). Google Analytics receives your IP address and a rough location. Each event carries:
 
-- a random id made on the install, which ties one install's counts together and is not linked to a person, account or device name;
+- a random id made each time sharing turns on and dropped when it turns off, which ties counts together and is not linked to a person, account or device name;
 - the app's platform (such as `android`), device kind (such as `phone`), app version and language tag (such as `en-IN`), and the country in that tag;
 - the event's name and its counts.
 
@@ -29,7 +29,7 @@ Chat text, file names, device names, labels, addresses, keys, accounts or e-mail
 
 ## Where it is kept
 
-`usage.json`, beside the network folder, holds the id, the choice, the last version and the last snapshot day. The API secret is put in at build time (`USAGE_SECRET` for `build.sh`); a build without it never sends.
+`usage.json`, beside the network folder, holds the id (while sharing is on), the choice, the last version and the last snapshot day. The API secret is put in at build time (`USAGE_SECRET` for `build.sh`); a build without it never sends.
 
 ```sh
 go test ./internal/usage/ ./bind/

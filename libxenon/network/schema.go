@@ -9,17 +9,21 @@ type State struct {
 	Kind     Kind     `json:"kind"`
 	Platform Platform `json:"platform"`
 
+	// Host is the phone or computer it runs on: the same for every xenon there, and unrelated across networks.
+	Host string `json:"host"`
+
 	// Control: who can press on whom, and who is pressing now.
 	Presses      bool   `json:"presses"`      // it can press on itself now, e.g. its accessibility is on
 	ControlledBy string `json:"controlledBy"` // the device pressing through it now, or ""; set by whoever presses
 
 	// Buddy: it poses as a Bluetooth keyboard and mouse for devices that can't press on themselves.
-	Buddy    bool     `json:"buddy"`    // it can be one (Android, Linux, Windows, Mac; never an iPhone)
-	BuddyFor []string `json:"buddyFor"` // the devices it is paired with, e.g. ["iphone"]
-	LinkedTo string   `json:"linkedTo"` // the one it is connected to now, or ""
-	Touch    bool     `json:"touch"`    // it also poses as a touchscreen
-	Doorbell bool     `json:"doorbell"` // it serves a doorbell, a Bluetooth LE service that wakes a paused xenon
-	Listens  bool     `json:"listens"`  // it listens for doorbells, which wake it when paused and tell a keyboard which bond is it
+	Buddy       bool     `json:"buddy"`       // it can be one (Android, Linux, Windows, Mac; never an iPhone)
+	BuddyFor    []string `json:"buddyFor"`    // the devices it is paired with, e.g. ["iphone"]
+	LinkedTo    string   `json:"linkedTo"`    // the one it is connected to now, or ""
+	Touch       bool     `json:"touch"`       // it also poses as a touchscreen
+	Doorbell    bool     `json:"doorbell"`    // it serves a doorbell, a Bluetooth LE service that wakes a paused xenon
+	Listens     bool     `json:"listens"`     // it listens for doorbells, which wake it when paused and tell a keyboard which bond is it
+	NoBluetooth bool     `json:"noBluetooth"` // it would listen, but the person hasn't allowed xenon Bluetooth there
 
 	// Offering: an iPhone shows the sheet that starts its broadcast now, for its keyboard to press Start Sharing.
 	Offering bool `json:"offering"`

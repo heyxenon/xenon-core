@@ -40,6 +40,11 @@ func (p *Plugins) serveOn(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if network.Store && on {
+		// The person turns it on here, where the app shows its code and tools first.
+		network.Reply(w, struct{}{}, &words.Word{Key: "plugins.on_there"})
+		return
+	}
 	network.Reply(w, struct{}{}, p.SetOn(r.PathValue("name"), on))
 }
 
@@ -96,7 +101,7 @@ func (p *Plugins) serveNotice(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("notify isn't one of the tools %s may use.", plugin.Title), http.StatusForbidden)
 		return
 	}
-	posted, err := p.notifyFor(name, args)
+	posted, err := p.notifyFor(r.Context(), name, args)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest) // a notice the model can fix
 		return
@@ -125,7 +130,7 @@ func (p *Plugins) serveDraft(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("act_on_notice isn't one of the tools %s may use.", plugin.Title), http.StatusForbidden)
 		return
 	}
-	posted, err := p.draftFor(limits{Plugin: plugin.Name, Title: plugin.Title, Draft: in.Key}, map[string]any{"text": in.Text})
+	posted, err := p.draftFor(r.Context(), limits{Plugin: plugin.Name, Title: plugin.Title, Draft: in.Key}, map[string]any{"text": in.Text})
 	network.Reply(w, posted, err)
 }
 

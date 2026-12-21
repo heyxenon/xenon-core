@@ -15,7 +15,8 @@ type toolResult struct {
 
 // runOnApp sends the app a "tool" event and waits for its Call("result").
 // When ctx ends first, as when the person stops the turn, the app hears
-// "cancel_tool" {"id"} and stops that call; nothing waits for its result.
+// "cancel_tool" {"id"} and stops that call; Go waits up to stopWait for its
+// answer, so the next acting tool doesn't act over it.
 func (x *Xenon) runOnApp(ctx context.Context, name string, args map[string]any) (map[string]any, error) {
 	id := rand.Text()
 	done := make(chan toolResult, 1)

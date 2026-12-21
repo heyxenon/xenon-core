@@ -1,5 +1,5 @@
-// Package voice is xenon's voice: speech to text, and when the person's
-// turn is over (README.md).
+// Package voice is talking to xenon out loud: hearing, the wake word, the
+// owner's voice, talk mode and speaking the reply (README.md).
 package voice
 
 import (

@@ -1,0 +1,34 @@
+name: sign-release
+
+# Signs every file on a release with Sigstore (keyless, through GitHub's own identity) and uploads
+# <file>.sigstore.json beside it. tools/release.sh starts it after uploading; it can be run by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to sign, e.g. v0.2.0
+        required: true
+
+permissions: {}
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign the release files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          mkdir files && cd files
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY"
+          rm -f ./*.sigstore.json
+          for f in *; do
+            cosign sign-blob --yes --bundle "$f.sigstore.json" "$f"
+          done
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" ./*.sigstore.json --clobber

@@ -25,7 +25,7 @@ func TestBluetoothPressesOnlyWhenPaired(t *testing.T) {
 	if got := call(t, session, "bluetooth_type", map[string]any{"device": "ipad", "text": "hi"}); got != "" {
 		t.Fatal(got)
 	}
-	if got := call(t, session, "bluetooth_key", map[string]any{"device": "fridge", "key": "enter"}); got != `{"word":"bluetooth.no_keyboard","args":{"device":"fridge"}}` {
+	if got := call(t, session, "bluetooth_key", map[string]any{"device": "fridge", "key": "enter"}); got != "No Bluetooth keyboard is paired with fridge. Pair one in fridge's Bluetooth settings." {
 		t.Errorf("an unpaired device gave %q", got)
 	}
 	phone.locked = true

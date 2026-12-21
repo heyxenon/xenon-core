@@ -8,5 +8,6 @@
     "required": ["text"],
     "additionalProperties": false,
   },
+  "sees": true,
   "platforms": ["macos", "windows", "linux"],
 }

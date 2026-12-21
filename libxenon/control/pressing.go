@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"errors"
 
 	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 	"github.com/heyxenon/xenon-core/libxenon/network"
@@ -9,9 +10,27 @@ import (
 
 var errBusy = &words.Word{Key: "control.other_pressing"}
 
-// StopControl ends the control of the device pressing here now, as the
-// person on this device asks.
-func (b *Buddy) StopControl() {
+var errOwnDevice = &words.Word{Key: "control.own_device"}
+
+// StopControl ends all control of this device, as the person on it asks:
+// the device pressing here now, and every keyboard pressing on this device.
+func (b *Buddy) StopControl(ctx context.Context) error {
+	b.stopServed()
+	peers, err := b.node.Peers(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, p := range peers {
+		if p.Online && busyOn(p.State, b.node.Name) != "" {
+			errs = append(errs, b.node.Call(ctx, p.Name, "POST", stopPath, nil, nil))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// stopServed ends the control this device serves now, if any.
+func (b *Buddy) stopServed() {
 	b.stopMu.Lock()
 	stop := b.stopServing
 	b.stopMu.Unlock()
@@ -32,6 +51,9 @@ func (b *Buddy) serving(stop context.CancelFunc) {
 // links that keyboard, or checks the presser is on. On failure nothing stays
 // claimed.
 func (b *Buddy) open(controller, target string) (func(Input) error, error) {
+	if network.Store && target == b.node.Name {
+		return nil, errOwnDevice
+	}
 	if !b.take(controller) {
 		return nil, errBusy
 	}

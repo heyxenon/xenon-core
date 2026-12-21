@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -37,7 +38,7 @@ func TestSend(t *testing.T) {
 	mac := sender(t, phone)
 	body := strings.Repeat("xenon", piece/2)
 	_ = os.WriteFile(filepath.Join(mac.Dir, "notes.txt"), []byte(body), 0o644)
-	for _, want := range []string{"notes.txt", "notes (2).txt"} {
+	for _, want := range []string{"notes.txt", "notes (1).txt"} {
 		_, got, err := mac.Send(t.Context(), nil, sendFilesArgs{Files: []string{"notes.txt"}, To: "phone"})
 		if err != nil || got.(sentList).Sent[0].As != want {
 			t.Fatalf("got %+v, %v; want %s", got, err, want)
@@ -48,6 +49,48 @@ func TestSend(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(phone.Dir); len(entries) != 2 {
 		t.Errorf("the phone kept %v", entries)
+	}
+}
+
+// Files left where files arrived before move in beside the ones here,
+// under names that replace none; parts and folders stay, and so does the
+// old folder until it is empty.
+func TestMoveFrom(t *testing.T) {
+	f := Folder{Dir: filepath.Join(t.TempDir(), "Downloads")}
+	old := t.TempDir()
+	_ = os.MkdirAll(f.Dir, 0o755)
+	_ = os.WriteFile(filepath.Join(f.Dir, "notes.txt"), []byte("here"), 0o644)
+	_ = os.WriteFile(filepath.Join(old, "notes.txt"), []byte("old"), 0o644)
+	_ = os.WriteFile(filepath.Join(old, partPrefix+"1"), nil, 0o644)
+	f.MoveFrom(old)
+	if body, _ := os.ReadFile(filepath.Join(f.Dir, "notes (1).txt")); string(body) != "old" {
+		t.Errorf("the old notes.txt moved as %q", body)
+	}
+	if left, _ := os.ReadDir(old); len(left) != 1 || left[0].Name() != partPrefix+"1" {
+		t.Errorf("left %v", left)
+	}
+	_ = os.Remove(filepath.Join(old, partPrefix+"1"))
+	f.MoveFrom(old)
+	if _, err := os.Stat(old); err == nil {
+		t.Error("the empty old folder stayed")
+	}
+}
+
+// A file on another disk is copied, then removed, as rename can't move it.
+func TestMoveFromAnotherDisk(t *testing.T) {
+	rename = func(from, to string) error {
+		return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.EXDEV}
+	}
+	t.Cleanup(func() { rename = os.Rename })
+	f := Folder{Dir: t.TempDir()}
+	old := t.TempDir()
+	_ = os.WriteFile(filepath.Join(old, "photo.jpg"), []byte("photo"), 0o600)
+	f.MoveFrom(old)
+	if body, _ := os.ReadFile(filepath.Join(f.Dir, "photo.jpg")); string(body) != "photo" {
+		t.Errorf("photo.jpg arrived as %q", body)
+	}
+	if _, err := os.Stat(old); err == nil {
+		t.Error("the old folder stayed")
 	}
 }
 
@@ -141,5 +184,37 @@ func TestResolve(t *testing.T) {
 	}
 	if asked != 2 {
 		t.Errorf("the gate was asked %d times, want 2", asked)
+	}
+}
+
+// Through the app, a store build sends a file of a folder the person chose
+// and a photo they pick, each under its own name, and nothing elsewhere.
+func TestSendThroughTheApp(t *testing.T) {
+	phone := Folder{Dir: t.TempDir()}
+	mac := sender(t, phone)
+	mac.Allow = func(context.Context, string) error { return nil }
+	held := filepath.Join(t.TempDir(), "fd-7")
+	_ = os.WriteFile(held, []byte("pdf"), 0o644)
+	mac.App = func(_ context.Context, name string, args map[string]any) (map[string]any, error) {
+		switch name {
+		case "files.folders":
+			return map[string]any{"folders": []string{"/storage/Documents"}}, nil
+		case "files.open":
+			return map[string]any{"path": held, "name": "report.pdf"}, nil
+		case "files.pick":
+			return map[string]any{"path": held, "name": "IMG_1.jpg"}, nil
+		}
+		return nil, errors.New("no call " + name)
+	}
+
+	_, got, err := mac.Send(t.Context(), nil, sendFilesArgs{Files: []string{"/storage/Documents/report.pdf", "photo"}, To: "phone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent := got.(sentList).Sent; sent[0].As != "report.pdf" || sent[1].As != "IMG_1.jpg" {
+		t.Errorf("sent %+v", sent)
+	}
+	if _, _, err := mac.Send(t.Context(), nil, sendFilesArgs{Files: []string{"/storage/Music/song.mp3"}, To: "phone"}); err == nil {
+		t.Error("sent a file outside the chosen folders")
 	}
 }

@@ -2,11 +2,14 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
@@ -21,9 +24,42 @@ type toolList struct {
 	Tools []*mcp.Tool `json:"tools"`
 }
 
+// Brief is the key a model with a small context window sets in a tool call's
+// _meta, so a list of another device's tools fits its window.
+const Brief = "xenon/brief"
+
+type briefList struct {
+	Tools []briefTool `json:"tools"`
+}
+
+type briefTool struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// brief keeps each tool's name and the first sentence of its description; a
+// call with wrong arguments is told what the tool takes.
+func (l toolList) brief() briefList {
+	var short briefList
+	for _, t := range l.Tools {
+		short.Tools = append(short.Tools, briefTool{t.Name, firstSentence(t.Description)})
+	}
+	return short
+}
+
+func firstSentence(s string) string {
+	end := len(s)
+	for _, stop := range []string{". ", ": ", "; "} {
+		if i := strings.Index(s, stop); i >= 0 && i+1 < end {
+			end = i + 1
+		}
+	}
+	return s[:end]
+}
+
 // useDevice lists a device's tools, or runs one, through that device's own
 // server; this device's own tools too.
-func (d Device) useDevice(ctx context.Context, _ *mcp.CallToolRequest, in useDeviceArgs) (*mcp.CallToolResult, any, error) {
+func (d Device) useDevice(ctx context.Context, req *mcp.CallToolRequest, in useDeviceArgs) (*mcp.CallToolResult, any, error) {
 	session, err := d.open(ctx, in.Device)
 	if err != nil {
 		return nil, nil, err
@@ -31,6 +67,9 @@ func (d Device) useDevice(ctx context.Context, _ *mcp.CallToolRequest, in useDev
 	defer session.Close()
 	if in.Tool == "" {
 		list, err := toolsOf(ctx, session)
+		if err == nil && req.Params.GetMeta()[Brief] == true {
+			return nil, list.brief(), nil
+		}
 		return nil, list, err
 	}
 	result, err := callTool(ctx, session, in)
@@ -57,6 +96,9 @@ func (d Device) open(ctx context.Context, name string) (*mcp.ClientSession, erro
 		return nil, err
 	}
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "xenon"}, nil).Connect(ctx, d.Reach(name), nil)
+	if refused := (*words.Word)(nil); errors.As(err, &refused) {
+		return nil, refused
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s didn't answer; xenon may not be running there.", name)
 	}

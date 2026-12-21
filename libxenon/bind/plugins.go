@@ -27,6 +27,22 @@ func (x *Xenon) tellPlugins(topic string, v any) {
 	}
 }
 
+// postNotice has the app show n, which it answers {"posted": false} when
+// the system wouldn't show it, so the caller learns how to turn notices on.
+func (x *Xenon) postNotice(ctx context.Context, n plugins.Notice) error {
+	var args map[string]any
+	data, _ := json.Marshal(n)
+	_ = json.Unmarshal(data, &args)
+	shown, err := x.runOnApp(ctx, "notify", args)
+	if err != nil {
+		return err
+	}
+	if shown["posted"] != true {
+		return &words.Word{Key: "tools.notifications_off_" + string(x.platform)}
+	}
+	return nil
+}
+
 // pluginsChangedElsewhere tells the app that another device's plugins
 // changed. It doesn't tell the other devices in turn.
 func (x *Xenon) pluginsChangedElsewhere(string, json.RawMessage) {
@@ -46,10 +62,13 @@ func (x *Xenon) pluginCall(name string) func(args string) (string, error) {
 		return answering(func(struct{}) (everywhere, error) { return x.everywhere(ctx) })
 	case "plugins.pause": // e.g. {"on":true}, on every device
 		return with(func(a struct{ On bool }) error { return x.pausePlugins(plugins.Pause{On: a.On, At: time.Now()}) })
-	case "plugin.on": // e.g. {"device":"mac","name":"evening-ring","on":true}
+	case "plugin.on": // e.g. {"device":"mac","name":"evening-ring","on":true,"reviewed":"<its review, from the list the app showed>"}
 		return with(func(a pluginArgs) error {
+			if p.IsHere(a.Device) && a.On {
+				return p.TurnOnReviewed(a.Name, a.Reviewed)
+			}
 			if p.IsHere(a.Device) {
-				return p.SetOn(a.Name, a.On)
+				return p.SetOn(a.Name, false)
 			}
 			return x.changeOn(a.Device, "PUT", a.path("/on"), a.On)
 		})
@@ -89,9 +108,10 @@ func (x *Xenon) pluginCall(name string) func(args string) (string, error) {
 }
 
 type pluginArgs struct {
-	Device string // "" or this device's name for this one
-	Name   string
-	On     bool
+	Device   string // "" or this device's name for this one
+	Name     string
+	On       bool
+	Reviewed string // the plugin's review, as listed when the person saw it before turning it on
 }
 
 // signalArgs is a signal from something on this device: shortcut, app, an

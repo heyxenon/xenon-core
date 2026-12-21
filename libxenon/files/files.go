@@ -18,13 +18,18 @@ import (
 	"github.com/heyxenon/xenon-core/libxenon/internal/wait"
 )
 
-// Folder is a device's xenon folder, where the files sent to it arrive.
+// Folder is a device's xenon folder, where the files sent to it arrive: one
+// the person sees, such as Downloads.
 type Folder struct {
 	Dir string
 	// Allow asks the person for an access, here "files", unless the app allows it.
 	Allow func(ctx context.Context, access string) error
 	// Open connects to a device's tools, this one's too.
 	Open func(ctx context.Context, device string) (*mcp.ClientSession, error)
+	// App, when set, reads every file outside Dir through the app's calls
+	// files.folders, files.list, files.open and files.pick: a store build's
+	// app reads only folders the person chose, which on Android have no paths.
+	App func(ctx context.Context, name string, args map[string]any) (map[string]any, error)
 }
 
 // listed is the most files list_files gives, newest first, so a big folder
@@ -37,8 +42,9 @@ type listFilesArgs struct {
 }
 
 type fileList struct {
-	Files []file `json:"files"`
-	Total int    `json:"total"` // how many are in the folder
+	Folder string `json:"folder"` // where it is, so the person can be told
+	Files  []file `json:"files"`
+	Total  int    `json:"total"` // how many are in the folder
 }
 
 type file struct {
@@ -72,6 +78,10 @@ func (f Folder) List(ctx context.Context, _ *mcp.CallToolRequest, in listFilesAr
 	if err != nil {
 		return nil, nil, err
 	}
+	if f.throughApp(folder) {
+		list, err := f.listThroughApp(ctx, folder)
+		return nil, list, err
+	}
 	entries, err := wait.Read(os.ReadDir, folder)
 	if err != nil {
 		return nil, nil, plainFileError(err, "folder", in.Path)
@@ -94,7 +104,7 @@ func (f Folder) List(ctx context.Context, _ *mcp.CallToolRequest, in listFilesAr
 		files = append(files, item)
 	}
 	slices.SortFunc(files, func(a, b file) int { return b.Modified.Compare(a.Modified) })
-	return nil, fileList{Files: files[:min(len(files), listed)], Total: len(files)}, nil
+	return nil, fileList{Folder: folder, Files: files[:min(len(files), listed)], Total: len(files)}, nil
 }
 
 // Send is the tool send_files: it sends files to a device's xenon folder
@@ -107,13 +117,13 @@ func (f Folder) Send(ctx context.Context, _ *mcp.CallToolRequest, in sendFilesAr
 		return nil, nil, err
 	}
 	defer session.Close()
-	paths, err := f.resolveFiles(ctx, in.Files)
+	sources, err := f.resolveFiles(ctx, in.Files)
 	if err != nil {
 		return nil, nil, err
 	}
 	var list sentList
-	for i, path := range paths {
-		as, err := send(ctx, session, path)
+	for i, src := range sources {
+		as, err := send(ctx, session, src)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s did not take %s: %w", in.To, in.Files[i], err)
 		}
@@ -124,23 +134,40 @@ func (f Folder) Send(ctx context.Context, _ *mcp.CallToolRequest, in sendFilesAr
 
 // resolveFiles resolves every path, asking the gate for any outside the xenon
 // folder, and checks that each file is there and not too big to take.
-func (f Folder) resolveFiles(ctx context.Context, files []string) ([]string, error) {
-	paths := make([]string, len(files))
+func (f Folder) resolveFiles(ctx context.Context, files []string) ([]source, error) {
+	sources := make([]source, len(files))
 	for i, file := range files {
-		path, err := f.resolve(ctx, file)
+		src, err := f.source(ctx, file)
 		if err != nil {
 			return nil, err
 		}
-		info, err := wait.Read(os.Stat, path)
+		info, err := wait.Read(os.Stat, src.path)
 		if err != nil {
 			return nil, plainFileError(err, "file", file)
 		}
 		if info.Size() > largestFile {
 			return nil, fmt.Errorf("%s is over 512 MB, the most a device takes.", file)
 		}
-		paths[i] = path
+		sources[i] = src
 	}
-	return paths, nil
+	return sources, nil
+}
+
+// source is where to read the file the model named, and its name.
+func (f Folder) source(ctx context.Context, file string) (source, error) {
+	if f.App != nil && file == photo {
+		return f.openThroughApp(ctx, photo)
+	}
+	path, err := f.resolve(ctx, file)
+	if err != nil || !f.throughApp(path) {
+		return source{path: path, name: filepath.Base(path)}, err
+	}
+	return f.openThroughApp(ctx, path)
+}
+
+// inside says whether path is in the xenon folder.
+func (f Folder) inside(path string) bool {
+	return within(f.Dir, path)
 }
 
 // resolve turns a path the model gave into one on disk: a full path stays as
@@ -150,11 +177,7 @@ func (f Folder) resolve(ctx context.Context, path string) (string, error) {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(f.Dir, path)
 	}
-	inside, err := filepath.Rel(f.Dir, path)
-	if err != nil {
-		return "", err
-	}
-	if inside == "." || filepath.IsLocal(inside) {
+	if f.inside(path) {
 		return path, nil
 	}
 	if err := f.Allow(ctx, "files"); err != nil {

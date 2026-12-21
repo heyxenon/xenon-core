@@ -33,23 +33,28 @@ names, without AI or with it:
   runs at most once every 5 minutes, and anything that sets it off sooner is
   skipped. Each plugin runs one at a time. Code that runs 5 seconds without
   calling a tool stops, and a whole run stops after two minutes.
-- **Guarded.** Either kind uses only the tools it lists, here or through
-  `use_device` on another device. None may use `write_plugin`,
-  `remove_plugin`, `share_screen`, `run_command` or `run_shortcut`, since nobody watches a plugin run: it
-  never pays, unlocks or changes a security setting. A run that a notice set
-  off may not use `use_device` or `send_files`, nor send a signal to another
-  device, and neither may a run that its signal sets off here; a thinking
-  plugin that a notice set off thinks only with this device's own model: if
-  another device's model answers this one's chats, the run fails and its
-  problem says why. So what a notice said never leaves the device. An event heard within 10 seconds of a plugin's tool call
-  counts as set off by that plugin, and after 3 plugins in a row set each
-  other off, the next one doesn't run.
+- **Guarded.** Nobody watches a plugin run, so:
+  - Either kind uses only the tools it lists, here or through `use_device`
+    on another device.
+  - None may use `write_plugin`, `remove_plugin`, `share_screen`,
+    `run_command` or `run_shortcut`, so a plugin never pays, unlocks or
+    changes a security setting.
+  - A run that a notice set off stays on this device: no `use_device`, no
+    `send_files` and no signal to another device, and the same goes for a
+    run that its signal sets off here. A thinking plugin that a notice set
+    off thinks only with this device's own model; if another device's model
+    answers this one's chats, the run fails and its problem says why. So
+    what a notice said never leaves the device.
+  - An event heard within 10 seconds of a plugin's tool call counts as set
+    off by that plugin, and after 3 plugins in a row set each other off,
+    the next one doesn't run.
 - **Runs while xenon runs.** On an iPhone, that means while xenon is open,
   except for places: iOS wakes xenon when the phone crosses one. So a plugin
-  set off only by schedules, written on an iPhone, goes to a device that
-  keeps time: an Android phone online, or else a computer, and a copy kept
-  on the iPhone goes. It runs there, with that device's tools, and reaches
-  the iPhone through `use_device`.
+  set off only by schedules, written on an iPhone, moves to a device that
+  keeps time: an Android phone that is online, or else a computer. No copy
+  stays on the iPhone. It runs there, with that device's tools, and reaches
+  the iPhone through `use_device`. If no such device is online, the plugin
+  stays on the iPhone and runs only while xenon is open.
 - **On time.** Go looks for schedules every minute while it runs, and when
   it starts, back to when each plugin last ran, so a schedule it slept
   through still runs once. Android sleeps in Doze, so the app also sets an
@@ -66,6 +71,11 @@ names, without AI or with it:
 - **Kept as files** in the device's folder: each plugin in
   `plugins/<name>/plugin.json`, with what it stores in `storage.json` and
   its runs in `runs.json` beside it, and Pause all in `plugins/paused.json`.
+
+A store build (`-tags store`) keeps plugins, code too. They reach only the tools it serves, and it
+serves none that act on its own device; the Bluetooth tools still act on another device. A plugin there
+is turned on only from its own device's app, with `reviewed` still its review, never from another
+device's Plugins page, and Run now waits until it is on.
 
 The JS engine is [goja](https://github.com/dop251/goja) and the schedule is a
 cron line read by [gronx](https://github.com/adhocore/gronx).
@@ -162,7 +172,7 @@ person's own devices are trusted for both. `from` is the device that sent
 it, or what on this one did:
 - **iPhone and Mac:** the Shortcuts action Tell xenon, with a name and
   text, from `shortcut`.
-- **Android:** another app's broadcast `dev.xenon.SIGNAL` with the extras
+- **Android:** another app's broadcast `dev.xenon.SIGNAL` (`dev.xenon.play.SIGNAL` to the Play build) with the extras
   `name` and `text`, from that app's package when Android names it, or
   else `app`.
 - **Linux and Windows:** `Xenon.Desktop signal <name> [text]`, from
@@ -177,8 +187,8 @@ Each device tells its `hears` in its state.
 | Call | Takes | Answers |
 |---|---|---|
 | `plugins` | `{}` | `[Plugin]`, by title |
-| `plugin.on` | `{"device"?,"name","on"}` | `{}` |
-| `plugin.run` | `{"device"?,"name"}` | `{}`; runs it once now, even when it is off, since the person asked |
+| `plugin.on` | `{"device"?,"name","on","reviewed"?}` | `{}`; `reviewed` is the plugin's `review` from the list the app showed before On, a hash of its code, prompt, tools and triggers |
+| `plugin.run` | `{"device"?,"name"}` | `{}`; runs it once now, even when it is off, since the person asked (not in a store build) |
 | `plugin.remove` | `{"device"?,"name"}` | `{}` |
 | `plugin.event` | `Event` | `{}`; something the app heard, which sets off the plugins that wait for it |
 | `plugins.everywhere` | `{}` | `{"paused","devices":[{"device","online","plugins","problem"?}],"problem"?}`, this device first; an away device lists none, a device's `problem`, a Word, says why one online listed none, and the outer `problem`, a Word, says the other devices couldn't be known |
@@ -188,9 +198,9 @@ Each device tells its `hears` in its state.
 | `plugin.signal` | `{"name","text"?,"from"}` | `{}`; a signal from a Shortcut, another app or the command line on this device, `from` as above |
 | `plugin.answer` | `{"plugin","notice","button"?,"text"?}` | `{}`; the person's answer to a notice, which waits if the plugin is running |
 
-The app also answers the call `ask`, a "tool" event that isn't a tool, as
-`allow` is: `{"question","yes"}`, two Words, which it shows with Cancel and
-yes, answering `{"yes":true}` or `{"yes":false}`.
+Go can also ask the person a yes/no question through the app: it sends the `tool` event named `ask` with `{"question","yes"}`, both Words.
+The app shows the question with Cancel and the yes label, and answers
+`{"yes":true}` or `{"yes":false}`.
 
 A call with `device` acts on that device's plugins, through its routes:
 `GET /plugins`, `PUT /plugins/{name}/on` with `true` or `false`,
@@ -223,12 +233,17 @@ The event `plugins` carries the same list, once for each change: whenever
 it changes, including after each run, and after a change this device asked
 of another one, when the list may be the same, and when a device it is
 linked to changes its plugins, so the page shows those too. The app loads
-`plugins.everywhere` again each time it hears it. The event `notify` is a notice to show:
-`{"id","plugin"?,"title","text","buttons"?,"reply"?}`. The app shows it with
-its buttons and reply box, and calls `plugin.answer` with its `plugin` and
-`id` once the person answers, even with no `plugin`: a drafted reply's
-notice has none, and its Send still goes to Go. Labels and text may be
-Words, as JSON, such as that Send.
+`plugins.everywhere` again each time it hears it. Go asks the app to show a
+notice as it asks for a tool, with the event `tool` named `notify`, whose
+arguments are `{"id","plugin"?,"title","text","buttons"?,"reply"?}`. The app
+shows it with its buttons and reply box and answers `{"posted": true}`, or
+`{"posted": false}` when the system won't show it, as when the person turned
+xenon's notifications off; then `notify` fails with
+`tools.notifications_off_<platform>`, which says how to turn them on, and so
+does the run of code that called it. The app calls `plugin.answer` with its
+`plugin` and `id` once the person answers, even with no `plugin`: a drafted
+reply's notice has none, and its Send still goes to Go. Labels and text may
+be Words, as JSON, such as that Send.
 
 `Event` is `{"kind", …}`, with the fields in the table above, as the app
 hears them:

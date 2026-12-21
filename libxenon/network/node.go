@@ -32,10 +32,14 @@ type Node struct {
 	life     context.Context // ends on Close, which stops the listeners
 	end      context.CancelFunc
 	network  tailcfg.UserID // the server keeps each network as one user
-	suffix   string         // e.g. "aither.internal"
+	suffix   string         // e.g. "xenon.internal"
 	peerPort uint16
-	table    table
-	links    links
+	seed     string // this install's own host ID; see agreeHost
+	hostPort uint16 // the first loopback port where the xenon apps of this device meet, or 0
+	// besidePort is the loopback port this node tells its address on, or 0 when none was free.
+	besidePort uint16
+	table      table
+	links      links
 }
 
 // Account is the person who signed a device in, as their sign-in provider
@@ -134,6 +138,11 @@ func join(ctx context.Context, c Config, heard func(ipn.Notify)) (*Node, error) 
 	suffix := status.CurrentTailnet.MagicDNSSuffix
 	profile := status.User[status.Self.UserID]
 	name := shortName(suffix, status.Self.DNSName) // the server may have renamed us
+	seed := hostSeed(c.Secrets, status.Self.UserID)
+	state := c.State
+	if c.HostPort == 0 {
+		state.Host = seed
+	}
 	node := &Node{
 		Name:     name,
 		IP:       ip4,
@@ -145,11 +154,14 @@ func join(ctx context.Context, c Config, heard func(ipn.Notify)) (*Node, error) 
 		network:  status.Self.UserID,
 		suffix:   suffix,
 		peerPort: c.PeerPort,
-		table:    table{states: map[string]State{name: c.State}, stateArrived: make(chan struct{}, 1), changed: make(chan struct{})},
+		seed:     seed,
+		hostPort: c.HostPort,
+		table:    table{states: map[string]State{name: state}, hosts: map[string]string{name: state.Host}, beside: map[string]bool{}, stateArrived: make(chan struct{}, 1), changed: make(chan struct{})},
 		links:    links{open: map[string]*link{}, dialing: map[string]bool{}, handlers: map[string]func(string, json.RawMessage){}},
 	}
 	node.client = ts.HTTPClient()
 	node.client.Transport.(*http.Transport).DialContext = node.dial
+	node.client.Transport = originTransport{RoundTripper: node.client.Transport, node: node}
 	node.Handle("state", node.hearState)
 	return node, nil
 }
@@ -247,7 +259,7 @@ func mustSignIn(msg ipn.Notify) bool {
 	return msg.State != nil && *msg.State == ipn.NeedsLogin || msg.BrowseToURL != nil
 }
 
-// shortName turns "mac-1.aither.internal." into "mac-1".
+// shortName turns "mac-1.xenon.internal." into "mac-1".
 func shortName(suffix, dnsName string) string {
 	return strings.TrimSuffix(dnsName, "."+suffix+".")
 }

@@ -1,0 +1,47 @@
+name: Something's broken
+description: xenon did the wrong thing, crashed, or didn't work on a device.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you asked or did, what you expected, and what happened instead.
+    validations: { required: true }
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Device
+      multiple: true
+      options:
+        - Android phone or tablet
+        - Android TV or Google TV
+        - Fire TV
+        - Wear OS
+        - iPhone or iPad
+        - Apple Watch
+        - Mac
+        - Windows
+        - Linux
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: xenon version
+      placeholder: "0.2.0"
+    validations: { required: true }
+  - type: input
+    id: os
+    attributes:
+      label: Device model and OS version
+      placeholder: "Pixel 8, Android 16"
+  - type: dropdown
+    id: ai
+    attributes:
+      label: Which AI
+      options: [AI subscription, API key, Your own server, Model on the device, Not sure]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Remove keys, emails and anything private first.

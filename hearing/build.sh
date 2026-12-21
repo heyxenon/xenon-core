@@ -2,7 +2,7 @@
 # Gets the libraries xenon hears with, sherpa-onnx and the ONNX Runtime it
 # runs on, for one of xenon's devices, and prints the folder that holds them.
 # Every app ships them, as it ships llama-server, and Go opens them from
-# there. "android", "macos-arm64", "linux-x64" and "windows-x64" come from
+# there. "android", "macos-arm64", "linux-x64", "linux-arm64" and "windows-x64" come from
 # sherpa-onnx's release, built on ONNX Runtime 1.28.2; "ios" builds them on a
 # Mac as SherpaOnnxC.xcframework and onnxruntime.xcframework, with
 # sherpa-onnx's own build-ios-shared.sh, as its release has no iOS build this
@@ -10,7 +10,7 @@
 set -eu
 SHERPA=2.0.3
 ORT=1.28.2
-usage="usage: $0 android|macos-arm64|linux-x64|windows-x64|ios"
+usage="usage: $0 android|macos-arm64|linux-x64|linux-arm64|windows-x64|ios"
 flavour=${1:?$usage}
 out=${XDG_CACHE_HOME:-$HOME/.cache}/xenon-hearing/$SHERPA/$flavour
 if [ -d "$out" ]; then
@@ -38,10 +38,11 @@ android)
 	tar -xjf "$tmp/sherpa.tar.bz2" -C "$tmp" ./jniLibs/arm64-v8a/libsherpa-onnx-c-api.so ./jniLibs/arm64-v8a/libonnxruntime.so
 	libs "$tmp/jniLibs/arm64-v8a"
 	;;
-macos-arm64 | linux-x64 | windows-x64)
+macos-arm64 | linux-x64 | linux-arm64 | windows-x64)
 	case $flavour in
 	macos-arm64) name=osx-arm64-shared-lib sum=632ea83f617d9995f01a889cc61f19579e64b0964f67e84a3526a94a049d0c70 ;;
 	linux-x64) name=linux-x64-shared-lib sum=898e710a00ae0ed64e82d8696f65e40969e18c65e664b41fa80c52c4d865bd33 ;;
+	linux-arm64) name=linux-aarch64-shared-cpu-lib sum=e67c22b1d06a20cd5e1577d14be2d80d9be7cf555dc0732b9af3dbc37843a5dc ;;
 	windows-x64) name=win-x64-shared-MD-Release-lib sum=4c5f21e6c72ae45cb66138bfe953f573413461a2d45553baf7843f3bec1db288 ;;
 	esac
 	fetch "$release-$name.tar.bz2" sherpa.tar.bz2 "$sum"

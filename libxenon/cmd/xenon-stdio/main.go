@@ -24,8 +24,9 @@
 //	{"func":"shareFrame","data":"<base64>","micros":1234}
 //	{"id":7,"func":"radioDone","error":"…"}
 //
-// It reads one JSON object per line from stdout, in any order: the reply to
-// the settings (id 0), a reply to each request, events, inputs to press on
+// It writes one JSON object per line to stdout, which the app reads, in any order: the reply to
+// the settings (id 0), a reply to each request, events, among them open_url
+// with a page for the app to open in the browser, inputs to press on
 // this device, in the order they come, frames of the screens this device
 // watches, and Bluetooth ops for the app to do, a control.Op as JSON each:
 //
@@ -165,6 +166,19 @@ type app struct {
 func (a *app) Event(topic, body string) {
 	a.Told(topic, body) // the speaker is Go's here
 	a.send(event{topic, body})
+}
+
+// OpenURL has the app open url, as only a program with a window can hand the
+// browser the front; one Go starts opens behind the app's window.
+func (a *app) OpenURL(url string) error {
+	body, err := json.Marshal(struct {
+		URL string `json:"url"`
+	}{url})
+	if err != nil {
+		return err
+	}
+	a.send(event{"open_url", string(body)})
+	return nil
 }
 
 // Radio has the app's Bluetooth do op and waits until the app says it's done.

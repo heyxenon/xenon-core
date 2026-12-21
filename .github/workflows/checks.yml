@@ -34,6 +34,12 @@ jobs:
         run: go vet ./...
       - working-directory: ${{ matrix.dir }}
         run: go test -short ./...
+      - name: store build
+        if: matrix.dir == 'libxenon'
+        working-directory: libxenon
+        run: |
+          go vet -tags store ./...
+          go test -short -tags store -run TestStore ./tools/ ./plugins/ ./internal/usage/
 
   lint:
     runs-on: ubuntu-latest
