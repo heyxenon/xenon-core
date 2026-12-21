@@ -300,7 +300,7 @@
     "location": "Location",
     "location_about": "Tell where this iPhone is.",
     "location_always": "Location all the time",
-    "location_always_disclosure": "Place plugins use this phone's location even when xenon is closed, to know when you arrive or leave. Your location stays on this phone unless you ask the assistant.",
+    "location_always_disclosure": "xenon collects location data to enable place plugins, which act when you arrive at or leave a place, even when the app is closed or not in use. Your location stays on this phone unless you ask the assistant.",
     "may_use_computer": "What xenon may use",
     "may_use_phone": "What xenon may use",
     "nearby_devices": "Nearby devices",

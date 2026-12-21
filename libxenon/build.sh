@@ -27,9 +27,9 @@ android | android-store)
 	gomobile bind -target="${ANDROID_TARGET:-android}" -androidapi 25 -trimpath -tags=$tags -ldflags="$ldflags -checklinkname=0" -o ../../android/app/libs/xenon$store.aar ./bind
 	;;
 apple-store)
-	# The iPhone and watch store app; it uses the llama and hearing frameworks that apple puts in Vendor.
+	# The iPhone, watch and Mac store apps; they use the llama and hearing frameworks that apple puts in Vendor.
 	mkdir -p ../../apple/Vendor/store
-	gomobile bind -target=ios -trimpath -tags=$tags -ldflags="$ldflags" -o ../../apple/Vendor/store/Xenon.xcframework ./bind
+	gomobile bind -target=ios,macos -trimpath -tags=$tags -ldflags="$ldflags" -o ../../apple/Vendor/store/Xenon.xcframework ./bind
 	;;
 apple)
 	gomobile bind -target=ios,iossimulator,macos -trimpath -tags=$tags -ldflags="$ldflags" -o ../../apple/Vendor/Xenon.xcframework ./bind

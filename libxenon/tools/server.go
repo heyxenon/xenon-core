@@ -131,8 +131,11 @@ func Server(d Device) (*Tools, error) {
 	s := mcp.NewServer(&mcp.Implementation{Name: "xenon"}, nil)
 	s.AddReceivingMiddleware(plainArguments, unlisted, logged, oneActor(), englishErrors)
 	folder := files.Folder{Dir: d.Files, Allow: d.allow, Open: d.open}
-	if network.Store && d.Platform == network.Android {
+	if network.Store && (d.Platform == network.Android || d.Platform == network.MacOS) {
 		folder.App = d.RunOnApp
+	}
+	if network.Store && d.Platform == network.MacOS {
+		d.AppTools = nil // every tool the Mac app runs acts on the Mac itself
 	}
 	mcp.AddTool(s, files.ReceiveTool, folder.Receive)
 	goTools := d.goTools(folder)
