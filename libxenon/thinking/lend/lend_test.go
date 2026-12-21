@@ -40,7 +40,7 @@ func TestLenderServesOnlyItsModel(t *testing.T) {
 		if r.URL.Path == "/v1/chat/completions" && r.URL.Query().Get("hold") != "" {
 			<-release
 		}
-		io.WriteString(w, r.URL.Path)
+		_, _ = io.WriteString(w, r.URL.Path)
 	}))
 	defer llama.Close()
 	toLlama := &http.Client{Transport: rewriteTo(llama.URL)}
@@ -90,7 +90,7 @@ func TestBorrowedSaysWhyInWords(t *testing.T) {
 			t.Errorf("the call went to %s", r.URL.Path)
 		}
 		w.WriteHeader(status)
-		io.WriteString(w, reply)
+		_, _ = io.WriteString(w, reply)
 		if cut {
 			w.(http.Flusher).Flush()
 			conn, _, _ := w.(http.Hijacker).Hijack()
