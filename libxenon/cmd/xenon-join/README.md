@@ -1,11 +1,12 @@
 # xenon-join
 
-Adds a device without a browser, such as a watch, to a network by a six-digit code.
+Adds a device without a browser, such as a watch, to a network by a code it shows: eight digits, or six for older apps.
 
 **How it works.** The device asks for a code from the internet and shows it. You type it on a device
 already in your network, and this service, itself a device of the network, adds the waiting one to
 your network through Headscale, the server that runs the private network. A code works once and
-lasts 10 minutes, and guesses are limited.
+lasts 10 minutes. Wrong codes are limited to 10 an hour per network and 30 a minute across all
+networks, so guessing from many accounts doesn't help.
 
 **Rejoining.** With its code request, a device sends a random ID it keeps across reinstalls, and the
 service keeps each node's ID in `devices.json` in `-dir`. When that device joins again, the service

@@ -71,6 +71,19 @@ func main() {
 	waiting, members := http.NewServeMux(), http.NewServeMux()
 	s.waitingRoutes(waiting)
 	s.memberRoutes(members)
-	go func() { log.Fatal(http.Serve(outside, waiting)) }()
-	log.Fatal(http.Serve(inside, members))
+	// Timeouts, so slow connections can't hold the server open. Adding or
+	// deleting waits on Headscale and Zitadel, so members get longer to answer.
+	go func() { log.Fatal(serve(outside, waiting, 15*time.Second)) }()
+	log.Fatal(serve(inside, members, 2*time.Minute))
+}
+
+func serve(listener net.Listener, routes http.Handler, answer time.Duration) error {
+	server := &http.Server{
+		Handler:           routes,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      answer,
+		IdleTimeout:       time.Minute,
+	}
+	return server.Serve(listener)
 }

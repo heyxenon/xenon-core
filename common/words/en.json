@@ -98,7 +98,7 @@
     "add_couldnt": "Couldn't add it. Try again later.",
     "add_how": "Type the code the new device shows.",
     "add_title": "Add a device",
-    "add_too_many": "Too many tries. Wait a minute.",
+    "add_too_many": "Too many wrong codes. Try again later.",
     "add_wrong_code": "That code didn't work.",
     "adding": "Adding…",
     "allow_login_items": "Allow it in Login Items",

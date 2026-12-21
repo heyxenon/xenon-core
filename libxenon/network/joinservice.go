@@ -38,7 +38,12 @@ type Report struct {
 type CodeAsk struct {
 	Link   string `json:"link"`
 	Device string `json:"device"`
+	Digits int    `json:"digits,omitempty"` // the code's length; a device that sends none gets six
 }
+
+// CodeDigits is how long a code is: eight digits make guessing one a hundred
+// times harder than six.
+const CodeDigits = 8
 
 // CodeTyped is what a device in the network sends: the code its person typed.
 type CodeTyped struct {
@@ -53,7 +58,7 @@ type RemoveAsk struct {
 // Code adds a device that has no browser: it shows the code, and the person
 // types it on a device already in their network, which then adds it.
 type Code struct {
-	Code    string `json:"code"`    // six digits, e.g. "482913"
+	Code    string `json:"code"`    // CodeDigits digits, or six for older devices
 	Minutes int    `json:"minutes"` // how long it can be typed
 }
 
@@ -62,7 +67,7 @@ type Code struct {
 // its DeviceID.
 func AskCode(ctx context.Context, url, link, device string) (Code, error) {
 	client := &http.Client{Timeout: 30 * time.Second}
-	response, err := post(ctx, client, url+CodesPath, CodeAsk{Link: link, Device: device})
+	response, err := post(ctx, client, url+CodesPath, CodeAsk{Link: link, Device: device, Digits: CodeDigits})
 	if err != nil {
 		return Code{}, err
 	}
