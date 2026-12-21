@@ -30,7 +30,10 @@ func (g generated) addWords(root string) error {
 	if err := g.addAppleWords(words, groups); err != nil {
 		return err
 	}
-	return g.addDesktopWords(words, groups)
+	if err := g.addDesktopWords(words, groups); err != nil {
+		return err
+	}
+	return writeEnglish(root, words.English)
 }
 
 // languages lists English first, then the translations.

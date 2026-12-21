@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 	"github.com/heyxenon/xenon-core/libxenon/network"
 )
 
@@ -53,4 +54,17 @@ func (x *Xenon) showCode(ctx context.Context, url, link, device string) time.Dur
 	}
 	x.send("code", code)
 	return time.Duration(code.Minutes) * time.Minute
+}
+
+// deleteNetwork deletes node's network and the person's account once they
+// say yes here, whatever the app asked before, as it can't be undone.
+func (x *Xenon) deleteNetwork(node *network.Node) error {
+	yes, err := x.ask(x.ctx, &words.Word{Key: "leave.delete_sure"}, &words.Word{Key: "leave.delete_yes"})
+	if err != nil {
+		return err
+	}
+	if !yes {
+		return &words.Word{Key: "leave.delete_kept"}
+	}
+	return node.DeleteNetwork(x.ctx, x.config.MemberURL)
 }

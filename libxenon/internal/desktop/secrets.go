@@ -32,6 +32,10 @@ const keyringWait = 30 * time.Second
 // stays locked.
 var errLocked = &words.Word{Key: "app.keyring_locked"}
 
+// errNoKeyring is why when the Secret Service runs but has no keyring to keep
+// secrets in, as after the person deleted the login keyring.
+var errNoKeyring = &words.Word{Key: "app.keyring_missing"}
+
 var (
 	// overdue counts the keyring calls that ran out of time and still wait.
 	overdue atomic.Int32
@@ -91,6 +95,9 @@ func fromKeyring(call func() (string, error)) (string, error) {
 		if r.err != nil && runtime.GOOS == "linux" {
 			// Such as the person dismissing the keyring's unlock prompt.
 			log.Printf("secret service: %v", r.err)
+			if !hasKeyring() {
+				return "", errNoKeyring
+			}
 			return "", errLocked
 		}
 		return r.secret, r.err
@@ -128,6 +135,27 @@ func hasSecretService() bool {
 	_ = bus.BusObject().Call("org.freedesktop.DBus.ListNames", 0).Store(&running)
 	_ = bus.BusObject().Call("org.freedesktop.DBus.ListActivatableNames", 0).Store(&startable)
 	return slices.Contains(running, secretService) || slices.Contains(startable, secretService)
+}
+
+// hasKeyring reports whether the Secret Service has a keyring go-keyring
+// can use: the one named login, or the default. It answers true when it
+// can't tell, so the person is told to unlock it.
+func hasKeyring() bool {
+	bus, err := dbus.SessionBus()
+	if err != nil {
+		return true
+	}
+	service := bus.Object(secretService, "/org/freedesktop/secrets")
+	var fallback dbus.ObjectPath
+	if err := service.Call("org.freedesktop.Secret.Service.ReadAlias", 0, "default").Store(&fallback); err != nil || fallback != "/" {
+		return true
+	}
+	collections, err := service.GetProperty("org.freedesktop.Secret.Service.Collections")
+	if err != nil {
+		return true
+	}
+	paths, _ := collections.Value().([]dbus.ObjectPath)
+	return slices.Contains(paths, "/org/freedesktop/secrets/collection/login")
 }
 
 func (h Host) secretsFile() string {

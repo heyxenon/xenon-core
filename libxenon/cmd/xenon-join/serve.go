@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -13,24 +14,31 @@ import (
 	"github.com/heyxenon/xenon-core/libxenon/network"
 	"tailscale.com/client/local"
 	"tailscale.com/tailcfg"
+	"tailscale.com/types/key"
 	"tailscale.com/util/limiter"
 )
 
 type server struct {
 	headscale headscale
+	zitadel   zitadel
+	reports   *reports
 	whois     *local.Client
 	codes     *codes
 	asks      *limiter.Limiter[string]         // codes asked for, by the asker's address
 	tries     *limiter.Limiter[tailcfg.UserID] // codes typed, by network, as six digits are quick to guess
+	reported  *limiter.Limiter[tailcfg.UserID] // reports, by network
 }
 
-func newServer(api headscale, whois *local.Client) *server {
+func newServer(api headscale, signIns zitadel, kept *reports, whois *local.Client) *server {
 	return &server{
 		headscale: api,
+		zitadel:   signIns,
+		reports:   kept,
 		whois:     whois,
 		codes:     newCodes(),
 		asks:      &limiter.Limiter[string]{Size: 10_000, Max: 10, RefillInterval: 30 * time.Second},
 		tries:     &limiter.Limiter[tailcfg.UserID]{Size: 10_000, Max: 5, RefillInterval: time.Minute},
+		reported:  &limiter.Limiter[tailcfg.UserID]{Size: 10_000, Max: 20, RefillInterval: 5 * time.Minute},
 	}
 }
 
@@ -45,6 +53,8 @@ func (s *server) waitingRoutes(routes *http.ServeMux) {
 func (s *server) memberRoutes(routes *http.ServeMux) {
 	routes.HandleFunc("POST "+network.AddPath, s.serveAdd)
 	routes.HandleFunc("POST "+network.RemovePath, s.serveRemove)
+	routes.HandleFunc("POST "+network.DeletePath, s.serveDelete)
+	routes.HandleFunc("POST "+network.ReportPath, s.serveReport)
 }
 
 // serveCode gives a device waiting at a sign-in link a code to show.
@@ -128,6 +138,73 @@ func (s *server) serveRemove(w http.ResponseWriter, r *http.Request) {
 		log.Printf("removed a device from user %d's network", caller.Node.User)
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// serveDelete deletes the caller's own network for good: every device of
+// it and the person's account. Each device then hears it was removed.
+func (s *server) serveDelete(w http.ResponseWriter, r *http.Request) {
+	caller, err := s.whois.WhoIs(r.Context(), r.RemoteAddr)
+	if err != nil || caller.Node.IsTagged() {
+		http.Error(w, "Only a device in a network can delete it.", http.StatusForbidden)
+		return
+	}
+	if !s.zitadel.set() {
+		log.Print("refused to delete a network: ZITADEL_URL and ZITADEL_TOKEN aren't set")
+		http.Error(w, "The network's server can't delete accounts now.", http.StatusServiceUnavailable)
+		return
+	}
+	if err := s.deleteNetwork(r.Context(), caller.Node.User, caller.Node.Key); err != nil {
+		log.Print(err)
+		http.Error(w, "The network's server couldn't delete it now.", http.StatusBadGateway)
+		return
+	}
+	if err := s.reports.forget(caller.Node.User); err != nil {
+		log.Printf("forgetting the reports of user %d: %v", caller.Node.User, err)
+	}
+	log.Printf("deleted user %d and their network", caller.Node.User)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteNetwork deletes the person's sign-in first, then the network: once
+// the caller's device is gone, nothing can ask again if a step fails.
+func (s *server) deleteNetwork(ctx context.Context, network tailcfg.UserID, caller key.NodePublic) error {
+	person, err := s.headscale.account(ctx, network)
+	if err != nil {
+		return err
+	}
+	if person.ProviderID != "" {
+		if err := s.zitadel.deleteUser(ctx, person.ProviderID); err != nil {
+			return err
+		}
+	}
+	return s.headscale.deleteNetwork(ctx, network, person.Name, caller)
+}
+
+// serveReport keeps an answer a person reported, with their note, for
+// xenon's people to read and answer.
+func (s *server) serveReport(w http.ResponseWriter, r *http.Request) {
+	caller, err := s.whois.WhoIs(r.Context(), r.RemoteAddr)
+	if err != nil || caller.Node.IsTagged() {
+		http.Error(w, "Only a device in a network can report an answer.", http.StatusForbidden)
+		return
+	}
+	if !s.reported.Allow(caller.Node.User) {
+		http.Error(w, "Too many reports; try again later.", http.StatusTooManyRequests)
+		return
+	}
+	var report network.Report
+	err = json.NewDecoder(http.MaxBytesReader(w, r.Body, mostReport)).Decode(&report)
+	if err != nil || report.Answer == "" {
+		http.Error(w, "Send the answer.", http.StatusBadRequest)
+		return
+	}
+	if err := s.reports.keep(caller.Node.User, report); err != nil {
+		log.Print(err)
+		http.Error(w, "The server couldn't keep the report now.", http.StatusInternalServerError)
+		return
+	}
+	log.Printf("kept a report from user %d", caller.Node.User)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // registrationIn is the sign-in a link is for, its last part, e.g.

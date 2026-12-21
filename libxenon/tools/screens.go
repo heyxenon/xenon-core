@@ -7,6 +7,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/heyxenon/xenon-core/libxenon/internal/wait"
+	"github.com/heyxenon/xenon-core/libxenon/internal/words"
 )
 
 // Screens is what share_screen does on this device.
@@ -112,7 +113,7 @@ func (d Device) runTool(ctx context.Context, device, tool string, arguments map[
 		return err
 	}
 	if result.IsError {
-		return errors.New(firstText(result))
+		return words.OfResult(result.StructuredContent, firstText(result))
 	}
 	return nil
 }

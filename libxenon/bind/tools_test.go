@@ -244,7 +244,7 @@ func TestOnlyTheAgentBesideIsRefused(t *testing.T) {
 		"act_on_notice": {"key": "k", "do": "dismiss"},
 	} {
 		call := map[string]any{"device": "phone", "tool": tool, "arguments": args}
-		if got := useDevice(t, phone2, call); !strings.Contains(got, "control.caller_beside") {
+		if got := useDevice(t, phone2, call); !strings.Contains(got, "xenon acts here only for your other devices") {
 			t.Errorf("phone2 used %s of the phone it runs on: %s", tool, got)
 		}
 	}

@@ -28,7 +28,7 @@ type Folder struct {
 	Open func(ctx context.Context, device string) (*mcp.ClientSession, error)
 	// App, when set, reads every file outside Dir through the app's calls
 	// files.folders, files.list, files.open and files.pick: a store build's
-	// Android app reads only folders the person chose, which have no paths.
+	// app reads only folders the person chose, which on Android have no paths.
 	App func(ctx context.Context, name string, args map[string]any) (map[string]any, error)
 }
 

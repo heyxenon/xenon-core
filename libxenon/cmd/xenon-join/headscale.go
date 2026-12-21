@@ -91,6 +91,26 @@ func (h headscale) remove(ctx context.Context, network tailcfg.UserID, name stri
 	return h.deleteNode(ctx, nodes[i].ID)
 }
 
+// deleteNetwork deletes network, the user called user, for good: each of its
+// nodes, the caller's last so the answer still reaches it, then the user, as
+// Headscale deletes only a user with no nodes.
+func (h headscale) deleteNetwork(ctx context.Context, network tailcfg.UserID, user string, caller key.NodePublic) error {
+	nodes, err := h.nodes(ctx, user)
+	if err != nil {
+		return err
+	}
+	if i := slices.IndexFunc(nodes, func(n node) bool { return n.NodeKey == caller.String() }); i >= 0 {
+		last := len(nodes) - 1
+		nodes[i], nodes[last] = nodes[last], nodes[i]
+	}
+	for _, n := range nodes {
+		if err := h.deleteNode(ctx, n.ID); err != nil {
+			return err
+		}
+	}
+	return h.call(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/user/%d", network), nil, nil)
+}
+
 // node is one of a user's nodes, as Headscale lists them.
 type node struct {
 	ID        string `json:"id"`
@@ -116,22 +136,31 @@ func (h headscale) deleteNode(ctx context.Context, id string) error {
 	return h.devices.forget(id)
 }
 
-// userName is the name of the user with id, as Headscale registers a device
-// to a user by name.
-func (h headscale) userName(ctx context.Context, id tailcfg.UserID) (string, error) {
+// account is one of Headscale's users: a person's network.
+type account struct {
+	Name       string `json:"name"`       // as Headscale registers a device to a user by name
+	ProviderID string `json:"providerId"` // for one signed in with OIDC, the issuer and then the person's ID there
+}
+
+// account is the user with id.
+func (h headscale) account(ctx context.Context, id tailcfg.UserID) (account, error) {
 	var found struct {
-		Users []struct {
-			Name string `json:"name"`
-		} `json:"users"`
+		Users []account `json:"users"`
 	}
 	err := h.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/user?id=%d", id), nil, &found)
 	if err != nil {
-		return "", err
+		return account{}, err
 	}
 	if len(found.Users) != 1 {
-		return "", fmt.Errorf("headscale: %d users with id %d", len(found.Users), id)
+		return account{}, fmt.Errorf("headscale: %d users with id %d", len(found.Users), id)
 	}
-	return found.Users[0].Name, nil
+	return found.Users[0], nil
+}
+
+// userName is the name of the user with id.
+func (h headscale) userName(ctx context.Context, id tailcfg.UserID) (string, error) {
+	a, err := h.account(ctx, id)
+	return a.Name, err
 }
 
 // call sends body, if not nil, to the API as JSON, and decodes the answer

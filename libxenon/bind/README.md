@@ -19,6 +19,8 @@ Calls that no feature's README lists:
 | `set` | some fields of this device's state, such as `{"label":"My Mac"}` | `{}`; changes only those fields |
 | `devices.add` | `{"code"}` | `{}`; adds the device showing that code to this network |
 | `devices.remove` | `{"device"}` | `{}`; takes that device off this network |
+| `network.delete` | `{}` | `{}` once the person says yes to the `ask` card `leave.delete_sure`; deletes the network, every device of it and the person's account, and each device hears "removed". Fails with `leave.delete_kept` on no, `leave.delete_couldnt` when the server can't |
+| `report` | `{"answer","note"}` | `{}`; sends xenon an answer the person reported, with their note, only when they press Send; fails with `chat.report_not_sent` |
 
 A server without a name is named after its host. An empty `key` keeps the one saved for that server, and an empty `model` takes the first one the server lists. Calls that need the network fail with the word `devices.not_joined` until the device has joined.
 

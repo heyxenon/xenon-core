@@ -56,7 +56,8 @@ func readMark(file string) (mark, error) {
 }
 
 // addLogo makes each app's icon from common/logo: Android's adaptive and
-// notification icons, Apple's app and menu bar icons, and the desktop's window icon.
+// notification icons, Apple's app and menu bar icons, and the desktop's window
+// icon and the Linux menu's icons.
 func (g generated) addLogo(root string) error {
 	logo := filepath.Join(root, "common/logo")
 	colored, err := readMark(filepath.Join(logo, "mark.svg"))
@@ -126,6 +127,12 @@ func (g generated) addLogo(root string) error {
 
 	if g["desktop/Assets/app-icon-256.png"], err = encodePNG(icon, 256); err != nil {
 		return err
+	}
+	// Linux desktops look the app up by name in the hicolor theme, at these sizes.
+	for _, size := range []int{16, 24, 32, 48, 64, 128, 256, 512} {
+		if g[fmt.Sprintf("desktop/Assets/hicolor/%dx%d/apps/xenon.png", size, size)], err = encodePNG(icon, size); err != nil {
+			return err
+		}
 	}
 	g["desktop/Assets/app-icon.ico"], err = windowsIcon(icon, 256, 64, 48, 32, 24, 16)
 	return err

@@ -90,7 +90,9 @@ keyboard; every keyboard stays shown (`show`) for that while xenon runs.
 
 1. **Doorbell secrets**: a device that listens for doorbells (`listens` in its state: an iPhone, or an
    Android phone from Android 12, `Bells.kt`) fetches a secret from every doorbell of the network
-   (`GET /bell/iphone`, served to it only) and keeps them in its keychain.
+   (`GET /bell/iphone`, served to it only) and keeps them in its keychain. An iPhone says `listens`
+   only while its Bluetooth is allowed and on, and `noBluetooth` while xenon isn't allowed it, so a
+   keyboard says what to allow rather than that xenon isn't open.
 2. **Know**: a keyboard that also serves a doorbell rings each listener it holds a secret for and isn't
    paired with yet (`Buddy.Learn`). Each ring goes out over one Bluetooth pairing, so the device that
    answers with the right signature is the one on the other end: the radio keeps that pairing under its
@@ -102,6 +104,42 @@ keyboard; every keyboard stays shown (`show`) for that while xenon runs.
    the desktop's after 30 s, and a controller on another device stops waiting after 40 s. A bond gone
    from the radio drops the pairing, which Learn finds again.¹
 4. **Send** writes reports while linked. **Unlink** after 2 minutes idle lets go; the bond stays.
+
+### Learning a bond
+
+A keyboard can't tell from its Bluetooth bonds which one is which device of the network, so it asks
+through the doorbell, and only the device that holds the doorbell's secret can answer.
+
+- **Who runs it**: every change of peers (`Node.OnPeers`, `bind.learnBells`) runs `LearnBells` on a
+  listener and `Learn` on a keyboard. Both look only at peers this device has a live link to
+  (`Node.Linked()`), as a peer's state is fresh only then.
+- **The secret**: the listener fetches it from every online doorbell on each run. The doorbell makes
+  it the first time and returns the same one after, so the keychain is written only when it changes.
+- **The ask**: `Learn` rings `know` for each listener it isn't paired with yet. A miss is logged and
+  asked again after 10 minutes, then twice as long each time, up to a day. A timer runs `Learn` again
+  when the soonest wait ends, as no change of peers may come then. Runs take turns, so none is lost.
+- **A new network name**: a device that rejoins under a new name (`iphone` to `iphone-2`) has no
+  secret at any doorbell under it. Its next run fetches one per doorbell under the new name, and each
+  keyboard's next ask learns the bond under that name. A doorbell whose `control.db` is reset gives
+  out a new secret the same way.
+- **Restarts**: `control.db` (pairings and secrets made) and the listener's kept secrets stay; the
+  waits are in memory, so a restarted keyboard asks again at once.
+
+Errors a person or the model can see:
+
+| Word | Means |
+|---|---|
+| `bluetooth.not_listening` | this doorbell has no secret for that device yet: xenon there never fetched one under its current name. Open xenon there once. |
+| `bluetooth.no_keyboard` | no keyboard of the network has learned a bond with that device: pair one in its Bluetooth settings, then wait for the ask. |
+| `bluetooth.keyboard_offline` | a keyboard learned the bond, but it's offline now. |
+| `bluetooth.not_paired` | a press came to a keyboard that isn't paired with that device. |
+
+### On the iPhone
+
+Pair the keyboard once in Settings › Bluetooth, then turn on Full Keyboard Access (Settings ›
+Accessibility › Keyboards), so the keyboard can move through and press controls by keys. Both are
+iOS settings and stay across restarts, as do the doorbell secrets in xenon's keychain. A locked
+iPhone can't be opened by keys.
 
 ¹ On Linux the iPhone counts as linked once it subscribes to the reports of a keyboard served afresh
 for the link, because its audio link also counts as connected and BlueZ keeps a bonded iPhone's old
