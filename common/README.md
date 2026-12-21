@@ -2,7 +2,7 @@
 
 What every app shares, so they look and read the same.
 
-- `words/`: every string the apps show. Only `words/en.json` is edited by hand; the other languages come from Weblate.
+- `words/`: every string the apps show, in `en.json`, and a file per translation, such as `es.json`, with the same keys. A word a translation leaves out shows in English.
 - `icons/`, `logo/`, `fonts/`, `look/`: the icons, logo, Inter font and colours and sizes.
 - `generate/`: a Go program that turns the above into the code each app compiles, Kotlin, Swift and C#, and writes the licence notices each app ships.
 

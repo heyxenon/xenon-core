@@ -110,7 +110,7 @@ func readLanguage(file string) ([]Word, error) {
 		for _, key := range slices.Sorted(maps.Keys(groups[group])) {
 			text := groups[group][key]
 			if text == "" {
-				continue // Weblate writes a word it hasn't translated yet as empty
+				continue // a word not translated yet may be left empty
 			}
 			word, err := parse(group+"."+key, text)
 			if err != nil {

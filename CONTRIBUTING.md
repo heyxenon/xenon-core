@@ -14,7 +14,7 @@ Test with Go: `go test -short ./...` in `libxenon` and in `common/generate`, as 
 
 - Plain code: small functions, plain control flow, names that say what a thing is.
 - A comment says why, in one plain line. It does not narrate what the code does or its history.
-- Every word the apps show lives in `common/words/en.json` in xenon-core, and only that file is edited by hand. Other languages come from Weblate. Generated files are gitignored.
+- Every word the apps show lives in `common/words/en.json` in xenon-core. To translate, edit `common/words/<language>.json` (such as `es.json`, or a new file named by the language's tag) with the same keys, and send a pull request. A word left out shows in English. Generated files are gitignored.
 - Write "xenon" in lower case in the apps and in text.
 - Add a test for logic of ours that nothing else checks. Skip tests of thin wrappers or of library behaviour.
 - Prefer a maintained library to new code of your own.
