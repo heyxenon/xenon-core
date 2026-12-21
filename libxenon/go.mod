@@ -8,8 +8,10 @@ require (
 	github.com/adhocore/gronx v1.20.17
 	github.com/anthropics/anthropic-sdk-go v1.84.0
 	github.com/coder/websocket v1.8.16
+	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/dop251/goja v0.0.0-20261105002551-2413f2132ac8
 	github.com/gen2brain/malgo v0.11.28
+	github.com/go-jose/go-jose/v4 v4.1.8
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/google/jsonschema-go v0.4.4
 	github.com/google/uuid v1.6.0

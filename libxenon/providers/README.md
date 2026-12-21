@@ -8,7 +8,9 @@ secrets, and calls the provider's models with it. Each device signs in on its ow
 
 Each provider is an entry in `accounts` in `xenon.jsonc`, read into `Config` (`provider.go`), which
 says what each field is. Every provider signs in with OAuth and PKCE, coming back to `127.0.0.1`,
-and reads the person's email from the OpenID Connect ID token. ChatGPT's entry, shortened:
+and reads the person's email from the OpenID Connect ID token, once it checks out: signed with the
+`issuer`'s published keys, from that issuer, for this sign-in's client, not expired, and with the
+nonce the sign-in sent. ChatGPT's entry, shortened:
 
 ```json
 {
@@ -17,6 +19,7 @@ and reads the person's email from the OpenID Connect ID token. ChatGPT's entry, 
   "signIn": {
     "authorizeUrl": "https://auth.openai.com/api/accounts/authorize",
     "tokenUrl": "https://auth.openai.com/api/accounts/oauth/token",
+    "issuer": "https://auth.openai.com",
     "clientId": "dynamic_agent_client",
     "scopes": ["openid", "email", "offline_access"],
     "callbackPort": 1455,

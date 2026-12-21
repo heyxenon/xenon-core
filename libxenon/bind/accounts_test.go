@@ -1,7 +1,6 @@
 package bind
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -16,6 +15,7 @@ import (
 	"github.com/heyxenon/xenon-core/libxenon/internal/nettest"
 	"github.com/heyxenon/xenon-core/libxenon/network"
 	"github.com/heyxenon/xenon-core/libxenon/providers"
+	"github.com/heyxenon/xenon-core/libxenon/providers/oidctest"
 	"github.com/heyxenon/xenon-core/libxenon/thinking"
 )
 
@@ -23,19 +23,20 @@ import (
 // answers "Hello" to a model request that brings it.
 func fakeProvider(t *testing.T) providers.Config {
 	routes := http.NewServeMux()
+	issuer := oidctest.New(t, routes)
 	routes.HandleFunc("GET /authorize", func(w http.ResponseWriter, r *http.Request) {
+		issuer.Asked(r)
 		q := r.URL.Query()
 		http.Redirect(w, r, q.Get("redirect_uri")+"?"+url.Values{"code": {"c"}, "state": {q.Get("state")}}.Encode(), http.StatusFound)
 	})
 	routes.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
-		claims, _ := json.Marshal(map[string]string{"email": "a@b.c"})
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"access_token":  "plan-token",
 			"refresh_token": "refresh",
 			"token_type":    "Bearer",
 			"expires_in":    3600,
-			"id_token":      "header." + base64.RawURLEncoding.EncodeToString(claims) + ".signature",
+			"id_token":      issuer.Sign(issuer.Claims("xenon", "a@b.c"), nil),
 		})
 	})
 	routes.HandleFunc("POST /v1/responses", func(w http.ResponseWriter, r *http.Request) {
@@ -54,10 +55,11 @@ func fakeProvider(t *testing.T) providers.Config {
 	})
 	server := httptest.NewServer(routes)
 	t.Cleanup(server.Close)
+	issuer.URL = server.URL
 	return providers.Config{
 		ID:     "chatgpt",
 		Name:   "ChatGPT",
-		SignIn: providers.SignIn{AuthorizeURL: server.URL + "/authorize", TokenURL: server.URL + "/token", ClientID: "xenon", CallbackPath: "/callback"},
+		SignIn: providers.SignIn{AuthorizeURL: server.URL + "/authorize", TokenURL: server.URL + "/token", Issuer: server.URL, ClientID: "xenon", CallbackPath: "/callback"},
 		API:    providers.API{BaseURL: server.URL + "/v1", Style: "responses", Catalog: "openai"},
 	}
 }
