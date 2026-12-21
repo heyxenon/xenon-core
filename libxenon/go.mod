@@ -3,7 +3,7 @@ module github.com/heyxenon/xenon-core/libxenon
 go 1.27.4
 
 require (
-	charm.land/catwalk/v3 v3.7.10
+	charm.land/catwalk/v3 v3.11.2
 	github.com/Eyevinn/hi264 v0.12.3
 	github.com/adhocore/gronx v1.20.17
 	github.com/anthropics/anthropic-sdk-go v1.84.0
@@ -23,7 +23,7 @@ require (
 	github.com/pion/rtp v1.10.6
 	github.com/pion/webrtc/v4 v4.2.30
 	github.com/tailscale/hujson v0.0.0-20260727124030-b80ff77dac4f
-	github.com/tidwall/gjson v1.21.2
+	github.com/tidwall/gjson v1.21.3
 	github.com/tidwall/sjson v1.2.12
 	github.com/yalue/onnxruntime_go v1.32.0
 	github.com/zalando/go-keyring v0.2.9
@@ -31,10 +31,10 @@ require (
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
-	google.golang.org/adk/v2 v2.9.2
-	google.golang.org/genai v1.82.0
+	google.golang.org/adk/v2 v2.10.0
+	google.golang.org/genai v1.83.0
 	gorm.io/gorm v1.31.2
-	tailscale.com v1.106.5
+	tailscale.com v1.106.6
 )
 
 require (
@@ -74,7 +74,7 @@ require (
 	github.com/charmbracelet/x/etag v0.2.0 // indirect
 	github.com/coreos/go-iptables v0.8.0 // indirect
 	github.com/creachadair/msync v0.10.1 // indirect
-	github.com/creack/pty v1.1.24 // indirect
+	github.com/creack/pty v1.1.25-0.20260601142114-9246436fffe8 // indirect
 	github.com/danieljoos/wincred v1.2.3 // indirect
 	github.com/dblohm7/wingoes v0.0.0-20260526185140-fb298caac7ca // indirect
 	github.com/dgryski/go-metro v0.0.0-20250106013310-edb8663e5e33 // indirect
@@ -176,7 +176,7 @@ require (
 	golang.org/x/exp/typeparams v0.0.0-20260811152304-ee035b5b010f // indirect
 	golang.org/x/mobile v0.0.0-20261117202452-47699113848a // indirect
 	golang.org/x/mod v0.43.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
